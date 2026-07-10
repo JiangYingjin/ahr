@@ -103,7 +103,13 @@ class StreamingOutput(Static):
         self.update(f"[bold green]Agent (streaming)[/]\n{text}")
 
     def finalize(self):
-        self.update(f"[bold green]Agent[/]\n{self._full_text}")
+        if self._full_text:
+            self.update(f"[bold green]Agent[/]\n{self._full_text}")
+
+    def show_final(self, text: str):
+        self._full_text = text
+        self.display = True
+        self.update(f"[bold green]Agent[/]\n{text}")
 
     def clear_stream(self):
         self._full_text = ""
@@ -311,7 +317,10 @@ class ChatScreen(Screen):
 
                 elif event_type == "agent_done":
                     text, state = data
-                    self.streaming.finalize()
+                    if text.strip():
+                        self.streaming.show_final(text)
+                    else:
+                        self.streaming.finalize()
                     self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
                     self.step_count = state.get("step_count", 0) or self.step_count
 
@@ -325,7 +334,7 @@ class ChatScreen(Screen):
                 self._refresh_ui()
 
             if not self.tool_trace and self.step_count == 0:
-                self.streaming.finalize()
+                self.streaming.show_final("Task completed.")
         except Exception as e:
             self.transcript.add_error(str(e))
         finally:
