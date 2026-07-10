@@ -23,9 +23,17 @@ class HarnessTUI(App):
 
     #transcript {
         width: 1fr;
-        height: 100%;
+        height: 1fr;
         border: solid $primary;
         padding: 0 1;
+    }
+
+    #streaming-output {
+        width: 1fr;
+        height: auto;
+        max-height: 5;
+        padding: 0 1;
+        background: $surface;
     }
 
     #sidebar {

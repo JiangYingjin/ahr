@@ -167,6 +167,80 @@ class AgentRuntime:
             for node_name, state in event.items():
                 yield node_name, state
 
+    async def astream_tokens(
+        self,
+        task: str,
+        thread_id: str = "default",
+        recursion_limit: int = 30,
+    ):
+        """Stream token-by-token for real-time TUI rendering.
+
+        Yields event types:
+          "token"   → (token_text, accumulated_text)
+          "tool_call" → (tool_name, args)
+          "tool_result" → (tool_name, content)
+          "error"   → (error_message)
+          "done"    → (final_state)
+        """
+        from langchain_core.messages import AIMessageChunk
+
+        config = {
+            "configurable": {"thread_id": thread_id},
+            "recursion_limit": recursion_limit,
+        }
+        state = self._initial_state(task, thread_id)
+        current_text = ""
+        in_tool = False
+
+        async for event in self.graph.astream_events(
+            state,
+            config,
+            version="v2",
+        ):
+            kind = event.get("event", "")
+
+            if kind == "on_chat_model_stream":
+                chunk = event.get("data", {}).get("chunk", None)
+                if isinstance(chunk, AIMessageChunk):
+                    text = chunk.content or ""
+                    if isinstance(text, list):
+                        text = "".join(b.get("text", "") for b in text if isinstance(b, dict))
+                    if text:
+                        current_text += text
+                        yield "token", (text, current_text)
+
+            elif kind == "on_chain_start":
+                node = event.get("name", "") or event.get("metadata", {}).get("langgraph_node", "")
+                if node == "tools":
+                    in_tool = True
+                elif node == "agent" and in_tool:
+                    in_tool = False
+                    current_text = ""
+
+            elif kind == "on_chain_end":
+                node = event.get("name", "") or event.get("metadata", {}).get("langgraph_node", "")
+                if node == "agent":
+                    final_state = event.get("data", {}).get("output", {}) or state
+                    yield "agent_done", (current_text, final_state)
+
+            elif kind == "on_tool_start":
+                tool_input = event.get("data", {}).get("input", "")
+                if isinstance(tool_input, dict):
+                    tool_name = tool_input.get("name", event.get("name", "?"))
+                    tool_args = tool_input.get("args", {})
+                else:
+                    tool_name = event.get("name", "?")
+                    tool_args = {}
+                yield "tool_start", (tool_name, tool_args)
+
+            elif kind == "on_tool_end":
+                output = event.get("data", {}).get("output", "")
+                tool_name = event.get("name", "?")
+                content = str(output)[:2000]
+                yield "tool_end", (tool_name, content)
+
+        yield "done", state
+
     def _initial_state(self, task: str, thread_id: str) -> dict:
         return {
             "messages": [HumanMessage(content=task)],

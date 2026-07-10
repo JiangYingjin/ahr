@@ -89,6 +89,23 @@ class BottomBar(Static):
         self.update("  |  ".join(parts))
 
 
+class StreamingOutput(Static):
+    """Displays streaming token text in real-time below the transcript."""
+
+    def __init__(self):
+        super().__init__("")
+        self.id = "streaming-output"
+        self.display = False
+
+    def show_stream(self, text: str):
+        self.display = True
+        self.update(f"[dim]{text}[/]")
+
+    def hide(self):
+        self.display = False
+        self.update("")
+
+
 class SidePanel(Static):
     def __init__(self):
         super().__init__("")
@@ -128,7 +145,9 @@ class ChatScreen(Screen):
     def compose(self):
         yield TopBar()
         with Horizontal(id="main-area"):
-            yield Transcript()
+            with Vertical():
+                yield Transcript()
+                yield StreamingOutput()
             yield SidePanel()
         yield Composer()
         yield BottomBar()
@@ -136,6 +155,7 @@ class ChatScreen(Screen):
     def on_mount(self):
         self.top_bar = self.query_one(TopBar)
         self.transcript = self.query_one(Transcript)
+        self.streaming = self.query_one(StreamingOutput)
         self.side_panel = self.query_one(SidePanel)
         self.composer = self.query_one(Composer)
         self.bottom_bar = self.query_one(BottomBar)
@@ -232,34 +252,42 @@ class ChatScreen(Screen):
 
     async def _execute(self, task: str):
         try:
-            first = True
-            self.tool_trace = []
             seen_tool_results = 0
-            async for node_name, state in self.runtime.astream(task, recursion_limit=30):
-                if node_name == "agent":
+            self.tool_trace = []
+            async for event_type, data in self.runtime.astream_tokens(task, recursion_limit=30):
+                if event_type == "token":
+                    token, full = data
+                    self.streaming.show_stream(full[-500:])
+
+                elif event_type == "tool_start":
+                    tool_name, tool_args = data
+                    self.transcript.add_tool_call(tool_name, tool_args)
+                    self.tool_trace.append(tool_name)
+                    self.streaming.hide()
+
+                elif event_type == "tool_end":
+                    tool_name, content = data
+                    self.transcript.add_tool_result(content)
+
+                elif event_type == "agent_done":
+                    text, state = data
+                    if text.strip():
+                        self.transcript.add_agent_message(text[:2000])
+                        self.streaming.hide()
                     self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
                     self.step_count = state.get("step_count", 0) or self.step_count
-                    msgs = state.get("messages", [])
-                    if msgs:
-                        last = msgs[-1]
-                        content = last.content if hasattr(last, "content") else str(last)
-                        if getattr(last, "tool_calls", None):
-                            for tc in last.tool_calls:
-                                self.transcript.add_tool_call(tc["name"], tc.get("args", {}))
-                                self.tool_trace.append(tc["name"])
-                        elif content.strip() and first:
-                            self.transcript.add_agent_message(content[:2000])
-                            first = False
-                elif node_name == "tools":
-                    self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
-                    self.step_count = state.get("step_count", 0) or self.step_count
-                    results = state.get("tool_results", [])
-                    for tr in results[seen_tool_results:]:
-                        self.transcript.add_tool_result(tr.get("content", ""))
-                    seen_tool_results = len(results)
+
+                elif event_type == "error":
+                    self.transcript.add_error(str(data))
+                    self.streaming.hide()
+
+                elif event_type == "done":
+                    self.streaming.hide()
+
                 self._refresh_ui()
-            if first:
-                self.transcript.add_agent_message("Task completed (no text response)")
+
+            if not self.tool_trace and self.step_count == 0:
+                self.transcript.add_agent_message("Task completed.")
         except Exception as e:
             self.transcript.add_error(str(e))
         finally:
