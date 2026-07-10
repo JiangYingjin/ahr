@@ -1,24 +1,119 @@
 import asyncio
 import time
 from textual.screen import Screen
-from textual.layouts.grid import GridLayout
-from textual.widgets import Header as TextualHeader
+from textual.widgets import Static, RichLog, Input
+from textual.containers import Horizontal, Vertical
 from textual.binding import Binding
-from harness_tui.widgets.header import Header
-from harness_tui.widgets.transcript import Transcript
-from harness_tui.widgets.composer import Composer
-from harness_tui.widgets.sidebar import Sidebar
-from harness_tui.widgets.status_bar import StatusBar
+from textual.message import Message
+from rich.text import Text
+from rich.panel import Panel
+from rich.markdown import Markdown
 from harness_tui.modes import AgentMode
+
+
+class Transcript(RichLog):
+    def __init__(self):
+        super().__init__(highlight=True, markup=True, min_width=60)
+        self.can_focus = False
+
+    def add_user_message(self, content: str):
+        self.write(Panel(content, title="You", border_style="blue"))
+
+    def add_agent_message(self, content: str):
+        self.write(Panel(Markdown(content), title="Agent", border_style="green"))
+
+    def add_tool_call(self, tool_name: str, args: dict = None):
+        args_str = str(args or {})
+        self.write(Text(f"  🔧 {tool_name}({args_str})", style="yellow"))
+
+    def add_tool_result(self, content: str, success: bool = True):
+        style = "green" if success else "red"
+        preview = content[:200] + ("..." if len(content) > 200 else "")
+        self.write(Text(f"  {'✓' if success else '✗'} {preview}", style=style))
+
+    def add_system_message(self, content: str):
+        self.write(Text(f"  ⚙ {content}", style="dim white"))
+
+    def add_error(self, content: str):
+        self.write(Panel(content, title="Error", border_style="red"))
+
+
+class Composer(Input):
+    class Submitted(Message):
+        def __init__(self, text: str):
+            super().__init__()
+            self.text = text
+
+    def __init__(self):
+        super().__init__(placeholder="Type a message... (/:commands, Ctrl+Enter: send)")
+        self.id = "composer"
+
+    def action_submit(self):
+        text = self.value.strip()
+        if text:
+            self.post_message(self.Submitted(text))
+            self.clear()
+
+
+class TopBar(Static):
+    def __init__(self):
+        super().__init__("")
+        self.id = "top-bar"
+
+    def update_status(self, mode: AgentMode = AgentMode.AGENT, model: str = "—", ctx_pct: int = 0):
+        lbl = mode.label()
+        color = mode.color()
+        self.update(
+            f"[bold]⚡ Agent Harness[/]  "
+            f"[bold {color}][{lbl}][/]  "
+            f"[dim]{model}[/]  "
+            f"[dim]{ctx_pct}% ctx[/]"
+        )
+
+
+class BottomBar(Static):
+    def __init__(self):
+        super().__init__("")
+        self.id = "bottom-bar"
+
+    def update_status(self, mode: AgentMode = AgentMode.AGENT, tokens: int = 0, steps: int = 0, elapsed: float = 0.0):
+        lbl = mode.label()
+        color = mode.color()
+        parts = [
+            f"[{color}]●[/] [bold {color}]{lbl}[/]",
+            f"[dim]steps: {steps}[/]",
+            f"[dim]tokens: {tokens}[/]",
+        ]
+        if elapsed > 0:
+            parts.append(f"[dim]⏱ {elapsed:.1f}s[/]")
+        self.update("  |  ".join(parts))
+
+
+class SidePanel(Static):
+    def __init__(self):
+        super().__init__("")
+        self.id = "sidebar"
+
+    def update_trace(self, step_count: int = 0, token_count: int = 0, tool_calls: list = None):
+        lines = []
+        lines.append("[bold]📋 Session[/]")
+        lines.append(f"  Steps: {step_count}")
+        lines.append(f"  Tokens: {token_count}")
+        lines.append("")
+        lines.append("[bold]🔧 Tool Trace[/]")
+        if tool_calls:
+            for tc in (tool_calls or [])[-5:]:
+                lines.append(f"  ├─ {tc}")
+        else:
+            lines.append("  [dim](run a task to see trace)[/]")
+        self.update("\n".join(lines))
 
 
 class ChatScreen(Screen):
     BINDINGS = [
-        Binding("ctrl+n", "new_session", "New Session"),
-        Binding("ctrl+s", "toggle_sidebar", "Sidebar"),
         Binding("tab", "cycle_mode", "Cycle Mode"),
-        Binding("ctrl+c", "app.quit", "Quit"),
-        Binding("escape", "focus_composer", "Focus Input"),
+        Binding("escape", "focus_input", "Focus Input"),
+        Binding("ctrl+l", "app.action_toggle_sidebar", "Sidebar"),
     ]
 
     def __init__(self, runtime=None):
@@ -28,96 +123,114 @@ class ChatScreen(Screen):
         self.total_tokens = 0
         self.step_count = 0
         self.session_start = time.time()
+        self.tool_trace = []
 
     def compose(self):
-        yield Header()
-        yield Transcript()
-        yield Sidebar()
+        yield TopBar()
+        with Horizontal(id="main-area"):
+            yield Transcript()
+            yield SidePanel()
         yield Composer()
-        yield StatusBar()
+        yield BottomBar()
 
     def on_mount(self):
-        self.header = self.query_one(Header)
+        self.top_bar = self.query_one(TopBar)
         self.transcript = self.query_one(Transcript)
-        self.sidebar = self.query_one(Sidebar)
+        self.side_panel = self.query_one(SidePanel)
         self.composer = self.query_one(Composer)
-        self.status_bar = self.query_one(StatusBar)
-        self._update_ui()
+        self.bottom_bar = self.query_one(BottomBar)
+        self._refresh_ui()
         self.transcript.add_system_message("Welcome to Agent Harness Runtime. Type a task to begin.")
         self.composer.focus()
 
     def on_composer_submitted(self, message: Composer.Submitted):
         text = message.text
         if text.startswith("/"):
-            self._handle_slash_command(text)
+            self._handle_slash(text)
         else:
-            self.run_agent_task(text)
+            self._run_agent(text)
 
-    def _handle_slash_command(self, text: str):
+    def _handle_slash(self, text: str):
         parts = text.split(maxsplit=1)
         cmd = parts[0].lower()
-        args = parts[1] if len(parts) > 1 else ""
         if cmd == "/mode":
             self._cycle_mode()
         elif cmd == "/clear":
             self.transcript.clear()
         elif cmd == "/plan":
             self.mode = AgentMode.PLAN
-            self._update_ui()
+            self._refresh_ui()
             self.transcript.add_system_message("Switched to Plan mode")
         elif cmd == "/agent":
             self.mode = AgentMode.AGENT
-            self._update_ui()
+            self._refresh_ui()
             self.transcript.add_system_message("Switched to Agent mode")
         elif cmd == "/yolo":
             self.mode = AgentMode.YOLO
-            self._update_ui()
-            self.transcript.add_system_message("Switched to YOLO mode")
+            self._refresh_ui()
+            self.transcript.add_system_message("⚠ Switched to YOLO mode")
         elif cmd == "/help":
             self.transcript.add_system_message(
                 "Commands: /mode, /plan, /agent, /yolo, /clear, /help"
             )
         else:
-            self.transcript.add_system_message(f"Unknown command: {cmd}")
+            self.transcript.add_system_message(f"Unknown: {cmd}")
 
     def action_cycle_mode(self):
         self._cycle_mode()
 
     def _cycle_mode(self):
         self.mode = self.mode.next()
-        self._update_ui()
-        self.transcript.add_system_message(f"Switched to {self.mode.label()} mode")
+        self._refresh_ui()
+        self.transcript.add_system_message(f"Mode → {self.mode.label()}")
 
     def action_new_session(self):
         self.transcript.clear()
         self.total_tokens = 0
         self.step_count = 0
+        self.tool_trace = []
         self.session_start = time.time()
-        self._update_ui()
+        self._refresh_ui()
         self.transcript.add_system_message("New session started")
 
-    def action_toggle_sidebar(self):
-        self.sidebar.display = not self.sidebar.display
+    def toggle_sidebar(self):
+        sp = self.query_one("#sidebar")
+        sp.display = not sp.display
 
-    def action_focus_composer(self):
+    def action_focus_input(self):
         self.composer.focus()
 
-    def _update_ui(self):
-        self.header.mode = self.mode
-        self.status_bar.mode = self.mode
-        self.status_bar.total_tokens = self.total_tokens
-        self.status_bar.step_count = self.step_count
-        self.status_bar.elapsed = time.time() - self.session_start
+    def _refresh_ui(self):
+        self.top_bar.update_status(
+            mode=self.mode,
+            ctx_pct=self._calc_context_pct(),
+        )
+        self.bottom_bar.update_status(
+            mode=self.mode,
+            tokens=self.total_tokens,
+            steps=self.step_count,
+            elapsed=time.time() - self.session_start,
+        )
+        self.side_panel.update_trace(
+            step_count=self.step_count,
+            token_count=self.total_tokens,
+            tool_calls=self.tool_trace,
+        )
 
-    def run_agent_task(self, task: str):
+    def _calc_context_pct(self) -> int:
+        if self.total_tokens == 0:
+            return 0
+        return min(100, int(self.total_tokens / 128000 * 100))
+
+    def _run_agent(self, task: str):
         if not self.runtime:
-            self.transcript.add_error("No AgentRuntime configured. Set up .env and restart.")
+            self.transcript.add_error("No runtime configured. Create .env and restart.")
             return
         self.transcript.add_user_message(task)
         self.composer.disabled = True
-        asyncio.create_task(self._execute_task(task))
+        asyncio.create_task(self._execute(task))
 
-    async def _execute_task(self, task: str):
+    async def _execute(self, task: str):
         try:
             result = await self.runtime.ainvoke(task, recursion_limit=30)
             final = result["messages"][-1]
@@ -125,10 +238,15 @@ class ChatScreen(Screen):
             self.transcript.add_agent_message(content[:2000])
             self.total_tokens = result.get("total_tokens", 0)
             self.step_count = result.get("step_count", 0)
+
+            self.tool_trace = []
             for tr in result.get("tool_results", []):
-                self.transcript.add_tool_call(tr["tool"], {})
-                self.transcript.add_tool_result(tr["content"][:200])
-            self._update_ui()
+                name = tr.get("tool", "?")
+                self.transcript.add_tool_call(name)
+                self.transcript.add_tool_result(tr.get("content", "")[:200])
+                self.tool_trace.append(name)
+
+            self._refresh_ui()
         except Exception as e:
             self.transcript.add_error(str(e))
         finally:

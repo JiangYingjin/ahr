@@ -1,4 +1,5 @@
 from textual.app import App
+from textual.binding import Binding
 from harness_tui.screens.chat import ChatScreen
 
 
@@ -6,49 +7,54 @@ class HarnessTUI(App):
     TITLE = "Agent Harness Runtime"
     CSS = """
     Screen {
-        layout: grid;
-        grid-size: 2 5;
-        grid-rows: auto 1fr auto;
-        grid-columns: 1fr auto;
+        layout: vertical;
     }
 
-    Header {
-        column-span: 2;
+    #top-bar {
         height: 1;
         background: $surface;
-        color: $text;
         padding: 0 1;
     }
 
+    #main-area {
+        layout: horizontal;
+        height: 1fr;
+    }
+
     #transcript {
-        row-span: 3;
+        width: 1fr;
         height: 100%;
         border: solid $primary;
         padding: 0 1;
     }
 
-    Sidebar {
-        row-span: 3;
+    #sidebar {
         width: 28;
         height: 100%;
         border: solid $secondary;
         padding: 0 1;
+        display: block;
     }
 
-    Composer {
-        column-span: 2;
+    #sidebar.hidden {
+        display: none;
+    }
+
+    #composer {
         height: 3;
-        dock: bottom;
     }
 
-    StatusBar {
-        column-span: 2;
+    #bottom-bar {
         height: 1;
         background: $surface;
-        color: $text;
         padding: 0 1;
     }
     """
+
+    BINDINGS = [
+        Binding("ctrl+s", "toggle_sidebar", "Sidebar"),
+        Binding("ctrl+c", "quit", "Quit"),
+    ]
 
     def __init__(self, runtime=None):
         super().__init__()
@@ -56,3 +62,8 @@ class HarnessTUI(App):
 
     def on_mount(self):
         self.push_screen(ChatScreen(runtime=self.runtime))
+
+    def action_toggle_sidebar(self):
+        screen = self.screen
+        if hasattr(screen, "toggle_sidebar"):
+            screen.toggle_sidebar()
