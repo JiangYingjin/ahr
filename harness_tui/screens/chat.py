@@ -25,27 +25,32 @@ class MessageLog(VerticalScroll):
     def add_agent_message(self, content: str):
         self.mount(Static(Panel(Markdown(content), title="Agent", border_style="green")))
 
+    def _is_at_bottom(self) -> bool:
+        try:
+            return self.scroll_y >= self.max_scroll_y - 1
+        except Exception:
+            return True
+
     def start_agent_stream(self, initial: str = ""):
-        """开始流式输出：创建可更新的 Agent 消息面板。"""
         w = Static(Panel(Markdown(initial or "…"), title="Agent (streaming)", border_style="green"))
         self.mount(w)
         self._stream_widget = w
-        self.scroll_end(animate=False)
-
-    def update_agent_stream(self, text: str):
-        """更新流式消息内容。"""
-        if hasattr(self, "_stream_widget") and self._stream_widget:
-            self._stream_widget.update(Panel(Markdown(text), title="Agent (streaming)", border_style="green"))
+        if self._is_at_bottom():
             self.scroll_end(animate=False)
 
-    def finalize_agent_stream(self):
-        """流式结束：去掉 (streaming) 后缀。"""
+    def update_agent_stream(self, text: str):
         if hasattr(self, "_stream_widget") and self._stream_widget:
             w = self._stream_widget
-            # 提取已渲染的 Markdown 内容重新构建（无法从 Panel 中反向提取）
-            # 改为存储 text 并在 finalize 时重建
-            if hasattr(w, "_stream_text"):
-                w.update(Panel(Markdown(w._stream_text), title="Agent", border_style="green"))
+            w._agent_stream_text = text
+            w.update(Panel(Markdown(text), title="Agent (streaming)", border_style="green"))
+            if self._is_at_bottom():
+                self.scroll_end(animate=False)
+
+    def finalize_agent_stream(self):
+        if hasattr(self, "_stream_widget") and self._stream_widget:
+            w = self._stream_widget
+            text = getattr(w, "_agent_stream_text", "")
+            w.update(Panel(Markdown(text) if text else "…", title="Agent", border_style="green"))
 
     def add_tool_call(self, tool_name: str, args: dict = None):
         args_str = str(args or {})
