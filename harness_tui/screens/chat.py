@@ -28,8 +28,7 @@ class Transcript(RichLog):
 
     def add_tool_result(self, content: str, success: bool = True):
         style = "green" if success else "red"
-        preview = content[:200] + ("..." if len(content) > 200 else "")
-        self.write(Text(f"  {'✓' if success else '✗'} {preview}", style=style))
+        self.write(Text(f"  {'✓' if success else '✗'} {content[:500]}", style=style))
 
     def add_system_message(self, content: str):
         self.write(Text(f"  ⚙ {content}", style="dim white"))
@@ -257,7 +256,7 @@ class ChatScreen(Screen):
             async for event_type, data in self.runtime.astream_tokens(task, recursion_limit=30):
                 if event_type == "token":
                     token, full = data
-                    self.streaming.show_stream(full[-500:])
+                    self.streaming.show_stream(full)
 
                 elif event_type == "tool_start":
                     tool_name, tool_args = data
@@ -272,7 +271,7 @@ class ChatScreen(Screen):
                 elif event_type == "agent_done":
                     text, state = data
                     if text.strip():
-                        self.transcript.add_agent_message(text[:2000])
+                        self.transcript.add_agent_message(text)
                         self.streaming.hide()
                     self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
                     self.step_count = state.get("step_count", 0) or self.step_count

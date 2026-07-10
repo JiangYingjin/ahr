@@ -31,9 +31,10 @@ class HarnessTUI(App):
     #streaming-output {
         width: 1fr;
         height: auto;
-        max-height: 5;
+        max-height: 8;
         padding: 0 1;
         background: $surface;
+        overflow-y: auto;
     }
 
     #sidebar {
