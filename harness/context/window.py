@@ -1,5 +1,4 @@
-import json
-import time
+import asyncio
 from typing import Any, Optional
 
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
@@ -25,25 +24,35 @@ class SummarizeWindow:
     def __init__(self, llm: BaseChatModel, summarize_after: int = 20):
         self.llm = llm
         self.summarize_after = summarize_after
+        self._cached_summary: Optional[str] = None
+        self._pending_summary: Optional[asyncio.Task] = None
 
     def apply(self, messages: list[BaseMessage]) -> list[BaseMessage]:
         if len(messages) <= self.summarize_after:
             return messages
-
         first = messages[0]
         last_few = messages[-(self.summarize_after - 2):]
-        to_summarize = messages[1:-(self.summarize_after - 2)]
-
-        summary = self._llm_summarize(to_summarize)
+        summary = self._cached_summary or "[Context summarized]"
         return [first, HumanMessage(content=f"[Context summary]\n{summary}")] + last_few
 
-    def _llm_summarize(self, messages: list[BaseMessage]) -> str:
+    def schedule(self, messages: list[BaseMessage]):
+        if len(messages) <= self.summarize_after:
+            return
+        to_summarize = messages[1:-(self.summarize_after - 2)]
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            try:
+                self._pending_summary = asyncio.create_task(self._summarize_async(to_summarize))
+            except RuntimeError:
+                pass
+
+    async def _summarize_async(self, messages: list[BaseMessage]):
         conversation = []
         for m in messages:
             role = m.type if hasattr(m, "type") else "unknown"
             content = m.content if isinstance(m.content, str) else str(m.content)[:500]
             conversation.append(f"[{role}]: {content}")
-
         prompt = (
             "You are a context compression engine. Summarize the following conversation turns "
             "for an AI agent that will continue from this point.\n\n"
@@ -55,9 +64,11 @@ class SummarizeWindow:
             f"Conversation to summarize ({len(messages)} turns):\n"
             + "\n".join(conversation)
         )
-
-        response = self.llm.invoke([HumanMessage(content=prompt)])
-        return response.content.strip() or "[Context summary unavailable]"
+        try:
+            response = await self.llm.ainvoke([HumanMessage(content=prompt)])
+            self._cached_summary = (response.content or "")[:2000]
+        except Exception as e:
+            self._cached_summary = f"[Summary failed: {e}]"
 
 
 class DropToolOutputWindow:

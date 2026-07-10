@@ -114,6 +114,11 @@ class AgentRuntime:
         for msg in tool_msgs:
             results.append({"tool": msg.name, "content": msg.content[:200]})
 
+        # async trigger: kick off background summarization after tools execute
+        updated_messages = list(state["messages"]) + tool_msgs
+        if self.context_manager:
+            self.context_manager.schedule_summarize(updated_messages)
+
         return {
             "messages": tool_msgs,
             "tool_results": state.get("tool_results", []) + results,

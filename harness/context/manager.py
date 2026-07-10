@@ -23,6 +23,10 @@ class ContextManager:
         self._summarize = SummarizeWindow(llm=llm) if llm else None
         self._drop_tool = DropToolOutputWindow()
 
+    def schedule_summarize(self, messages: list[BaseMessage]):
+        if self._summarize and self.strategy == "summarize_old":
+            self._summarize.schedule(messages)
+
     def trim_messages(
         self,
         messages: list[BaseMessage],

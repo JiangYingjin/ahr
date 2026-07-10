@@ -1,7 +1,7 @@
 """Tests for Context Engineering — token budget, sliding window, summarization."""
 
 import pytest
-from unittest.mock import MagicMock, AsyncMock
+from unittest.mock import MagicMock, AsyncMock, patch
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
 from langchain_core.language_models import BaseChatModel
 
@@ -91,25 +91,38 @@ class TestSummarizeWindow:
         msgs = [SystemMessage(content="sys")] + [HumanMessage(content=str(i)) for i in range(5)]
         result = sw.apply(msgs)
         assert len(result) == 6
-        mock_llm.invoke.assert_not_called()
+        assert sw._cached_summary is None
 
-    def test_summarize_called(self):
-        mock_response = MagicMock()
-        mock_response.content = "Key facts: user asked about X, tool returned Y"
+    def test_schedule_no_event_loop_fallback(self):
         mock_llm = MagicMock(spec=BaseChatModel)
-        mock_llm.invoke.return_value = mock_response
+        sw = SummarizeWindow(llm=mock_llm, summarize_after=3)
+        msgs = [SystemMessage(content="sys")] + [HumanMessage(content=str(i)) for i in range(10)]
+        sw.schedule(msgs)
+        assert sw._pending_summary is None  # no event loop, gracefully skipped
 
+    def test_apply_with_fallback(self):
+        mock_llm = MagicMock(spec=BaseChatModel)
         sw = SummarizeWindow(llm=mock_llm, summarize_after=5)
-        msgs = [SystemMessage(content="sys")]
-        for i in range(10):
-            msgs.append(HumanMessage(content=f"msg {i}"))
-            msgs.append(AIMessage(content=f"response {i}"))
-
+        msgs = [SystemMessage(content="sys")] + [HumanMessage(content=str(i)) for i in range(6)]
         result = sw.apply(msgs)
-        mock_llm.invoke.assert_called_once()
-        # system + summary + last 3 = 5
-        assert len(result) == 5
-        assert "Key facts" in result[1].content or "summary" in result[1].content
+        assert "[Context summarized]" in result[1].content
+
+    @pytest.mark.asyncio
+    async def test_schedule_with_event_loop(self):
+        mock_response = MagicMock()
+        mock_response.content = "Key facts preserved"
+        mock_llm = AsyncMock(spec=BaseChatModel)
+        mock_llm.ainvoke.return_value = mock_response
+
+        sw = SummarizeWindow(llm=mock_llm, summarize_after=3)
+        msgs = [SystemMessage(content="sys")] + [HumanMessage(content=str(i)) for i in range(6)]
+        sw.schedule(msgs)
+        assert sw._pending_summary is not None
+        result = await sw._pending_summary
+        assert sw._cached_summary is not None
+        # now apply should use cached summary
+        trimmed = sw.apply(msgs)
+        assert "Key facts" in trimmed[1].content
 
 
 class TestDropToolOutputWindow:
