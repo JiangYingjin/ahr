@@ -15,7 +15,12 @@ dependencies = [
     "pydantic>=2.0.0",
     "rich>=13.0.0",
     "tqdm>=4.66.0",
+    "textual>=8.0.0",
+    "langchain-openai>=1.0.0",
 ]
+
+[project.scripts]
+agent-harness = "harness_tui.cli:main"
 
 [project.optional-dependencies]
 dev = [

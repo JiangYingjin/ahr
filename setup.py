@@ -4,7 +4,11 @@ setup(
     name="agent-harness-runtime",
     version="0.1.0",
     packages=find_packages(),
-    python_requires=">=3.11",
+    entry_points={
+        "console_scripts": [
+            "agent-harness=harness_tui.cli:main",
+        ],
+    },
     install_requires=[
         "langchain>=1.3.0",
         "langchain-core>=1.4.0",
@@ -17,5 +21,7 @@ setup(
         "pydantic>=2.0.0",
         "rich>=13.0.0",
         "tqdm>=4.66.0",
+        "textual>=8.0.0",
+        "langchain-openai>=1.0.0",
     ],
 )
