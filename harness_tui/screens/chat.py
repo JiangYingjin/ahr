@@ -140,7 +140,9 @@ class ChatScreen(Screen):
 
     def __init__(self, runtime=None):
         super().__init__()
-        self.runtime = runtime
+        self._runtime = runtime
+        self._runtime_lock = asyncio.Lock()
+        self._runtime_ready = runtime is not None
         self.mode = AgentMode.AGENT
         self.total_tokens = 0
         self.step_count = 0
@@ -247,14 +249,35 @@ class ChatScreen(Screen):
             return 0
         return min(100, int(self.total_tokens / 128000 * 100))
 
-    def _run_agent(self, task: str):
-        if not self.runtime:
-            self.transcript.add_error("No runtime configured. Create .env and restart.")
+    async def _ensure_runtime(self):
+        if self._runtime_ready:
             return
+        async with self._runtime_lock:
+            if self._runtime_ready:
+                return
+            self.streaming.clear_stream()
+            self.streaming.display = True
+            self.streaming.update("[dim]⏳ Loading runtime... (first task only)[/]")
+            from harness_tui.cli import build_runtime
+            self._runtime = build_runtime()
+            self._runtime_ready = True
+            self.streaming.clear_stream()
+
+    @property
+    def runtime(self):
+        return self._runtime
+
+    def _run_agent(self, task: str):
+        if self._runtime is None and not self._runtime_ready:
+            self.streaming.show_stream("Connecting to LLM...")
+        asyncio.create_task(self._run_agent_async(task))
+
+    async def _run_agent_async(self, task: str):
+        await self._ensure_runtime()
         self.streaming.clear_stream()
         self.transcript.add_user_message(task)
         self.composer.disabled = True
-        asyncio.create_task(self._execute(task))
+        await self._execute(task)
 
     async def _execute(self, task: str):
         try:

@@ -2,7 +2,7 @@
 """CLI entry point for Agent Harness Runtime.
 
 Usage:
-  agent-harness chat          # Interactive TUI
+  agent-harness chat          # Interactive TUI (fast startup)
   agent-harness run <task>    # One-shot execution
 """
 
@@ -41,8 +41,7 @@ def cmd_run(task: str):
 
 def cmd_chat():
     from harness_tui.app import HarnessTUI
-    runtime = build_runtime()
-    app = HarnessTUI(runtime=runtime)
+    app = HarnessTUI()
     app.run()
 
 
@@ -50,7 +49,7 @@ def main():
     parser = argparse.ArgumentParser(description="Agent Harness Runtime")
     sub = parser.add_subparsers(dest="command")
 
-    chat_p = sub.add_parser("chat", help="Interactive TUI chat")
+    sub.add_parser("chat", help="Interactive TUI chat")
     run_p = sub.add_parser("run", help="One-shot task execution")
     run_p.add_argument("task", help="Task description")
 
