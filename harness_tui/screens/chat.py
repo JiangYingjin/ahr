@@ -267,11 +267,10 @@ class ChatScreen(Screen):
         async with self._runtime_lock:
             if self._runtime_ready:
                 return
-            self.streaming.clear_stream()
             self.streaming.display = True
             self.streaming.update("[dim]⏳ Loading runtime... (first task only)[/]")
             from harness_tui.cli import build_runtime
-            self._runtime = build_runtime()
+            self._runtime = await asyncio.to_thread(build_runtime)
             self._runtime_ready = True
             self.streaming.clear_stream()
 
