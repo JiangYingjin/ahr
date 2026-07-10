@@ -9,15 +9,15 @@ Usage:
 import sys
 import argparse
 
-from harness.llm import get_llm
-from harness.core.agent import AgentRuntime
-from harness.tools.registry import ToolRegistry
-from harness.tools.builtin.file_ops import read_file, write_file, list_directory
-from harness.tools.builtin.code_exec import run_python
-from harness.context.manager import ContextManager
-
 
 def build_runtime():
+    from harness.llm import get_llm
+    from harness.core.agent import AgentRuntime
+    from harness.tools.registry import ToolRegistry
+    from harness.tools.builtin.file_ops import read_file, write_file, list_directory
+    from harness.tools.builtin.code_exec import run_python
+    from harness.context.manager import ContextManager
+
     registry = ToolRegistry()
     registry.register_all([read_file, write_file, list_directory, run_python])
     llm = get_llm()

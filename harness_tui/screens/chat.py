@@ -169,6 +169,18 @@ class ChatScreen(Screen):
         self._refresh_ui()
         self.transcript.add_system_message("Welcome to Agent Harness Runtime. Type a task to begin.")
         self.composer.focus()
+        # 后台预加载 runtime：用户阅读欢迎消息 + 打字期间完成 1.5s 构建
+        asyncio.create_task(self._preload_runtime())
+
+    async def _preload_runtime(self):
+        self.streaming.display = True
+        self.streaming.update("[dim]⏳ Connecting to LLM...[/]")
+        await self._ensure_runtime()
+        # 如果用户尚未提交任务（composer 未被禁用），清理 loading 提示
+        if not self.composer.disabled:
+            self.streaming.clear_stream()
+            self.top_bar.update_status(mode=self.mode, model="—", ctx_pct=0)
+
 
     def on_composer_submitted(self, message: Composer.Submitted):
         text = message.text
