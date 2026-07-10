@@ -89,18 +89,24 @@ class BottomBar(Static):
 
 
 class StreamingOutput(Static):
-    """Displays streaming token text in real-time below the transcript."""
+    """Displays streaming token text in real-time, styled like an agent message."""
 
     def __init__(self):
         super().__init__("")
         self.id = "streaming-output"
         self.display = False
+        self._full_text = ""
 
     def show_stream(self, text: str):
+        self._full_text = text
         self.display = True
-        self.update(f"[dim]{text}[/]")
+        self.update(f"[bold green]Agent (streaming)[/]\n{text}")
 
-    def hide(self):
+    def finalize(self):
+        self.update(f"[bold green]Agent[/]\n{self._full_text}")
+
+    def clear_stream(self):
+        self._full_text = ""
         self.display = False
         self.update("")
 
@@ -245,6 +251,7 @@ class ChatScreen(Screen):
         if not self.runtime:
             self.transcript.add_error("No runtime configured. Create .env and restart.")
             return
+        self.streaming.clear_stream()
         self.transcript.add_user_message(task)
         self.composer.disabled = True
         asyncio.create_task(self._execute(task))
@@ -260,9 +267,9 @@ class ChatScreen(Screen):
 
                 elif event_type == "tool_start":
                     tool_name, tool_args = data
+                    self.streaming.finalize()
                     self.transcript.add_tool_call(tool_name, tool_args)
                     self.tool_trace.append(tool_name)
-                    self.streaming.hide()
 
                 elif event_type == "tool_end":
                     tool_name, content = data
@@ -270,9 +277,7 @@ class ChatScreen(Screen):
 
                 elif event_type == "agent_done":
                     text, state = data
-                    if text.strip():
-                        self.transcript.add_agent_message(text)
-                        self.streaming.hide()
+                    self.streaming.finalize()
                     self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
                     self.step_count = state.get("step_count", 0) or self.step_count
 
@@ -281,12 +286,12 @@ class ChatScreen(Screen):
                     self.streaming.hide()
 
                 elif event_type == "done":
-                    self.streaming.hide()
+                    pass  # streaming stays visible until next input
 
                 self._refresh_ui()
 
             if not self.tool_trace and self.step_count == 0:
-                self.transcript.add_agent_message("Task completed.")
+                self.streaming.finalize()
         except Exception as e:
             self.transcript.add_error(str(e))
         finally:
