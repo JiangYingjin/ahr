@@ -141,18 +141,42 @@ class AgentRuntime:
             "recursion_limit": recursion_limit,
         }
         final_state = await self.graph.ainvoke(
-            {
-                "messages": [HumanMessage(content=task)],
-                "task": task,
-                "_thread_id": thread_id,
-                "step_count": 0,
-                "total_tokens": 0,
-                "tool_results": [],
-                "errors": [],
-            },
+            self._initial_state(task, thread_id),
             config,
         )
         return final_state
+
+    async def astream(
+        self,
+        task: str,
+        thread_id: str = "default",
+        recursion_limit: int = 30,
+    ):
+        """Stream intermediate states for real-time TUI updates.
+
+        Yields (node_name, state) tuples after each node execution.
+        """
+        config = {
+            "configurable": {"thread_id": thread_id},
+            "recursion_limit": recursion_limit,
+        }
+        async for event in self.graph.astream(
+            self._initial_state(task, thread_id),
+            config,
+        ):
+            for node_name, state in event.items():
+                yield node_name, state
+
+    def _initial_state(self, task: str, thread_id: str) -> dict:
+        return {
+            "messages": [HumanMessage(content=task)],
+            "task": task,
+            "_thread_id": thread_id,
+            "step_count": 0,
+            "total_tokens": 0,
+            "tool_results": [],
+            "errors": [],
+        }
 
     def invoke(
         self,

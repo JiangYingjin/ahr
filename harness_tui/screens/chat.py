@@ -232,21 +232,27 @@ class ChatScreen(Screen):
 
     async def _execute(self, task: str):
         try:
-            result = await self.runtime.ainvoke(task, recursion_limit=30)
-            final = result["messages"][-1]
-            content = final.content if hasattr(final, "content") else str(final)
-            self.transcript.add_agent_message(content[:2000])
-            self.total_tokens = result.get("total_tokens", 0)
-            self.step_count = result.get("step_count", 0)
-
+            first = True
             self.tool_trace = []
-            for tr in result.get("tool_results", []):
-                name = tr.get("tool", "?")
-                self.transcript.add_tool_call(name)
-                self.transcript.add_tool_result(tr.get("content", "")[:200])
-                self.tool_trace.append(name)
-
-            self._refresh_ui()
+            async for node_name, state in self.runtime.astream(task, recursion_limit=30):
+                if node_name == "agent":
+                    msgs = state.get("messages", [])
+                    if msgs:
+                        last = msgs[-1]
+                        content = last.content if hasattr(last, "content") else str(last)
+                        if getattr(last, "tool_calls", None):
+                            for tc in last.tool_calls:
+                                self.transcript.add_tool_call(tc["name"], tc.get("args", {}))
+                                self.tool_trace.append(tc["name"])
+                        elif content and first:
+                            self.transcript.add_agent_message(content[:2000])
+                            first = False
+                elif node_name == "tools":
+                    self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
+                    self.step_count = state.get("step_count", 0) or self.step_count
+                    for tr in state.get("tool_results", []):
+                        self.transcript.add_tool_result(tr.get("content", ""))
+                self._refresh_ui()
         except Exception as e:
             self.transcript.add_error(str(e))
         finally:
