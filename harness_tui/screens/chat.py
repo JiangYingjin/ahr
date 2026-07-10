@@ -106,11 +106,6 @@ class StreamingOutput(Static):
         if self._full_text:
             self.update(f"[bold green]Agent[/]\n{self._full_text}")
 
-    def show_final(self, text: str):
-        self._full_text = text
-        self.display = True
-        self.update(f"[bold green]Agent[/]\n{text}")
-
     def clear_stream(self):
         self._full_text = ""
         self.display = False
@@ -318,9 +313,9 @@ class ChatScreen(Screen):
                 elif event_type == "agent_done":
                     text, state = data
                     if text.strip():
-                        self.streaming.show_final(text)
-                    else:
-                        self.streaming.finalize()
+                        self.transcript.add_agent_message(text)
+                    self.streaming.finalize()
+                    self.streaming.display = False
                     self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
                     self.step_count = state.get("step_count", 0) or self.step_count
 
