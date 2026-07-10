@@ -21,19 +21,11 @@ class HarnessTUI(App):
         height: 1fr;
     }
 
-    #transcript {
+    #message-log {
         width: 1fr;
         height: 1fr;
         border: solid $primary;
         padding: 0 1;
-    }
-
-    #streaming-output {
-        width: 1fr;
-        height: auto;
-        max-height: 80%;
-        padding: 0 1;
-        overflow-y: auto;
     }
 
     #sidebar {
