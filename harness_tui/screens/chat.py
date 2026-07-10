@@ -311,7 +311,7 @@ class ChatScreen(Screen):
 
     def _run_agent(self, task: str):
         if self._runtime is None and not self._runtime_ready:
-            self.streaming.show_stream("Connecting to LLM...")
+            self.message_log.add_system_message("Waiting for LLM connection...")
         asyncio.create_task(self._run_agent_async(task))
 
     async def _run_agent_async(self, task: str):
