@@ -234,8 +234,11 @@ class ChatScreen(Screen):
         try:
             first = True
             self.tool_trace = []
+            seen_tool_results = 0
             async for node_name, state in self.runtime.astream(task, recursion_limit=30):
                 if node_name == "agent":
+                    self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
+                    self.step_count = state.get("step_count", 0) or self.step_count
                     msgs = state.get("messages", [])
                     if msgs:
                         last = msgs[-1]
@@ -244,15 +247,19 @@ class ChatScreen(Screen):
                             for tc in last.tool_calls:
                                 self.transcript.add_tool_call(tc["name"], tc.get("args", {}))
                                 self.tool_trace.append(tc["name"])
-                        elif content and first:
+                        elif content.strip() and first:
                             self.transcript.add_agent_message(content[:2000])
                             first = False
                 elif node_name == "tools":
                     self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
                     self.step_count = state.get("step_count", 0) or self.step_count
-                    for tr in state.get("tool_results", []):
+                    results = state.get("tool_results", [])
+                    for tr in results[seen_tool_results:]:
                         self.transcript.add_tool_result(tr.get("content", ""))
+                    seen_tool_results = len(results)
                 self._refresh_ui()
+            if first:
+                self.transcript.add_agent_message("Task completed (no text response)")
         except Exception as e:
             self.transcript.add_error(str(e))
         finally:
