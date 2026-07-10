@@ -31,9 +31,12 @@ class TokenBudget:
             return text[: self.config.max_tool_output] + "\n...[truncated]"
         return text
 
-    def _count(self, messages: list[BaseMessage]) -> int:
+    def count(self, messages: list[BaseMessage]) -> int:
         total = self.config.system_prompt_tokens
         for m in messages:
             content = m.content if isinstance(m.content, str) else str(m.content)
             total += len(content) // 2 + 50
         return total
+
+    def _count(self, messages: list[BaseMessage]) -> int:
+        return self.count(messages)
