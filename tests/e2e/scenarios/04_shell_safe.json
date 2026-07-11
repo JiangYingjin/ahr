@@ -1,0 +1,7 @@
+{
+  "prompt": "用bash看看当前目录的文件",
+  "description": "shell 命令安全执行验证",
+  "expect_tools": ["run_bash"],
+  "expect_no_errors": true,
+  "expect_events": 5
+}

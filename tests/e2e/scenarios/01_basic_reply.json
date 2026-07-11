@@ -1,0 +1,7 @@
+{
+  "prompt": "输出hello",
+  "description": "纯文本回复，不调用工具",
+  "expect_tools": [],
+  "expect_no_errors": true,
+  "expect_events": 4
+}

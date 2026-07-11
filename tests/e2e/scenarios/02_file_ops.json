@@ -1,0 +1,7 @@
+{
+  "prompt": "写hello到test.txt",
+  "description": "文件读写：write_file → read_file",
+  "expect_tools": ["write_file", "read_file"],
+  "expect_no_errors": true,
+  "expect_events": 6
+}
