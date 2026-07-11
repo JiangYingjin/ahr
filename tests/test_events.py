@@ -124,6 +124,21 @@ class TestEventRecorder:
         finally:
             os.unlink(path)
 
+    def test_run_id_consistent(self):
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False) as f:
+            path = f.name
+
+        try:
+            with EventRecorder(path) as rec:
+                rec.record(SessionInit())
+                rec.record(UserMessage(content="a"))
+                rec.record(LLMResponse(content="b"))
+            events = load_events(path)
+            run_ids = {e["run_id"] for e in events}
+            assert len(run_ids) == 1, f"run_id 不一致: {run_ids}"
+        finally:
+            os.unlink(path)
+
 
 # ── Reconstruct ─────────────────────────────────────────────────
 

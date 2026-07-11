@@ -10,7 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Optional
 
-from ahr.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from ahr.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone, _run_id
 from harness.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
 
 
@@ -23,22 +23,13 @@ class EventRecorder:
         self._seq: dict[str, int] = defaultdict(int)
         self._count = 0
         self._buf: list[str] = []
-        self._f = None
-
-    def __enter__(self):
-        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        self._f = open(self.path, "a", encoding="utf-8")
-        return self
-
-    def __exit__(self, *args):
-        self.flush()
-        if self._f:
-            self._f.close()
+        self._run_id = _run_id()
 
     def record(self, event: Event, thread_id: str = "main"):
         self._seq[thread_id] += 1
         event.seq = self._seq[thread_id]
         event.thread_id = thread_id
+        event.run_id = self._run_id
         self._buf.append(event.to_jsonl())
         self._count += 1
         if self._count % self._flush_interval == 0:
@@ -54,6 +45,16 @@ class EventRecorder:
     @property
     def count(self) -> int:
         return self._count
+
+    def __enter__(self):
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._f = open(self.path, "a", encoding="utf-8")
+        return self
+
+    def __exit__(self, *args):
+        self.flush()
+        if self._f:
+            self._f.close()
 
 
 def load_events(path: str) -> list[dict]:
