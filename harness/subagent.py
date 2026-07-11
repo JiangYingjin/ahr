@@ -1,9 +1,11 @@
 """Sub-agent manager — spawns child Agent instances for delegated tasks."""
 
+import os
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Optional
-from harness.core.types import HumanMessage, ToolMessage, tool
+from harness.core.types import HumanMessage, SystemMessage, ToolMessage, tool
 from harness.llm import ChatModel
 from harness.tools.executor import ToolExecutor
 from harness.context.manager import ContextManager
@@ -63,7 +65,18 @@ class SubagentRuntime:
 
     def _run(self, task: str, recursion_limit: int = 20,
              event_callback=None) -> SubagentResult:
-        messages = [HumanMessage(content=task)]
+        workspace = os.environ.get("AHR_WORKSPACE",
+                                    str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
+        wall = os.path.join(workspace, "wall")
+        messages = [
+            SystemMessage(content=(
+                "You are a sub-agent collaborating with other agents. "
+                "Write your findings to the shared workspace so other agents can read them. "
+                f"Shared workspace: {wall}/  (use write_file to write, read_file to read). "
+                "Other agents' outputs are written as .md files in that directory."
+            )),
+            HumanMessage(content=task),
+        ]
         step_count = 0
         total_tokens = 0
         input_tokens = 0

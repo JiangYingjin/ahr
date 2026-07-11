@@ -68,8 +68,9 @@ def cmd_run(args: Namespace):
         )
         _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""), "pid": proc.pid})
         print(f"[background] PID: {proc.pid}")
-        print(f"  run:  {run_dir}")
-        print(f"  log:  {run_dir / 'run.log'}")
+        print(f"  run:   {run_dir}")
+        print(f"  log:   {run_dir / 'run.log'}")
+        print(f"  jsonl: {events_path}")
         return
 
     _cmd_run(args)
