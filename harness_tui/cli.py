@@ -34,6 +34,7 @@ def _build_runtime_once(env_key: str = ""):
     from harness.core.types import tool_from_info
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_python
+    from harness.tools.builtin.web_search import _exa_api_search, _ddg_search
     from harness.context.manager import ContextManager
     from harness.subagent import SubagentRuntime, make_task_tool
     from harness.tools.mcp_client import MCPClientManager
@@ -54,14 +55,44 @@ def _build_runtime_once(env_key: str = ""):
                 if _opts.get("type") == "stdio":
                     _mcp.add_server(_name, transport="stdio", command=_opts["command"], args=_opts.get("args", []))
                 else:
-                    _mcp.add_server(_name, transport="http", url=_opts.get("url", ""))
+                    _mcp.add_server(_name, transport="http", url=_opts.get("url", ""), api_key=_opts.get("api_key", ""))
             import asyncio
             try:
                 _schemas = asyncio.run(asyncio.wait_for(_mcp._init_async(), timeout=15))
-                for s in _schemas:
-                    tools.append(tool_from_info(_mcp.tool_info_dict(s)))
+                # Register discovered MCP tools with Exa API fallback for search
+                _mcp_tools = {s.name: s for s in _schemas}
+                if "web_search_exa" in _mcp_tools:
+                    from harness.core.types import tool
+                    @tool(name="web_search", description="Search the web for current information. Tries MCP first, then Exa API, then DuckDuckGo.")
+                    def web_search(query: str, num_results: int = 8) -> str:
+                        import asyncio
+                        try:
+                            loop = asyncio.get_running_loop()
+                            r = asyncio.run_coroutine_threadsafe(_mcp.call_tool("web_search_exa", {"query": query, "numResults": num_results}), loop).result(timeout=35)
+                        except Exception:
+                            r = _exa_api_search(query, num_results) or _ddg_search(query)
+                        return r
+                    tools.append(web_search)
+                if "web_fetch_exa" in _mcp_tools:
+                    from harness.core.types import tool
+                    @tool(name="web_fetch", description="Read a webpage's full content. Tries MCP first, then direct HTTP fetch.")
+                    def web_fetch(url: str, max_chars: int = 10000) -> str:
+                        import asyncio
+                        try:
+                            loop = asyncio.get_running_loop()
+                            r = asyncio.run_coroutine_threadsafe(_mcp.call_tool("web_fetch_exa", {"urls": [url], "maxCharacters": max_chars}), loop).result(timeout=35)
+                        except Exception:
+                            import httpx, re
+                            try:
+                                resp = httpx.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30, follow_redirects=True)
+                                text = re.sub(r'<[^>]+>', ' ', resp.text) if resp.status_code == 200 else f"Failed: HTTP {resp.status_code}"
+                            except Exception as e:
+                                text = f"Failed: {e}"
+                            r = text[:8000]
+                        return r
+                    tools.append(web_fetch)
             except Exception:
-                pass  # MCP unavailable → MCP tools simply won't register, no crash
+                pass  # MCP unavailable → tools fall back to API/direct
 
     llm = get_llm()
     ctx = ContextManager()
