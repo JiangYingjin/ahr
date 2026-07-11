@@ -6,8 +6,7 @@ Supports both sync invoke (for regular tools) and async streaming (for TUI visib
 
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Optional
-from langchain_core.tools import tool
-from langchain_core.messages import HumanMessage
+from harness.core.types import HumanMessage, ToolMessage, tool
 from harness.llm import LiteChatModel
 from harness.tools.executor import ToolExecutor
 from harness.context.manager import ContextManager
@@ -59,7 +58,6 @@ class SubagentRuntime:
         yield "sub_done", result
 
     def _run(self, task: str, recursion_limit: int = 20, event_callback=None) -> SubagentResult:
-        from langchain_core.messages import ToolMessage
         messages = [HumanMessage(content=task)]
         step_count = 0
         total_tokens = 0

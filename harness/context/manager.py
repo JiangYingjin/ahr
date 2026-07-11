@@ -1,8 +1,7 @@
 """Context Manager — delegates to proper strategy implementations with smart defaults."""
 
-from typing import Optional
-from langchain_core.messages import BaseMessage
-from langchain_core.language_models import BaseChatModel
+from typing import Any, Optional
+from harness.core.types import BaseMessage
 
 from harness.context.budget import TokenBudget, BudgetConfig
 from harness.context.window import SlidingWindow, SummarizeWindow, DropToolOutputWindow
@@ -14,7 +13,7 @@ class ContextManager:
         max_tokens: int = 128_000,
         strategy: str = "sliding_window",
         keep_last: int = 30,
-        llm: Optional[BaseChatModel] = None,
+        llm: Any = None,
     ):
         self.max_tokens = max_tokens
         self.strategy = strategy

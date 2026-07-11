@@ -1,6 +1,10 @@
 from dataclasses import dataclass, field
-from typing import Any
-from langchain_core.tools import BaseTool
+from typing import Any, Protocol
+
+class ToolProtocol(Protocol):
+    name: str
+    description: str
+    def invoke(self, args: dict) -> str: ...
 
 
 @dataclass
@@ -13,31 +17,28 @@ class ToolSchema:
 
 class ToolRegistry:
     def __init__(self):
-        self._tools: dict[str, BaseTool] = {}
+        self._tools: dict[str, ToolProtocol] = {}
 
-    def register(self, tool: BaseTool):
+    def register(self, tool: ToolProtocol):
         self._tools[tool.name] = tool
 
-    def register_all(self, tools: list[BaseTool]):
+    def register_all(self, tools: list[ToolProtocol]):
         for t in tools:
             self.register(t)
 
-    def get(self, name: str) -> BaseTool | None:
+    def get(self, name: str) -> ToolProtocol | None:
         return self._tools.get(name)
 
-    def list_tools(self) -> list[BaseTool]:
+    def list_tools(self) -> list[ToolProtocol]:
         return list(self._tools.values())
 
-    def get_schemas(self) -> list[ToolSchema]:
+    def get_schemas(self) -> list[dict]:
         schemas = []
         for t in self._tools.values():
-            args = t.args_schema.schema() if t.args_schema else {}
-            schemas.append(ToolSchema(
-                name=t.name,
-                description=t.description,
-                parameters=args,
-                required=list(args.get("required", [])),
-            ))
+            args = getattr(t, "args_schema", None)
+            if hasattr(args, "schema"):
+                args = args.schema()
+            schemas.append({"name": t.name, "description": t.description, "parameters": args or {}})
         return schemas
 
     def execute(self, name: str, **kwargs) -> str:

@@ -1,8 +1,7 @@
 import asyncio
-from typing import Any, Optional
+from typing import Any
 
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from langchain_core.language_models import BaseChatModel
+from harness.core.types import BaseMessage, HumanMessage, SystemMessage
 
 
 class SlidingWindow:
@@ -21,7 +20,7 @@ class SlidingWindow:
 
 
 class SummarizeWindow:
-    def __init__(self, llm: BaseChatModel, summarize_after: int = 20):
+    def __init__(self, llm: Any, summarize_after: int = 20):
         self.llm = llm
         self.summarize_after = summarize_after
         self._cached_summary: Optional[str] = None

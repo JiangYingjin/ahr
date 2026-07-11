@@ -2,8 +2,7 @@
 
 import pytest
 from unittest.mock import MagicMock, AsyncMock, patch
-from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
-from langchain_core.language_models import BaseChatModel
+from harness.core.types import AIMessage, HumanMessage, SystemMessage
 
 from harness.context.manager import ContextManager
 from harness.context.budget import TokenBudget, BudgetConfig
@@ -86,7 +85,7 @@ class TestSlidingWindow:
 
 class TestSummarizeWindow:
     def test_short_no_summarize(self):
-        mock_llm = MagicMock(spec=BaseChatModel)
+        mock_llm = MagicMock()
         sw = SummarizeWindow(llm=mock_llm, summarize_after=20)
         msgs = [SystemMessage(content="sys")] + [HumanMessage(content=str(i)) for i in range(5)]
         result = sw.apply(msgs)
@@ -94,14 +93,14 @@ class TestSummarizeWindow:
         assert sw._cached_summary is None
 
     def test_schedule_no_event_loop_fallback(self):
-        mock_llm = MagicMock(spec=BaseChatModel)
+        mock_llm = MagicMock()
         sw = SummarizeWindow(llm=mock_llm, summarize_after=3)
         msgs = [SystemMessage(content="sys")] + [HumanMessage(content=str(i)) for i in range(10)]
         sw.schedule(msgs)
         assert sw._pending_summary is None  # no event loop, gracefully skipped
 
     def test_apply_with_fallback(self):
-        mock_llm = MagicMock(spec=BaseChatModel)
+        mock_llm = MagicMock()
         sw = SummarizeWindow(llm=mock_llm, summarize_after=5)
         msgs = [SystemMessage(content="sys")] + [HumanMessage(content=str(i)) for i in range(6)]
         result = sw.apply(msgs)
@@ -111,7 +110,7 @@ class TestSummarizeWindow:
     async def test_schedule_with_event_loop(self):
         mock_response = MagicMock()
         mock_response.content = "Key facts preserved"
-        mock_llm = AsyncMock(spec=BaseChatModel)
+        mock_llm = AsyncMock()
         mock_llm.ainvoke.return_value = mock_response
 
         sw = SummarizeWindow(llm=mock_llm, summarize_after=3)

@@ -1,12 +1,11 @@
 import json
 from typing import Any
 
-from langchain_core.messages import HumanMessage
-from langchain_core.language_models import BaseChatModel
+from harness.core.types import HumanMessage
 
 
 class LLMAsJudge:
-    def __init__(self, llm: BaseChatModel):
+    def __init__(self, llm: Any):
         self.judge = llm
 
     async def score_trajectory(

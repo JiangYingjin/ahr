@@ -12,8 +12,7 @@ import time
 import traceback
 from typing import Any, Optional
 
-from langchain_core.messages import AIMessage, ToolMessage
-from langchain_core.tools import BaseTool
+from harness.core.types import AIMessage, ToolMessage
 
 
 class ToolCall:
@@ -27,7 +26,7 @@ class ToolCall:
 
 
 class ToolExecutor:
-    def __init__(self, tools: list[BaseTool], max_retries: int = 2):
+    def __init__(self, tools: list, max_retries: int = 2):
         self._tools = {t.name: t for t in tools}
         self.max_retries = max_retries
 

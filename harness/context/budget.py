@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Optional
 
-from langchain_core.messages import BaseMessage
+from harness.core.types import BaseMessage
 
 
 @dataclass

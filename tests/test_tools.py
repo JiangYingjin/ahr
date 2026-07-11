@@ -1,8 +1,7 @@
 """Tests for ToolExecutor — custom implementation replacing LangGraph's built-in ToolNode."""
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage, HumanMessage
-from langchain_core.tools import tool
+from harness.core.types import AIMessage, ToolMessage, HumanMessage, tool
 
 from harness.tools.executor import ToolExecutor, ToolCall
 

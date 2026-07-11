@@ -21,7 +21,7 @@ CACHE_DIR = Path("/tmp/agent-harness-cache")
 
 def _modules_warmed() -> bool:
     """Check if all heavy imports are already in sys.modules."""
-    required = {"langchain_core", "langgraph", "httpx", "harness"}
+    required = {"httpx", "harness"}
     return all(m in sys.modules for m in required)
 
 

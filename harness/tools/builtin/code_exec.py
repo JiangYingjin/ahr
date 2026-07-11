@@ -1,6 +1,6 @@
 import subprocess
 import tempfile
-from langchain_core.tools import tool
+from harness.core.types import tool
 
 
 @tool
