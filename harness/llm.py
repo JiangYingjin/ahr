@@ -168,49 +168,61 @@ class LiteChatModel(BaseChatModel):
         run_manager: Optional[CallbackManagerForLLMRun] = None,
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
-        buffer = self._stream_request(messages)
+        body = self._build_body(messages, stream=True)
         captured_usage = {}
         captured_usage_final = {}
         yielded = False
-        for chunk_data in buffer:
-            if "usage" in chunk_data:
-                u = chunk_data["usage"]
-                captured_usage = u
-                if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
-                    captured_usage_final = u
+        with httpx.Client(timeout=120) as client:
+            with client.stream(
+                "POST",
+                f"{self.base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+                json=body,
+            ) as resp:
+                for line in resp.iter_lines():
+                    line = line.strip()
+                    if not line or line.startswith(":") or line == "data: [DONE]":
+                        continue
+                    if not line.startswith("data: "):
+                        continue
+                    chunk_data = json.loads(line[6:])
+                    if "usage" in chunk_data:
+                        u = chunk_data["usage"]
+                        captured_usage = u
+                        if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
+                            captured_usage_final = u
 
-            choices = chunk_data.get("choices", [])
-            if not choices:
-                continue
+                    choices = chunk_data.get("choices", [])
+                    if not choices:
+                        continue
 
-            delta = choices[0].get("delta", {})
-            content = delta.get("content", "") or ""
-            reasoning = delta.get("reasoning", "") or ""
-            finish_reason = choices[0].get("finish_reason", None)
-            tool_call_chunks = []
-            for tc in delta.get("tool_calls", []):
-                tool_call_chunks.append({
-                    "name": tc.get("function", {}).get("name", ""),
-                    "args": tc.get("function", {}).get("arguments", ""),
-                    "id": tc.get("id", ""),
-                    "index": tc.get("index", 0),
-                })
+                    delta = choices[0].get("delta", {})
+                    content = delta.get("content", "") or ""
+                    reasoning = delta.get("reasoning", "") or ""
+                    finish_reason = choices[0].get("finish_reason", None)
+                    tool_call_chunks = []
+                    for tc in delta.get("tool_calls", []):
+                        tool_call_chunks.append({
+                            "name": tc.get("function", {}).get("name", ""),
+                            "args": tc.get("function", {}).get("arguments", ""),
+                            "id": tc.get("id", ""),
+                            "index": tc.get("index", 0),
+                        })
 
-            kwargs = {"content": content, "tool_call_chunks": tool_call_chunks}
-            if reasoning:
-                kwargs.setdefault("additional_kwargs", {})["reasoning"] = reasoning
-            # merge reasoning into previous chunk's additional_kwargs for accumulation
-            usage_to_attach = captured_usage_final if captured_usage_final else captured_usage
-            if usage_to_attach.get("prompt_tokens", 0) > 0 or usage_to_attach.get("total_tokens", 0) > 0:
-                kwargs["usage_metadata"] = {
-                    "input_tokens": usage_to_attach.get("prompt_tokens", 0),
-                    "output_tokens": usage_to_attach.get("completion_tokens", 0),
-                    "total_tokens": usage_to_attach.get("total_tokens", 0),
-                }
+                    kw = {"content": content, "tool_call_chunks": tool_call_chunks}
+                    if reasoning:
+                        kw.setdefault("additional_kwargs", {})["reasoning"] = reasoning
+                    usage_to_attach = captured_usage_final if captured_usage_final else captured_usage
+                    if usage_to_attach.get("prompt_tokens", 0) > 0 or usage_to_attach.get("total_tokens", 0) > 0:
+                        kw["usage_metadata"] = {
+                            "input_tokens": usage_to_attach.get("prompt_tokens", 0),
+                            "output_tokens": usage_to_attach.get("completion_tokens", 0),
+                            "total_tokens": usage_to_attach.get("total_tokens", 0),
+                        }
 
-            msg = AIMessageChunk(**kwargs)
-            yield ChatGenerationChunk(message=msg)
-            yielded = True
+                    msg = AIMessageChunk(**kw)
+                    yield ChatGenerationChunk(message=msg)
+                    yielded = True
         if not yielded:
             yield ChatGenerationChunk(message=AIMessageChunk(content=""))
         object.__setattr__(self, "_last_usage", captured_usage_final if captured_usage_final else captured_usage)
