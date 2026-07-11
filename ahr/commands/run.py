@@ -314,7 +314,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
             d = data
             if rec:
                 rec.record(LLMResponse(
-                    content=d.get("content", "")[:200],
+                    content=d.get("content", ""),
                     tool_calls=d.get("tool_calls", []),
                     usage=d.get("usage", {}),
                     model=d.get("model", ""),
