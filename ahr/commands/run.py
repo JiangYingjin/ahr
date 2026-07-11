@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import secrets
 import sys
 import time
 from datetime import datetime, timezone
@@ -19,7 +20,8 @@ LOG_DIR = Path.home() / "log" / "ahr" / "runs"
 def _auto_paths() -> tuple[Path, Path]:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    stem = f"run_{ts}"
+    suffix = secrets.token_hex(2)
+    stem = f"run_{ts}_{suffix}"
     return LOG_DIR / f"{stem}.jsonl", LOG_DIR / f"{stem}.log"
 
 
