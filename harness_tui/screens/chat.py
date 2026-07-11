@@ -112,7 +112,8 @@ class BottomBar(Static):
         self.id = "bottom-bar"
 
     def update_status(self, mode: AgentMode = AgentMode.AGENT, tokens: int = 0, steps: int = 0, elapsed: float = 0.0,
-                       input_tokens: int = 0, output_tokens: int = 0, cost: float = 0.0):
+                       input_tokens: int = 0, output_tokens: int = 0, cost: float = 0.0,
+                       cache_read: int = 0, reasoning: int = 0):
         lbl = mode.label()
         color = mode.color()
         parts = [
@@ -126,8 +127,16 @@ class BottomBar(Static):
             parts.append(f"[dim]in: {input_tokens}[/]")
         if output_tokens > 0:
             parts.append(f"[dim]out: {output_tokens}[/]")
+        if reasoning > 0:
+            parts.append(f"[dim]🧠{reasoning}[/]")
+        if cache_read > 0:
+            pct = round(cache_read / (input_tokens + cache_read) * 100) if (input_tokens + cache_read) > 0 else 0
+            parts.append(f"[dim]📦{cache_read}({pct}%)[/]")
         if cost > 0:
-            parts.append(f"[dim]$~{cost:.4f}[/]")
+            if cost < 0.001:
+                parts.append(f"[dim]$~{cost:.6f}[/]")
+            else:
+                parts.append(f"[dim]$~{cost:.4f}[/]")
         if elapsed > 0:
             parts.append(f"[dim]⏱ {elapsed:.1f}s[/]")
         self.update("  |  ".join(parts))

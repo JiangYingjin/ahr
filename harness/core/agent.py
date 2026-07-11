@@ -294,9 +294,9 @@ class AgentRuntime:
                         if tt:
                             usage = {"input_tokens": 0, "output_tokens": tt, "total_tokens": tt}
                     # Always enrich with cost from LLM's _last_usage
-                    lu = getattr(self.llm, "_last_usage", {})
-                    if lu and "cost" in lu and not usage.get("cost"):
-                        usage["cost"] = lu.get("cost", 0) or lu.get("cost_usd", 0) or 0.0
+                        lu = getattr(self.llm, "_last_usage", {})
+                        if lu and "cost" in lu and not usage.get("cost"):
+                            usage["cost"] = lu.get("cost_details", {}).get("upstream_inference_cost", 0)
                     yield "agent_done", (current_text, {
                         **final_state,
                         "_usage": usage,
