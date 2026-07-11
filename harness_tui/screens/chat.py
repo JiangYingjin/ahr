@@ -79,12 +79,12 @@ class MessageLog(VerticalScroll):
         preview = self._reasoning_buffer[-200:]
         if hasattr(self, "_stream_widget") and self._stream_widget:
             self._stream_widget.update(Panel(
-                Text(f"[dim]{preview}[/]", style=MUTED),
+                Text.from_markup(f"[dim]{preview}[/dim]"),
                 title="", border_style="none"
             ))
         else:
             w = Static(Panel(
-                Text(f"[dim]{preview}[/]", style=MUTED),
+                Text.from_markup(f"[dim]{preview}[/dim]"),
                 title="", border_style="none"
             ))
             self.mount(w)
