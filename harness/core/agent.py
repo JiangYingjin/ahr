@@ -273,10 +273,21 @@ class AgentRuntime:
                             try:
                                 parsed_args = json.loads(pc["args"])
                                 tool_call_id = pc["id"]
-                                yield "tool_start", (pc["name"], parsed_args)
-                                _running_tasks[tool_call_id] = asyncio.create_task(
+                                # Start prefetch immediately
+                                prefetch = asyncio.create_task(
                                     self._prefetch_tool(pc["name"], parsed_args, tool_call_id, _prefetched_results)
                                 )
+                                _running_tasks[tool_call_id] = prefetch
+
+                                # Brief wait for prefetch (allows tool result to appear right after tool_start)
+                                await asyncio.sleep(0.01)
+
+                                # Yield tool_start, then immediately check if prefetch already completed
+                                yield "tool_start", (pc["name"], parsed_args)
+                                if tool_call_id in _prefetched_results and tool_call_id not in _yielded_results:
+                                    tname, tres = _prefetched_results.pop(tool_call_id)
+                                    _yielded_results.add(tool_call_id)
+                                    yield "tool_result", (tname, tres)
                                 # If this is a task tool call, also launch sub-agent streaming
                                 if pc["name"] == "task" and self.subagent_runtime:
                                     sub_prompt = parsed_args.get("prompt", parsed_args.get("task", ""))
