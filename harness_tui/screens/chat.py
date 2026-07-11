@@ -129,11 +129,6 @@ class _StreamHelper:
 class AgentComposer(Container):
     """输入区：Input（Enter 发送）+ 快捷键提示。"""
 
-    class Submitted(Message):
-        def __init__(self, text: str):
-            super().__init__()
-            self.text = text
-
     def __init__(self):
         super().__init__()
         self.id = "composer"
@@ -145,17 +140,11 @@ class AgentComposer(Container):
         yield self._hint
 
     def on_mount(self):
-        self._input.focus()
+        self.focus()
         self._update_hint()
 
     def _update_hint(self):
         self._hint.update(Text("  ⌃N new  |  ⌃L sidebar  |  Tab mode  |  /help", style=MUTED))
-
-    def on_input_submitted(self, event: Input.Submitted):
-        text = event.value.strip()
-        if text:
-            self.post_message(self.Submitted(text))
-            self._input.clear()
 
     @property
     def text(self):
@@ -167,7 +156,7 @@ class AgentComposer(Container):
 
     @property
     def disabled(self):
-        return not self._input._has_focus if hasattr(self._input, '_has_focus') else False
+        return self._input.disabled
 
     @disabled.setter
     def disabled(self, value):
@@ -324,8 +313,12 @@ class ChatScreen(Screen):
 
     # ── events ────────────────────────────────────────────────────────
 
-    def on_agent_composer_submitted(self, message: AgentComposer.Submitted):
-        text = message.text
+    def on_input_submitted(self, event: Input.Submitted):
+        text = event.value.strip()
+        if not text:
+            return
+        # Clear input immediately
+        self.composer.clear()
         if text.startswith("/"):
             self._handle_slash(text)
         else:

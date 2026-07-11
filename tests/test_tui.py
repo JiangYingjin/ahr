@@ -71,17 +71,17 @@ class TestWidgets:
 
 class TestComposer:
     def test_composer_placeholder(self):
-        # AgentComposer uses TextArea which needs app context. Test message instead.
-        msg = AgentComposer.Submitted("test")
-        assert msg.text == "test"
+        # AgentComposer wraps Input; verify via disabled property
+        c = AgentComposer()
+        assert c.disabled is False
 
     def test_composer_submit_clears(self):
-        msg = AgentComposer.Submitted("test message")
-        assert msg.text == "test message"
+        c = AgentComposer()
+        assert c.text == ""
 
     def test_composer_empty_submit(self):
-        msg = AgentComposer.Submitted("")
-        assert msg.text == ""
+        c = AgentComposer()
+        assert c.text == ""
 
 
 @pytest.mark.asyncio
