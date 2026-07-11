@@ -35,10 +35,14 @@ class MessageLog(VerticalScroll):
         self.mount(Static(Panel(Markdown(content), title="Agent", border_style="green")))
 
     def start_agent_stream(self, initial: str = ""):
-        self._clear_reasoning()
-        w = Static(Panel(Markdown(initial or "…"), title="Agent (streaming)", border_style="green"))
-        self.mount(w)
-        self._stream_widget = w
+        self._reasoning_buffer = ""
+        if hasattr(self, "_stream_widget") and self._stream_widget:
+            # Reuse existing panel (created by add_reasoning), just update content
+            self._stream_widget.update(Panel(Markdown(initial or "…"), title="Agent (streaming)", border_style="green"))
+        else:
+            w = Static(Panel(Markdown(initial or "…"), title="Agent (streaming)", border_style="green"))
+            self.mount(w)
+            self._stream_widget = w
         if self._is_at_bottom():
             self.scroll_end(animate=False)
 
@@ -54,6 +58,14 @@ class MessageLog(VerticalScroll):
                 Text(f"[dim]{preview}[/]", style="dim white"),
                 title="Agent (thinking)", border_style="green"
             ))
+        else:
+            # First reasoning token: create the streaming panel preemptively
+            w = Static(Panel(
+                Text(f"[dim]{preview}[/]", style="dim white"),
+                title="Agent (thinking)", border_style="green"
+            ))
+            self.mount(w)
+            self._stream_widget = w
 
     def update_agent_stream(self, text: str):
         if hasattr(self, "_stream_widget") and self._stream_widget:
