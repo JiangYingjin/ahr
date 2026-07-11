@@ -108,11 +108,6 @@ class Agent:
                                 self._prefetch_tool(b["name"], parsed_args, call_id, _prefetch_cache)
                             )
                             await asyncio.sleep(0.01)
-                            yield "tool_start", (b["name"], parsed_args)
-                            if call_id in _prefetch_cache and call_id not in _yielded_ids:
-                                tname, tres = _prefetch_cache.pop(call_id)
-                                _yielded_ids.add(call_id)
-                                yield "tool_result", (tname, tres)
                         except json.JSONDecodeError:
                             pass
 
