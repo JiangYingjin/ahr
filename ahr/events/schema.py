@@ -68,9 +68,11 @@ class AgentError(TraceEvent):
 # ── LLM calls ────────────────────────────────────────────────
 
 @dataclass
-class LLMRequest(TraceEvent):
-    type: str = "llm_request"
+class LLMResponse(TraceEvent):
+    type: str = "llm_response"
+    content: str = ""
     model: str = ""
+    tool_calls: list[dict] = field(default_factory=list)
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0

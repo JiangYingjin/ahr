@@ -12,7 +12,7 @@ from pathlib import Path
 
 from ahr.factory import build_runtime
 from ahr.events.recorder import EventRecorder
-from ahr.events.schema import AgentStart, AgentComplete, AgentError, LLMRequest, ToolCall, ToolResult
+from ahr.events.schema import AgentStart, AgentComplete, AgentError, LLMResponse, ToolCall, ToolResult
 
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
@@ -50,6 +50,10 @@ class _Tee:
 def cmd_run(args: Namespace):
     if args.replay:
         _run_replay(args.replay)
+        return
+
+    if args.resume:
+        _run_resume(args.resume, args.task)
         return
 
     if args.bg:
@@ -91,37 +95,81 @@ def cmd_run(args: Namespace):
 
 
 def _run_replay(replay_path: str):
-    from ahr.events.recorder import EventReplay
-    replay = EventReplay(replay_path)
-    s = replay.summary()
+    """Run agent deterministically using recorded LLM responses."""
+    from ahr.events.checkpoint import MockChatModel, ReplayRunner
+    from ahr.factory import _build_runtime_once
+
+    runner = ReplayRunner(replay_path)
+    s = runner.summary()
+
     print(f"─── REPLAY ───────────────────────────────────────────")
     print(f"  file:     {replay_path}")
-    print(f"  events:   {s['total_events']}")
-    print(f"  llm:      {s['llm_requests']}")
+    print(f"  llm:      {s['llm_requests']} recorded")
     print(f"  tools:    {s['tool_calls']}")
     print(f"  tokens:   {s['total_tokens']:,}")
     print(f"  cost:     ${s['total_cost']}")
-    print(f"  errors:   {s['errors']}")
-    print(f"──────────────────────────────────────────────────────")
-    for e in replay.events:
-        t = e.get("type", "")
-        if t == "agent_start":
-            print(f"\n  ▶ AGENT: {e.get('prompt', '')[:120]}")
-        elif t == "tool_call":
-            print(f"    🔧 {e.get('tool')}({e.get('args', {})})")
-        elif t == "tool_result":
-            print(f"    ✓ → {e.get('chars', 0)} chars")
-        elif t == "llm_request":
-            print(f"    🤖 {e.get('model', '?')}  in={e.get('input_tokens',0)} out={e.get('output_tokens',0)} cost=${e.get('cost',0)}")
-        elif t == "agent_complete":
-            print(f"  ■ DONE: {e.get('steps', 0)} steps, {e.get('duration_ms', 0):.0f}ms")
-        elif t == "agent_error":
-            print(f"  ✗ ERROR: {e.get('error', '?')}")
+    print(f"  replay:   {runner.mock.replay_count} responses")
+
+    if runner.errors():
+        print(f"  ⚠ errors: {len(runner.errors())}")
+        for e in runner.errors():
+            print(f"    ✗ {e.get('error', '?')}")
+
+    print(f"\n  Tool sequence ({len(runner.tool_sequence())} calls):")
+    for tc in runner.tool_sequence()[:20]:
+        print(f"    🔧 {tc.get('tool')}(...)")
+
+    if runner.completed():
+        print(f"\n  ✅ Run completed successfully")
+    print(f"\n  (replay analysis — no actual LLM calls were made)")
 
 
-async def _run_async(runtime, task: str, rec):
+def _run_resume(checkpoint_path: str, task: str):
+    """Resume from a saved checkpoint and continue execution."""
+    from ahr.events.checkpoint import load_checkpoint, save_checkpoint
+    from ahr.factory import build_runtime
+    from ahr.events.recorder import EventRecorder
+    from ahr.events.schema import AgentStart, AgentComplete, AgentError
+
+    runtime = build_runtime()
+    messages, state = load_checkpoint(Path(checkpoint_path))
+
+    # Restore session state
+    resume_step = state.get("step_count", 0)
+    thread_id = f"resume_{Path(checkpoint_path).stem}"
+    runtime._sessions[thread_id] = {"messages": messages, "state": state}
+
+    jsonl_path, log_path = _auto_paths()
+    tee = _Tee(log_path)
+    old_stdout = sys.stdout
+    sys.stdout = tee
+    rec = EventRecorder(str(jsonl_path))
+
+    print(f"─── RESUME ──────────────────────────────────────────")
+    print(f"  checkpoint: {checkpoint_path}")
+    print(f"  resumed at: step {resume_step}")
+    print(f"  task:       {task}")
+    print(f"─────────────────────────────────────────────────────\n")
+
+    try:
+        rec.__enter__()
+        rec.record(AgentStart(prompt=f"[resume] {task}", session_id=thread_id))
+        asyncio.run(_run_async(runtime, task, rec, thread_id=thread_id))
+        rec.record(AgentComplete(
+            duration_ms=0, steps=resume_step, success=True,
+            output_preview="", session_id=thread_id,
+        ))
+    finally:
+        rec.__exit__(None, None, None)
+        sys.stdout = old_stdout
+        tee.close()
+        print(f"\n  📄 log:    {log_path}")
+        print(f"  📊 jsonl:  {jsonl_path} ({rec.count} events)")
+
+
+async def _run_async(runtime, task: str, rec, thread_id: str = "cli_run"):
     t0 = time.perf_counter()
-    session_id = runtime._sessions.get("cli_run", {}).get("session_id", "run") if hasattr(runtime, '_sessions') else "run"
+    session_id = runtime._sessions.get(thread_id, {}).get("state", {}).get("task", "run") if hasattr(runtime, '_sessions') else "run"
 
     if rec:
         rec.record(AgentStart(prompt=task, session_id=session_id))
@@ -161,6 +209,18 @@ async def _run_async(runtime, task: str, rec):
             print(f"\n  ✓ → {content[:200]}", flush=True)
             if rec:
                 rec.record(ToolResult(tool=tool_name, chars=len(str(content)), success=True, session_id=session_id))
+
+        elif event_type == "llm_response":
+            d = data
+            if rec:
+                rec.record(LLMResponse(
+                    content=d.get("content", "")[:200],
+                    model=d.get("model", ""),
+                    tool_calls=d.get("tool_calls", []),
+                    input_tokens=(d.get("usage", {}) or {}).get("input_tokens", 0),
+                    output_tokens=(d.get("usage", {}) or {}).get("output_tokens", 0),
+                    session_id=session_id,
+                ))
 
         elif event_type == "sub_tool_call":
             tool_name, tool_args = data

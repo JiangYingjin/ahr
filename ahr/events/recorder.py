@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from typing import Optional
 
-from ahr.events.schema import TraceEvent, LLMRequest, ToolCall, ToolResult
+from ahr.events.schema import TraceEvent, LLMResponse, ToolCall, ToolResult
 
 
 class EventRecorder:
@@ -77,18 +77,18 @@ class EventReplay:
 
     @property
     def llm_requests(self) -> list[dict]:
-        return self.filter("llm_request")
+        return self.filter("llm_response")
 
     @property
     def errors(self) -> list[dict]:
         return self.filter("agent_error")
 
     def total_cost(self) -> float:
-        return sum(e.get("cost", 0) for e in self.filter("llm_request"))
+        return sum(e.get("cost", 0) for e in self.filter("llm_response"))
 
     def total_tokens(self) -> int:
         return sum(e.get("input_tokens", 0) + e.get("output_tokens", 0)
-                   for e in self.filter("llm_request"))
+                   for e in self.filter("llm_response"))
 
     def summary(self) -> dict:
         return {

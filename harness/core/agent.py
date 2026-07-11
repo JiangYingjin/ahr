@@ -139,6 +139,14 @@ class Agent:
             if tc_list:
                 response.tool_calls = tc_list
 
+            # Yield full LLM response for JSONL recording and replay
+            yield "llm_response", {
+                "content": accumulated,
+                "tool_calls": tc_list,
+                "usage": usage,
+                "model": getattr(self.llm, "model_name", ""),
+            }
+
             if self.output_validator and not tc_list:
                 valid, msg = self.output_validator.validate(response.content)
                 if not valid:
