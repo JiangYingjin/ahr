@@ -2,10 +2,12 @@
 
 Why custom: interviewers ask how ToolNode works internally.
 This implementation shows understanding of:
-  1. Parsing AIMessage.tool_calls
-  2. Dispatching to registered tools
-  3. Error handling with retry
-  4. Returning ToolMessage with proper id tracking
+   1. Parsing AIMessage.tool_calls
+   2. Dispatching to registered tools
+   3. Error handling with retry
+   4. Returning ToolMessage with proper id tracking
+
+Hooks: pre-execution HookPipeline for security/audit/rate-limit.
 """
 
 import time
@@ -13,6 +15,7 @@ import traceback
 from typing import Any, Optional
 
 from harness.core.types import AIMessage, ToolMessage
+from harness.tools.hooks import HookDecision, HookPipeline, HookResult
 
 
 class ToolCall:
@@ -26,9 +29,10 @@ class ToolCall:
 
 
 class ToolExecutor:
-    def __init__(self, tools: list, max_retries: int = 2):
+    def __init__(self, tools: list, max_retries: int = 2, hooks: Optional[HookPipeline] = None):
         self._tools = {t.name: t for t in tools}
         self.max_retries = max_retries
+        self.hooks = hooks or HookPipeline()
 
     def parse_calls(self, message: AIMessage) -> list[ToolCall]:
         if not hasattr(message, "tool_calls") or not message.tool_calls:
@@ -43,6 +47,10 @@ class ToolExecutor:
         ]
 
     def execute(self, call: ToolCall) -> str:
+        hook_result = self.hooks.run_before(call.name, call.args)
+        if hook_result.decision == HookDecision.DENY:
+            return f"[Denied] {hook_result.detail}"
+
         tool = self._tools.get(call.name)
         if not tool:
             error_msg = f"Tool '{call.name}' not found. Available: {list(self._tools.keys())}"

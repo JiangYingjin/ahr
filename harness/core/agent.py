@@ -26,10 +26,11 @@ class Agent:
         output_validator: Optional[Any] = None,
         sandbox: Optional[Any] = None,
         subagent_runtime: Optional[Any] = None,
+        hooks: Optional[Any] = None,
     ):
         self.tools = tools
         self.llm = llm
-        self.tool_executor = ToolExecutor(tools)
+        self.tool_executor = ToolExecutor(tools, hooks=hooks)
         self.system_prompt = system_prompt
         self.context_manager = context_manager
         self.memory_manager = memory_manager

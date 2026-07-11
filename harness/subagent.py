@@ -24,9 +24,9 @@ class SubagentResult:
 class SubagentRuntime:
     """Lightweight Agent for sub-agent execution."""
 
-    def __init__(self, llm: ChatModel, tools: list, context_manager: Optional[ContextManager] = None):
+    def __init__(self, llm: ChatModel, tools: list, context_manager: Optional[ContextManager] = None, hooks: Optional[Any] = None):
         self.llm = llm
-        self.tool_executor = ToolExecutor(tools)
+        self.tool_executor = ToolExecutor(tools, hooks=hooks)
         self.context_manager = context_manager
 
     def invoke(self, task: str, recursion_limit: int = 20) -> SubagentResult:
