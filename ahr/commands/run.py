@@ -95,23 +95,24 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
     with EventRecorder(str(events_path)) as rec:
         old_stdout = sys.stdout
         sys.stdout = tee
-        try:
-            llm = runtime.llm
-            model = getattr(llm, "model_name", os.environ.get("MODEL_NAME", ""))
-            rec.record(SessionInit(
-                system_prompt=getattr(runtime, "system_prompt", ""),
-                tools=[t.name for t in getattr(runtime, "tools", [])],
-                model=model,
-            ))
-            rec.record(UserMessage(content=task))
-            step_count = asyncio.run(_run_and_record(runtime, task, rec))
-            rec.record(AgentDone(
-                steps=step_count,
-                total_tokens=_last_tokens(runtime),
-                tool_calls=_last_tool_calls(runtime),
-            ))
-        finally:
-            sys.stdout = old_stdout
+    try:
+        llm = runtime.llm
+        model = getattr(llm, "model_name", os.environ.get("MODEL_NAME", ""))
+        rec.record(SessionInit(
+            system_prompt=getattr(runtime, "system_prompt", ""),
+            tools=[t.name for t in getattr(runtime, "tools", [])],
+            model=model,
+        ))
+        rec.record(UserMessage(content=task))
+        step_count = asyncio.run(_run_and_record(runtime, task, rec))
+        rec.record(AgentDone(
+            steps=step_count,
+            total_tokens=_last_tokens(runtime),
+            tool_calls=_last_tool_calls(runtime),
+        ))
+    finally:
+        print()
+        sys.stdout = old_stdout
 
     print(f"  run:  {run_dir}")
     print(f"  log:  {run_dir / 'run.log'}")
@@ -142,6 +143,7 @@ def _cmd_resume(run_dir: Path, task: str):
                 total_tokens=_last_tokens(runtime) + state.get("total_tokens", 0),
             ))
         finally:
+            print()
             sys.stdout = old_stdout
     print(f"  +{rec.count} events → {events_path}")
 
@@ -193,6 +195,7 @@ def _cmd_fork(source_path: Path, at: str, task: str):
                 total_tokens=_last_tokens(runtime) + state.get("total_tokens", 0),
             ))
         finally:
+            print()
             sys.stdout = old_stdout
     print(f"  {rec.count} events → {new_events}")
 
