@@ -36,7 +36,7 @@ class AgentRuntime:
         self.tools = tools
         self.llm = llm
         self.tool_executor = ToolExecutor(tools)
-        self.checkpointer = checkpointer or MemorySaver()
+        self.checkpointer = checkpointer
         self.system_prompt = system_prompt
         self.context_manager = context_manager
         self.memory_manager = memory_manager
