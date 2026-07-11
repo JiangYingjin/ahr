@@ -274,13 +274,29 @@ class AgentRuntime:
                         um = getattr(m, "usage_metadata", None) or {}
                         if um:
                             usage = dict(um)
-                            # Extract cost from raw response data
-                            raw = getattr(m, "additional_kwargs", {}).get("_usage_full", {})
-                            if raw:
-                                usage["cost"] = raw.get("cost") or raw.get("cost_usd") or 0.0
-                                usage["cache_read_tokens"] = raw.get("cache_read_tokens", 0)
-                                usage["reasoning_tokens"] = raw.get("completion_tokens_details", {}).get("reasoning_tokens", 0)
                             break
+                        # Try additional_kwargs (used by LiteChatModel)
+                        akw = getattr(m, "additional_kwargs", {}) or {}
+                        raw = akw.get("_usage_full", {})
+                        if raw:
+                            usage = {
+                                "input_tokens": raw.get("prompt_tokens", 0),
+                                "output_tokens": raw.get("completion_tokens", 0),
+                                "total_tokens": raw.get("total_tokens", 0),
+                                "cost": raw.get("cost") or raw.get("cost_usd") or 0.0,
+                                "cache_read_tokens": raw.get("cache_read_tokens", 0),
+                                "reasoning_tokens": raw.get("completion_tokens_details", {}).get("reasoning_tokens", 0),
+                            }
+                            break
+                    # Fallback: use total_tokens from state or _last_usage from LiteChatModel
+                    if not usage:
+                        tt = final_state.get("total_tokens", 0)
+                        if tt:
+                            usage = {"input_tokens": 0, "output_tokens": tt, "total_tokens": tt}
+                    # Always enrich with cost from LLM's _last_usage
+                    lu = getattr(self.llm, "_last_usage", {})
+                    if lu and "cost" in lu and not usage.get("cost"):
+                        usage["cost"] = lu.get("cost", 0) or lu.get("cost_usd", 0) or 0.0
                     yield "agent_done", (current_text, {
                         **final_state,
                         "_usage": usage,

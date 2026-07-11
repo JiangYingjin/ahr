@@ -81,14 +81,12 @@ class LiteChatModel(BaseChatModel):
     base_url: str = ""
     temperature: float = 0
     _tools: Optional[list[dict]] = None
+    _last_usage: dict = {}  # Captured from the most recent API response
 
     def __init__(self, model_name: str = "", api_key: str = "", base_url: str = "", temperature: float = 0):
         super().__init__(model_name=model_name, api_key=api_key, base_url=base_url, temperature=temperature)
-        object.__setattr__(self, "model_name", model_name)
-        object.__setattr__(self, "api_key", api_key)
-        object.__setattr__(self, "base_url", base_url)
-        object.__setattr__(self, "temperature", temperature)
         object.__setattr__(self, "_tools", None)
+        object.__setattr__(self, "_last_usage", {})
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.temperature = temperature
@@ -114,6 +112,7 @@ class LiteChatModel(BaseChatModel):
     ) -> ChatResult:
         resp = self._request(messages, stream=False)
         usage = resp.get("usage", {})
+        object.__setattr__(self, "_last_usage", usage)
         choice = resp["choices"][0]["message"]
         msg = AIMessage(
             content=choice.get("content", "") or "",
@@ -141,10 +140,16 @@ class LiteChatModel(BaseChatModel):
     ) -> ChatResult:
         resp = await self._arequest(messages, stream=False)
         usage = resp.get("usage", {})
+        object.__setattr__(self, "_last_usage", usage)
         choice = resp["choices"][0]["message"]
         msg = AIMessage(
             content=choice.get("content", "") or "",
-            additional_kwargs={"usage": usage} if usage else {},
+            usage_metadata={
+                "input_tokens": usage.get("prompt_tokens", 0),
+                "output_tokens": usage.get("completion_tokens", 0),
+                "total_tokens": usage.get("total_tokens", 0),
+            } if usage else {},
+            additional_kwargs={"_usage_full": usage} if usage else {},
         )
         if choice.get("tool_calls"):
             msg.tool_calls = [
@@ -165,20 +170,17 @@ class LiteChatModel(BaseChatModel):
     ) -> Iterator[ChatGenerationChunk]:
         buffer = self._stream_request(messages)
         captured_usage = {}
+        captured_usage_final = {}
         yielded = False
         for chunk_data in buffer:
             if "usage" in chunk_data:
-                captured_usage = chunk_data["usage"]
+                u = chunk_data["usage"]
+                captured_usage = u
+                if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
+                    captured_usage_final = u
 
             choices = chunk_data.get("choices", [])
             if not choices:
-                if captured_usage:
-                    msg = AIMessageChunk(content="", usage_metadata={
-                        "input_tokens": captured_usage.get("prompt_tokens", 0),
-                        "output_tokens": captured_usage.get("completion_tokens", 0),
-                        "total_tokens": captured_usage.get("total_tokens", 0),
-                    })
-                    yield ChatGenerationChunk(message=msg)
                 continue
 
             delta = choices[0].get("delta", {})
@@ -194,11 +196,12 @@ class LiteChatModel(BaseChatModel):
                 })
 
             kwargs = {"content": content, "tool_call_chunks": tool_call_chunks}
-            if finish_reason and captured_usage:
+            usage_to_attach = captured_usage_final if captured_usage_final else captured_usage
+            if usage_to_attach.get("prompt_tokens", 0) > 0 or usage_to_attach.get("total_tokens", 0) > 0:
                 kwargs["usage_metadata"] = {
-                    "input_tokens": captured_usage.get("prompt_tokens", 0),
-                    "output_tokens": captured_usage.get("completion_tokens", 0),
-                    "total_tokens": captured_usage.get("total_tokens", 0),
+                    "input_tokens": usage_to_attach.get("prompt_tokens", 0),
+                    "output_tokens": usage_to_attach.get("completion_tokens", 0),
+                    "total_tokens": usage_to_attach.get("total_tokens", 0),
                 }
 
             msg = AIMessageChunk(**kwargs)
@@ -206,6 +209,7 @@ class LiteChatModel(BaseChatModel):
             yielded = True
         if not yielded:
             yield ChatGenerationChunk(message=AIMessageChunk(content=""))
+        object.__setattr__(self, "_last_usage", captured_usage_final if captured_usage_final else captured_usage)
 
     async def _astream(
         self,
@@ -215,23 +219,18 @@ class LiteChatModel(BaseChatModel):
         **kwargs: Any,
     ):
         captured_usage = {}
+        captured_usage_final = {}
         yielded = False
         async for chunk_data in self._astream_request(messages):
-            # Capture usage from the SSE chunk if present
-            # (some providers send it in the last chunk with empty choices)
+            # Capture usage from any chunk; track the most recent non-zero one
             if "usage" in chunk_data:
-                captured_usage = chunk_data["usage"]
+                u = chunk_data["usage"]
+                captured_usage = u
+                if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
+                    captured_usage_final = u
 
             choices = chunk_data.get("choices", [])
             if not choices:
-                # Chunk with usage but no choices (provider final chunk)
-                if captured_usage:
-                    msg = AIMessageChunk(content="", usage_metadata={
-                        "input_tokens": captured_usage.get("prompt_tokens", 0),
-                        "output_tokens": captured_usage.get("completion_tokens", 0),
-                        "total_tokens": captured_usage.get("total_tokens", 0),
-                    })
-                    yield ChatGenerationChunk(message=msg)
                 continue
 
             delta = choices[0].get("delta", {})
@@ -247,20 +246,33 @@ class LiteChatModel(BaseChatModel):
                 })
 
             kwargs = {"content": content, "tool_call_chunks": tool_call_chunks}
-            # If this is the last choice with usage data, attach it
-            if finish_reason and captured_usage:
+            # Attach usage on the last chunk (when we have non-zero usage data)
+            # Some providers send it with finish_reason, others on any chunk with real tokens
+            usage_to_attach = captured_usage_final if captured_usage_final else captured_usage
+            if usage_to_attach.get("prompt_tokens", 0) > 0 or usage_to_attach.get("total_tokens", 0) > 0:
                 kwargs["usage_metadata"] = {
-                    "input_tokens": captured_usage.get("prompt_tokens", 0),
-                    "output_tokens": captured_usage.get("completion_tokens", 0),
-                    "total_tokens": captured_usage.get("total_tokens", 0),
+                    "input_tokens": usage_to_attach.get("prompt_tokens", 0),
+                    "output_tokens": usage_to_attach.get("completion_tokens", 0),
+                    "total_tokens": usage_to_attach.get("total_tokens", 0),
                 }
 
             msg = AIMessageChunk(**kwargs)
             yield ChatGenerationChunk(message=msg)
             yielded = True
 
-        if not yielded:
+        # If we never attached usage but have final data, yield one more chunk
+        if not yielded and captured_usage_final:
+            u = captured_usage_final
+            msg = AIMessageChunk(content="", usage_metadata={
+                "input_tokens": u.get("prompt_tokens", 0),
+                "output_tokens": u.get("completion_tokens", 0),
+                "total_tokens": u.get("total_tokens", 0),
+            })
+            yield ChatGenerationChunk(message=msg)
+        elif not yielded:
             yield ChatGenerationChunk(message=AIMessageChunk(content=""))
+        # Store last usage for external access
+        object.__setattr__(self, "_last_usage", captured_usage_final if captured_usage_final else captured_usage)
 
     # ── HTTP core ─────────────────────────────────────────────────────
 
