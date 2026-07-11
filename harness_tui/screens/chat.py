@@ -191,7 +191,7 @@ class StatusBar(Static):
 
     def update_status(self, mode: AgentMode = AgentMode.AGENT, tokens: int = 0, steps: int = 0, elapsed: float = 0.0,
                        input_tokens: int = 0, output_tokens: int = 0, cost: float = 0.0,
-                       cache_read: int = 0, reasoning: int = 0, subagent_count: int = 0, phase: str = "idle"):
+                        cache_read: int = 0, subagent_count: int = 0, phase: str = "idle"):
         lbl = mode.label()
         color = mode.color()
 
@@ -215,6 +215,8 @@ class StatusBar(Static):
             right_parts.append(f"[dim]in: {input_tokens}[/]")
         if output_tokens > 0:
             right_parts.append(f"[dim]out: {output_tokens}[/]")
+        if cache_read > 0:
+            right_parts.append(f"[dim]cache: {cache_read}[/]")
         if cost > 0:
             if cost < 0.001:
                 right_parts.append(f"[dim]$~{cost:.6f}[/]")
@@ -351,7 +353,7 @@ class ChatScreen(Screen):
     def action_new_session(self):
         self.message_log.clear_all()
         self.total_tokens = 0; self.input_tokens = 0; self.output_tokens = 0
-        self.cost = 0.0; self.cache_read = 0; self.reasoning = 0
+        self.cost = 0.0; self.cache_read = 0
         self.step_count = 0; self.tool_trace = []; self.subagent_count = 0
         self.session_start = time.time(); self.phase = "idle"
         self._refresh_ui()
@@ -370,7 +372,7 @@ class ChatScreen(Screen):
             mode=self.mode, tokens=self.total_tokens, steps=self.step_count,
             elapsed=time.time() - self.session_start,
             input_tokens=self.input_tokens, output_tokens=self.output_tokens,
-            cost=self.cost, cache_read=self.cache_read, reasoning=self.reasoning,
+            cost=self.cost, cache_read=self.cache_read,
             subagent_count=self.subagent_count, phase=self.phase,
         )
         self.side_panel.update_trace(
@@ -492,6 +494,7 @@ class ChatScreen(Screen):
                     if usage:
                         self.input_tokens = usage.get("input_tokens", 0) or self.input_tokens
                         self.output_tokens = usage.get("output_tokens", 0) or self.output_tokens
+                        self.cache_read = usage.get("cache_read_tokens", 0) or self.cache_read
                         self.cost = self._estimate_cost(usage)
 
                 elif event_type == "error":

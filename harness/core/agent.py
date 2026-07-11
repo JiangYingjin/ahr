@@ -204,7 +204,6 @@ class Agent:
                 "total_tokens": lu.get("total_tokens", 0),
                 "cost": lu.get("cost_details", {}).get("upstream_inference_cost", 0),
                 "cache_read_tokens": lu.get("cache_read_tokens", 0),
-                "reasoning_tokens": lu.get("completion_tokens_details", {}).get("reasoning_tokens", 0),
             }
         return {}
 
