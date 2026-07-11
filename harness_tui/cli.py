@@ -30,7 +30,7 @@ def _build_runtime_once(env_key: str = ""):
     """Build runtime (cached per process). The env_key forces cache invalidation."""
     from harness.llm import get_llm
     from harness.core.agent import Agent
-    from harness.core.types import tool
+    from harness.core.types import tool, tool_from_info
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_python
     from harness.tools.builtin.web_search import web_search, web_fetch
@@ -40,26 +40,18 @@ def _build_runtime_once(env_key: str = ""):
 
     tools = [read_file, write_file, list_directory, run_python, web_search, web_fetch]
 
-    # MCP: Exa search via HTTP transport (lazy async init, cached)
-    _mcp = MCPClientManager()
-    _mcp.add_server("exa", transport="http", url="https://mcp.exa.ai/mcp")
-    _mcp.start_background_init()
-
-    @tool
-    def mcp_search(query: str, num_results: int = 8) -> str:
-        """Search the web via MCP protocol (Exa). Cached — preferred over web_search for repeated queries."""
+    # MCP: auto-discover tools via HTTP transport (configurable via .env)
+    _exa_url = os.environ.get("EXA_MCP_URL")
+    if _exa_url:
+        _mcp = MCPClientManager()
+        _mcp.add_server("exa", transport="http", url=_exa_url)
         import asyncio
         try:
-            loop = asyncio.get_running_loop()
-            return asyncio.run_coroutine_threadsafe(
-                _mcp.call_tool("web_search_exa", {"query": query, "numResults": num_results}),
-                loop,
-            ).result(timeout=35)
-        except RuntimeError:
-            return asyncio.run(
-                _mcp.call_tool("web_search_exa", {"query": query, "numResults": num_results})
-            )
-    tools.append(mcp_search)
+            _schemas = asyncio.run(asyncio.wait_for(_mcp._init_async(), timeout=10))
+            for s in _schemas:
+                tools.append(tool_from_info(_mcp.tool_info_dict(s)))
+        except Exception:
+            pass  # MCP unavailable → MCP tools won't register, no crash
 
     llm = get_llm()
     ctx = ContextManager()
