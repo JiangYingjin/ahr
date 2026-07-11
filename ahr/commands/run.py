@@ -104,6 +104,8 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
             model=model,
         ))
         rec.record(UserMessage(content=task))
+        print(f"  task:   {task}")
+        print(f"  model:  {model}")
         step_count = asyncio.run(_run_and_record(runtime, task, rec))
         rec.record(AgentDone(
             steps=step_count,
@@ -114,9 +116,9 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
         print()
         sys.stdout = old_stdout
 
-    print(f"  run:  {run_dir}")
-    print(f"  log:  {run_dir / 'run.log'}")
-    print(f"  jsonl:{events_path} ({rec.count} events)")
+    print(f"  run:   {run_dir}")
+    print(f"  log:   {run_dir / 'run.log'}")
+    print(f"  jsonl: {events_path} ({rec.count} events)")
 
 
 def _cmd_resume(run_dir: Path, task: str):
@@ -260,6 +262,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
 
     import time
     step_count = 0
+    tool_count = 0
     in_reasoning = False
     stream_started = False
 
@@ -276,7 +279,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
 
         elif event_type == "reasoning":
             if not in_reasoning:
-                print("\n  ── reasoning ──", flush=True)
+                print("\n  reasoning", flush=True)
                 in_reasoning = True
             print(f"{data}", end="", flush=True)
 
@@ -285,11 +288,20 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
                 print("\n", flush=True)
                 in_reasoning = False
             tool_name, tool_args = data
-            print(f"\n\n  🔧 {tool_name}({tool_args})", flush=True)
+            tool_count += 1
+            print(f"\n  {tool_name}  #{tool_count}", flush=True)
+            if isinstance(tool_args, dict):
+                for k, v in tool_args.items():
+                    vs = str(v)[:80]
+                    print(f"    {k}: {vs}", flush=True)
+            else:
+                print(f"    {tool_args}", flush=True)
 
         elif event_type == "tool_result":
             tool_name, content = data
-            print(f"\n  ✓ → {content[:200]}", flush=True)
+            s = str(content)[:200].rstrip()
+            for line in s.splitlines():
+                print(f"    {line}", flush=True)
             if rec:
                 rec.record(ToolResult(
                     content=str(content)[:8000],
