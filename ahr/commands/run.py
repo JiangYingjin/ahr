@@ -1,36 +1,78 @@
-"""ahr run — one-shot task execution with optional JSONL recording."""
+"""ahr run — one-shot task execution with JSONL + human-readable log recording."""
 
 import asyncio
 import os
+import sys
 import time
+from datetime import datetime, timezone
 from argparse import Namespace
+from pathlib import Path
 
 from ahr.factory import build_runtime
 from ahr.events.recorder import EventRecorder
 from ahr.events.schema import AgentStart, AgentComplete, AgentError, LLMRequest, ToolCall, ToolResult
 
 
+LOG_DIR = Path.home() / "log" / "ahr" / "runs"
+
+
+def _auto_paths() -> tuple[Path, Path]:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    stem = f"run_{ts}"
+    return LOG_DIR / f"{stem}.jsonl", LOG_DIR / f"{stem}.log"
+
+
+class _Tee:
+    """Writes to both stdout and a log file simultaneously."""
+
+    def __init__(self, log_path: Path):
+        self._orig = sys.stdout
+        self._f = open(log_path, "w", encoding="utf-8")
+
+    def write(self, text: str):
+        self._orig.write(text)
+        self._orig.flush()
+        self._f.write(text)
+        self._f.flush()
+
+    def flush(self):
+        self._orig.flush()
+        self._f.flush()
+
+    def close(self):
+        self._f.close()
+
+
 def cmd_run(args: Namespace):
     runtime = build_runtime()
     task = args.task
 
-    record_path = args.record
-    replay_path = args.replay
-
-    if replay_path:
-        _run_replay(replay_path)
+    if args.replay:
+        _run_replay(args.replay)
         return
 
-    rec = None
-    if record_path:
-        rec = EventRecorder(record_path)
-        rec = rec.__enter__()
+    if args.record:
+        jsonl_path = Path(args.record)
+        log_path = jsonl_path.with_suffix(".log")
+        jsonl_path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        jsonl_path, log_path = _auto_paths()
 
+    tee = _Tee(log_path)
+    old_stdout = sys.stdout
+    sys.stdout = tee
+
+    rec = EventRecorder(str(jsonl_path))
     try:
+        rec.__enter__()
         asyncio.run(_run_async(runtime, task, rec))
     finally:
-        if rec:
-            rec.__exit__(None, None, None)
+        rec.__exit__(None, None, None)
+        sys.stdout = old_stdout
+        tee.close()
+        print(f"\n  📄 log:    {log_path}")
+        print(f"  📊 jsonl:  {jsonl_path} ({rec.count} events)")
 
 
 def _run_replay(replay_path: str):
