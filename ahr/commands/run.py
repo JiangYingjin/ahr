@@ -273,6 +273,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
     import time
     step_count = 0
     tool_count = 0
+    tool_ids: dict[str, int] = {}
     in_reasoning = False
     stream_started = False
 
@@ -297,14 +298,20 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
             if in_reasoning:
                 print("", flush=True)
                 in_reasoning = False
-            tool_name, tool_args = data
+            tool_name, tool_args = data[:2]
+            call_id = data[2] if len(data) >= 3 else ""
             tool_count += 1
+            if call_id:
+                tool_ids[call_id] = tool_count
             args_str = ", ".join(f"{k}={v!r}" for k, v in (tool_args or {}).items())
-            print(f"\n\n  🔧 {tool_name}({args_str})", flush=True)
+            print(f"\n\n  🔧 [{tool_count}] {tool_name}({args_str})", flush=True)
 
         elif event_type == "tool_result":
-            tool_name, content = data
+            tool_name, content = data[:2]
+            call_id = data[2] if len(data) >= 3 else ""
+            n = tool_ids.pop(call_id, tool_count) if call_id else tool_count
             s = str(content)[:200].rstrip()
+            print(f"\n  ✅ [{n}] {tool_name}", flush=True)
             for line in s.splitlines():
                 print(f"     {line}", flush=True)
             if rec:
