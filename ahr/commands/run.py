@@ -102,26 +102,26 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
     with EventRecorder(str(events_path)) as rec:
         old_stdout = sys.stdout
         sys.stdout = tee
-    try:
-        llm = runtime.llm
-        model = getattr(llm, "model_name", os.environ.get("MODEL_NAME", ""))
-        rec.record(SessionInit(
-            system_prompt=getattr(runtime, "system_prompt", ""),
-            tools=[t.name for t in getattr(runtime, "tools", [])],
-            model=model,
-        ))
-        rec.record(UserMessage(content=task))
-        print(f"  task:   {task}")
-        print(f"  model:  {model}")
-        step_count = asyncio.run(_run_and_record(runtime, task, rec))
-        rec.record(AgentDone(
-            steps=step_count,
-            total_tokens=_last_tokens(runtime),
-            tool_calls=_last_tool_calls(runtime),
-        ))
-    finally:
-        print()
-        sys.stdout = old_stdout
+        try:
+            llm = runtime.llm
+            model = getattr(llm, "model_name", os.environ.get("MODEL_NAME", ""))
+            rec.record(SessionInit(
+                system_prompt=getattr(runtime, "system_prompt", ""),
+                tools=[t.name for t in getattr(runtime, "tools", [])],
+                model=model,
+            ))
+            rec.record(UserMessage(content=task))
+            print(f"  task:   {task}")
+            print(f"  model:  {model}")
+            step_count = asyncio.run(_run_and_record(runtime, task, rec))
+            rec.record(AgentDone(
+                steps=step_count,
+                total_tokens=_last_tokens(runtime),
+                tool_calls=_last_tool_calls(runtime),
+            ))
+        finally:
+            print()
+            sys.stdout = old_stdout
 
     print(f"  done:  {rec.count} events recorded", file=sys.__stdout__)
 

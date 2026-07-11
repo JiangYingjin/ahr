@@ -48,6 +48,7 @@ class EventRecorder:
         if self._buf and self._f:
             self._f.write("\n".join(self._buf) + "\n")
             self._f.flush()
+            os.fsync(self._f.fileno())
             self._buf.clear()
 
     @property
