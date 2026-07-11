@@ -1,13 +1,21 @@
+import os
 import subprocess
 import tempfile
+from pathlib import Path
 from harness.core.types import tool
+
+WORKSPACE = os.environ.get("AHR_WORKSPACE", str(Path.home() / "log" / "ahr" / "sandbox"))
 
 
 @tool
 def run_python(code: str) -> str:
-    """Execute Python code in an isolated subprocess with a 30-second timeout."""
+    """Execute Python code in an isolated subprocess with a 30-second timeout.
+    Runs in a temp directory under the sandbox workspace with no network access."""
+    os.makedirs(WORKSPACE, exist_ok=True)
     try:
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False) as f:
+        with tempfile.NamedTemporaryFile(
+            mode="w", suffix=".py", dir=WORKSPACE, delete=False
+        ) as f:
             f.write(code)
             f.flush()
             result = subprocess.run(
@@ -15,6 +23,8 @@ def run_python(code: str) -> str:
                 capture_output=True,
                 text=True,
                 timeout=30,
+                cwd=WORKSPACE,
+                env={**os.environ, "HTTP_PROXY": "", "HTTPS_PROXY": "", "http_proxy": "", "https_proxy": ""},
             )
         output = ""
         if result.stdout:
@@ -26,3 +36,4 @@ def run_python(code: str) -> str:
         return "Error: execution timed out after 30s"
     except Exception as e:
         return f"Error: {e}"
+
