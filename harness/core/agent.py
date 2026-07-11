@@ -37,6 +37,7 @@ class Agent:
         self.output_validator = output_validator
         self.sandbox = sandbox
         self.subagent_runtime = subagent_runtime
+        self._sessions: dict[str, dict] = {}
 
     # ── public invoke / ainvoke (consume from astream_events) ──────────
 
@@ -66,6 +67,7 @@ class Agent:
                 messages = self.context_manager.trim_messages(messages)
 
             if self.input_validator and self._check_input_blocked(messages, state):
+                self._sessions[thread_id] = {"messages": messages, "state": state}
                 yield "agent_done", ("", state)
                 break
 
@@ -141,6 +143,7 @@ class Agent:
                 if not valid:
                     messages.append(AIMessage(content=f"[Output blocked] {msg}"))
                     state["errors"] = state["errors"] + [msg]
+                    self._sessions[thread_id] = {"messages": messages, "state": state}
                     yield "agent_done", (current_text, state)
                     break
 
@@ -148,6 +151,7 @@ class Agent:
 
             if not tc_list:
                 state["_usage"] = self._get_usage_stats()
+                self._sessions[thread_id] = {"messages": messages, "state": state}
                 yield "agent_done", (current_text, state)
                 break
 
@@ -166,14 +170,21 @@ class Agent:
                 self.context_manager.schedule_summarize(messages)
             current_text = ""
 
+        self._sessions[thread_id] = {"messages": messages, "state": state}
         yield "done", state
 
     # ── internals ──────────────────────────────────────────────────────
 
     def _init_session(self, task: str, thread_id: str):
-        messages = [HumanMessage(content=task)]
-        if not any(getattr(m, "type", "") == "system" for m in messages):
-            messages = [SystemMessage(content=self.system_prompt)] + messages
+        existing = self._sessions.get(thread_id)
+        if existing:
+            messages = list(existing["messages"])
+            messages.append(HumanMessage(content=task))
+            state = dict(existing["state"])
+            state["step_count"] = 0
+            return messages, state
+
+        messages = [SystemMessage(content=self.system_prompt), HumanMessage(content=task)]
         if self.memory_manager:
             memories = self.memory_manager.get_recent(thread_id=thread_id)
             if memories:
