@@ -45,13 +45,11 @@ class MessageLog(VerticalScroll):
         self.mount(Static(Panel(Markdown(content), title="", border_style="none")))
 
     def start_agent_stream(self, initial: str = ""):
+        """Create a fresh streaming panel for a new agent response."""
         self._reasoning_buffer = ""
-        if hasattr(self, "_stream_widget") and self._stream_widget:
-            self._stream_widget.update(Panel(Markdown(initial or "…"), title="", border_style="none"))
-        else:
-            w = Static(Panel(Markdown(initial or "…"), title="", border_style="none"))
-            self.mount(w)
-            self._stream_widget = w
+        w = Static(Panel(Markdown(initial or "…"), title="", border_style="none"))
+        self.mount(w)
+        self._stream_widget = w
         if self._is_at_bottom():
             self.scroll_end(animate=False)
 
@@ -70,7 +68,7 @@ class MessageLog(VerticalScroll):
             w.update(Panel(Markdown(text) if text else "…", title="", border_style="none"))
 
     def add_reasoning(self, token: str):
-        """KiloCode 风格：推理过程用 dim 灰色显示在流式面板内。"""
+        """Show reasoning as dim text inside the streaming agent panel."""
         self._reasoning_buffer += token
         preview = self._reasoning_buffer[-200:]
         if hasattr(self, "_stream_widget") and self._stream_widget:
@@ -78,13 +76,6 @@ class MessageLog(VerticalScroll):
                 Text(f"[dim]{preview}[/]", style=MUTED),
                 title="", border_style="none"
             ))
-        else:
-            w = Static(Panel(
-                Text(f"[dim]{preview}[/]", style=MUTED),
-                title="", border_style="none"
-            ))
-            self.mount(w)
-            self._stream_widget = w
 
     def add_tool_call(self, tool_name: str, args: dict = None, indent: bool = False):
         import json
