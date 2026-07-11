@@ -86,7 +86,7 @@ def _ddg_search(query: str) -> str:
                 for i, (t, u) in enumerate(titles[:8]):
                     out.append(f"{i+1}. [{t}]({u})")
                     if i < len(snippets) and snippets[i]:
-                        out.append(f"   {snippets[i][:300]}")
+                        out.append(f"   {snippets[i]}")
                     out.append("")
                 return "\n".join(out)
             return f"Searched '{query}'. No structured results."
