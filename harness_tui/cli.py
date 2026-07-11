@@ -73,12 +73,68 @@ def build_runtime():
 
 def cmd_run(task: str):
     import asyncio
-    runtime = build_runtime(use_cache=True)
-    result = asyncio.run(runtime.ainvoke(task))
-    final = result["messages"][-1]
-    content = final.content if hasattr(final, "content") else str(final)
-    print(content)
-    print(f"\n[steps: {result.get('step_count', 0)} | tokens: {result.get('total_tokens', 0)}]")
+    runtime = build_runtime()
+
+    print(f"─── TASK ───────────────────────────────────────────────")
+    print(f"  {task}")
+    print(f"────────────────────────────────────────────────────────\n")
+
+    async def _run():
+        stream_started = False
+        agent = None
+        step_count = 0
+        total_tokens = 0
+
+        async for event_type, data in runtime.astream_tokens(task, recursion_limit=30, thread_id="cli_run"):
+            if event_type == "token":
+                token, full = data
+                if not stream_started:
+                    print("  ", end="", flush=True)
+                    stream_started = True
+                print(token, end="", flush=True)
+
+            elif event_type == "reasoning":
+                print(f"\n  ── reasoning ──\n  {data}", flush=True)
+
+            elif event_type == "tool_start":
+                tool_name, tool_args = data
+                print(f"\n\n  🔧 {tool_name}({tool_args})", flush=True)
+
+            elif event_type == "tool_result":
+                tool_name, content = data
+                print(f"\n  ✓ → {content[:200]}", flush=True)
+
+            elif event_type == "sub_tool_call":
+                tool_name, tool_args = data
+                print(f"\n    ⤷ {tool_name}({tool_args})", flush=True)
+
+            elif event_type == "sub_tool_result":
+                tool_name, content = data
+                print(f"\n    ✓ → {content[:200]}", flush=True)
+
+            elif event_type == "sub_done":
+                result = data
+                total_tokens += result.total_tokens
+                print(f"\n  ⚙ sub-agent done: {result.step_count} steps, {result.total_tokens} tok", flush=True)
+
+            elif event_type == "sub_error":
+                print(f"\n  ⚙ sub-agent error: {data}", flush=True)
+
+            elif event_type == "agent_done":
+                text, state = data
+                if not stream_started and text.strip():
+                    print(f"  {text}", flush=True)
+                step_count = state.get("step_count", 0) or step_count
+                total_tokens = state.get("total_tokens", 0) or total_tokens
+
+            elif event_type == "error":
+                print(f"\n  ✗ Error: {data}", flush=True)
+
+        print(f"\n\n─── DONE ──────────────────────────────────────────────")
+        print(f"  steps: {step_count}  |  tokens: {total_tokens}")
+        print(f"────────────────────────────────────────────────────────")
+
+    asyncio.run(_run())
 
 
 def cmd_chat():

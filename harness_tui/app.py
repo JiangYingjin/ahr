@@ -33,6 +33,11 @@ class HarnessTUI(App):
         margin: 0 0 1 0;
     }
 
+    #message-log TextArea {
+        min-height: 1;
+        height: auto;
+    }
+
     #sidebar {
         width: 28;
         height: 100%;

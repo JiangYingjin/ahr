@@ -30,7 +30,10 @@ class MessageLog(VerticalScroll):
         super().__init__()
         self.id = "message-log"
         self.can_focus = False
-        self._reasoning_buffer = ""
+        self._stream_buf = ""
+        self._stream_dirty = False
+        self._stream_timer = self.set_interval(1 / 30, self._flush_stream)
+        self._reasoning_buf = ""
 
     def _is_at_bottom(self) -> bool:
         try:
@@ -38,9 +41,16 @@ class MessageLog(VerticalScroll):
         except Exception:
             return True
 
+    def _flush_stream(self):
+        if self._stream_dirty and hasattr(self, "_stream_widget"):
+            w = self._stream_widget
+            w.update(Panel(Text(self._stream_buf, style=TEXT), title="Agent", border_style="none"))
+            self._stream_dirty = False
+            if self._is_at_bottom():
+                self.scroll_end(animate=False)
+
     def add_user_message(self, content: str):
         ta = TextArea(content, read_only=True, show_line_numbers=False, language=None)
-        ta.styles.border = "none"
         ta.can_focus = True
         self.mount(ta)
 
@@ -49,38 +59,43 @@ class MessageLog(VerticalScroll):
         self.mount(w)
 
     def start_agent_stream(self, initial: str = ""):
-        """Create a NEW panel for the final agent output (separate from reasoning)."""
-        self._reasoning_buffer = ""
-        w = TextArea(initial or "", read_only=True, show_line_numbers=False, language=None)
-        w.styles.border = "none"
+        self._stream_buf = initial
+        w = Static(Panel(Text(initial or "", style=TEXT), title="Agent", border_style="none"))
         self.mount(w)
         self._stream_widget = w
         if self._is_at_bottom():
             self.scroll_end(animate=False)
 
     def update_agent_stream(self, text: str):
-        if hasattr(self, "_stream_widget") and self._stream_widget:
-            w = self._stream_widget
-            w.text = text
-            if self._is_at_bottom():
-                self.scroll_end(animate=False)
+        self._stream_buf = text
+        self._stream_dirty = True
 
     def finalize_agent_stream(self):
-        if hasattr(self, "_stream_widget") and self._stream_widget:
-            if hasattr(self, "_stream_widget"):
-                del self._stream_widget
+        self._flush_stream()
+        self._stream_dirty = False
+        self._stream_buf = ""
+        if hasattr(self, "_stream_widget"):
+            del self._stream_widget
+
+    def _reasoning_widget_refresh(self):
+        if not hasattr(self, "_reasoning_widget"):
+            w = Static(Panel(Text("", style=MUTED), title="reasoning", border_style="dim"))
+            self.mount(w)
+            self._reasoning_widget = w
+        self._reasoning_widget.update(
+            Panel(Text(self._reasoning_buf, style=MUTED), title="reasoning", border_style="dim")
+        )
+        if self._is_at_bottom():
+            self.scroll_end(animate=False)
 
     def add_reasoning(self, token: str):
-        """Show reasoning as dim text inside the streaming agent panel."""
-        self._reasoning_buffer += token
-        if hasattr(self, "_stream_widget") and self._stream_widget:
-            ta = self._stream_widget
-            ta.text = self._reasoning_buffer
-        else:
-            ta = TextArea(self._reasoning_buffer, read_only=True, show_line_numbers=False, language=None)
-            ta.styles.border = "none"
-            self.mount(ta)
-            self._stream_widget = ta
+        self._reasoning_buf += token
+        self._reasoning_widget_refresh()
+
+    def finalize_reasoning(self):
+        self._reasoning_buf = ""
+        if hasattr(self, "_reasoning_widget"):
+            del self._reasoning_widget
 
     def add_tool_call(self, tool_name: str, args: dict = None, indent: bool = False):
         import json
@@ -440,9 +455,10 @@ class ChatScreen(Screen):
             self.phase = "running"
             self._refresh_ui()
             async for event_type, data in self.runtime.astream_tokens(task, recursion_limit=30, thread_id=thread_id):
+
                 if event_type == "token":
                     token, full = data
-                    self.message_log._reasoning_buffer = ""
+                    self.message_log.finalize_reasoning()
                     if not stream_started:
                         self.streaming.start_stream(self.message_log)
                         stream_started = True
@@ -453,9 +469,10 @@ class ChatScreen(Screen):
 
                 elif event_type == "tool_start":
                     tool_name, tool_args = data
-                    self.message_log._reasoning_buffer = ""
+                    self.message_log.finalize_reasoning()
                     if stream_started:
                         self.streaming.finalize(self.message_log)
+                        stream_started = False
                     self.message_log.add_tool_call(tool_name, tool_args)
                     self.tool_trace.append(tool_name)
 
@@ -504,6 +521,7 @@ class ChatScreen(Screen):
                     pass
 
                 self._refresh_ui()
+                await asyncio.sleep(0)
 
             if not self.tool_trace and self.step_count == 0:
                 self.message_log.add_agent_message("Task completed.")
