@@ -316,9 +316,7 @@ class ChatScreen(Screen):
         return min(100, int(self.total_tokens / 128000 * 100))
 
     def _estimate_cost(self, usage: dict) -> float:
-        inp = usage.get("input_tokens", 0) or 0
-        out = usage.get("output_tokens", 0) or 0
-        return (inp * 0.15 + out * 0.60) / 1_000_000
+        return usage.get("cost", 0.0)
 
     async def _ensure_runtime(self):
         if self._runtime_ready:

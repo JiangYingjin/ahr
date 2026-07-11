@@ -122,6 +122,7 @@ class LiteChatModel(BaseChatModel):
                 "output_tokens": usage.get("completion_tokens", 0),
                 "total_tokens": usage.get("total_tokens", 0),
             } if usage else {},
+            additional_kwargs={"_usage_full": usage} if usage else {},
         )
         if choice.get("tool_calls"):
             msg.tool_calls = [

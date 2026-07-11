@@ -273,7 +273,13 @@ class AgentRuntime:
                     for m in reversed(msgs):
                         um = getattr(m, "usage_metadata", None) or {}
                         if um:
-                            usage = um
+                            usage = dict(um)
+                            # Extract cost from raw response data
+                            raw = getattr(m, "additional_kwargs", {}).get("_usage_full", {})
+                            if raw:
+                                usage["cost"] = raw.get("cost") or raw.get("cost_usd") or 0.0
+                                usage["cache_read_tokens"] = raw.get("cache_read_tokens", 0)
+                                usage["reasoning_tokens"] = raw.get("completion_tokens_details", {}).get("reasoning_tokens", 0)
                             break
                     yield "agent_done", (current_text, {
                         **final_state,
