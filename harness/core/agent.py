@@ -231,6 +231,12 @@ class AgentRuntime:
                         current_text += text
                         yield "token", (text, current_text)
 
+                    # Yield reasoning tokens separately (during LLM thinking)
+                    akw = getattr(chunk, "additional_kwargs", {}) or {}
+                    reasoning = akw.get("reasoning", "") if isinstance(akw, dict) else ""
+                    if reasoning:
+                        yield "reasoning", reasoning
+
                     # Detect tool calls from streaming chunks
                     for tcc in getattr(chunk, "tool_call_chunks", []) or []:
                         idx = tcc.get("index", 0)

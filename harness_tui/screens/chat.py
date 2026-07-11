@@ -18,23 +18,44 @@ class MessageLog(VerticalScroll):
         super().__init__()
         self.id = "message-log"
         self.can_focus = False
+        self._reasoning_widget = None
+        self._reasoning_buffer = ""
 
     def add_user_message(self, content: str):
+        self._clear_reasoning()
         self.mount(Static(Panel(content, title="You", border_style="blue")))
 
     def add_agent_message(self, content: str):
+        self._clear_reasoning()
         self.mount(Static(Panel(Markdown(content), title="Agent", border_style="green")))
 
-    def _is_at_bottom(self) -> bool:
-        try:
-            return self.scroll_y >= self.max_scroll_y - 1
-        except Exception:
-            return True
-
     def start_agent_stream(self, initial: str = ""):
+        self._clear_reasoning()
         w = Static(Panel(Markdown(initial or "…"), title="Agent (streaming)", border_style="green"))
         self.mount(w)
         self._stream_widget = w
+        if self._is_at_bottom():
+            self.scroll_end(animate=False)
+
+    def _clear_reasoning(self):
+        self._reasoning_buffer = ""
+        if self._reasoning_widget:
+            try:
+                self._reasoning_widget.remove()
+            except Exception:
+                pass
+            self._reasoning_widget = None
+
+    def add_reasoning(self, token: str):
+        """Show accumulating reasoning tokens as a single dim line."""
+        self._reasoning_buffer += token
+        preview = self._reasoning_buffer[-200:]
+        text = Text(f"  🧠 {preview}", style="dim white")
+        if self._reasoning_widget:
+            self._reasoning_widget.update(text)
+        else:
+            self._reasoning_widget = Static(text)
+            self.mount(self._reasoning_widget)
         if self._is_at_bottom():
             self.scroll_end(animate=False)
 
@@ -65,6 +86,10 @@ class MessageLog(VerticalScroll):
 
     def add_system_message(self, content: str):
         self.mount(Static(Text(f"  ⚙ {content}", style="dim white")))
+
+    def add_reasoning(self, text: str):
+        """Display reasoning/thinking tokens from the model."""
+        self.mount(Static(Text(f"  🧠 {text}", style="dim white")))
 
     def add_error(self, content: str):
         self.mount(Static(Panel(content, title="Error", border_style="red")))
@@ -369,13 +394,18 @@ class ChatScreen(Screen):
             async for event_type, data in self.runtime.astream_tokens(task, recursion_limit=30):
                 if event_type == "token":
                     token, full = data
+                    self.message_log._clear_reasoning()
                     if not stream_started:
                         self.streaming.start_stream(self.message_log)
                         stream_started = True
                     self.streaming.show_stream(full, self.message_log)
 
+                elif event_type == "reasoning":
+                    self.message_log.add_reasoning(data)
+
                 elif event_type == "tool_start":
                     tool_name, tool_args = data
+                    self.message_log._clear_reasoning()
                     if stream_started:
                         self.streaming.finalize(self.message_log)
                     self.message_log.add_tool_call(tool_name, tool_args)

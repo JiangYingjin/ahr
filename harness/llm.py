@@ -185,6 +185,7 @@ class LiteChatModel(BaseChatModel):
 
             delta = choices[0].get("delta", {})
             content = delta.get("content", "") or ""
+            reasoning = delta.get("reasoning", "") or ""
             finish_reason = choices[0].get("finish_reason", None)
             tool_call_chunks = []
             for tc in delta.get("tool_calls", []):
@@ -196,6 +197,9 @@ class LiteChatModel(BaseChatModel):
                 })
 
             kwargs = {"content": content, "tool_call_chunks": tool_call_chunks}
+            if reasoning:
+                kwargs.setdefault("additional_kwargs", {})["reasoning"] = reasoning
+            # merge reasoning into previous chunk's additional_kwargs for accumulation
             usage_to_attach = captured_usage_final if captured_usage_final else captured_usage
             if usage_to_attach.get("prompt_tokens", 0) > 0 or usage_to_attach.get("total_tokens", 0) > 0:
                 kwargs["usage_metadata"] = {
@@ -235,6 +239,7 @@ class LiteChatModel(BaseChatModel):
 
             delta = choices[0].get("delta", {})
             content = delta.get("content", "") or ""
+            reasoning = delta.get("reasoning", "") or ""
             finish_reason = choices[0].get("finish_reason", None)
             tool_call_chunks = []
             for tc in delta.get("tool_calls", []):
@@ -246,6 +251,8 @@ class LiteChatModel(BaseChatModel):
                 })
 
             kwargs = {"content": content, "tool_call_chunks": tool_call_chunks}
+            if reasoning:
+                kwargs.setdefault("additional_kwargs", {})["reasoning"] = reasoning
             # Attach usage on the last chunk (when we have non-zero usage data)
             # Some providers send it with finish_reason, others on any chunk with real tokens
             usage_to_attach = captured_usage_final if captured_usage_final else captured_usage
