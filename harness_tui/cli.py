@@ -31,15 +31,14 @@ def _build_runtime_once(env_key: str = ""):
     """Build runtime (cached per process). The env_key forces cache invalidation."""
     from harness.llm import get_llm
     from harness.core.agent import Agent
-    from harness.core.types import tool, tool_from_info
+    from harness.core.types import tool_from_info
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_python
-    from harness.tools.builtin.web_search import web_search, web_fetch
     from harness.context.manager import ContextManager
     from harness.subagent import SubagentRuntime, make_task_tool
     from harness.tools.mcp_client import MCPClientManager
 
-    tools = [read_file, write_file, list_directory, run_python, web_search, web_fetch]
+    tools = [read_file, write_file, list_directory, run_python]
 
     # MCP: read config from JSON file (Kilo-compatible format), auto-register tools
     _mcp_config_path = (
