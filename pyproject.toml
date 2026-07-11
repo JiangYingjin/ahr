@@ -1,5 +1,5 @@
 [project]
-name = "agent-harness-runtime"
+name = "ahr"
 version = "0.1.0"
 description = "Agent Harness Runtime — standalone Agent runtime with TUI, MCP, and streaming support"
 requires-python = ">=3.11"
@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.scripts]
-agent-harness = "harness_tui.cli:main"
+ahr = "ahr.cli:main"
 
 [project.optional-dependencies]
 dev = [
