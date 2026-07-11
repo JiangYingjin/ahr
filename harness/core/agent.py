@@ -160,10 +160,13 @@ class Agent:
                 break
 
             if len(tc_list) > 1:
-                # Concurrent tool execution
                 async def _exec_one(tc):
-                    if tc["id"] in _prefetch_cache:
-                        tname, r = _prefetch_cache.pop(tc["id"])
+                    cid = tc["id"]
+                    # Wait for prefetch (started during streaming)
+                    if cid in _tool_tasks:
+                        await _tool_tasks[cid]
+                    if cid in _prefetch_cache:
+                        tname, r = _prefetch_cache.pop(cid)
                     else:
                         r = await self._run_tool(tc["name"], tc["args"])
                     return tc, r
