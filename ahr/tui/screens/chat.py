@@ -10,7 +10,7 @@ from textual.message import Message
 from rich.text import Text
 from rich.panel import Panel
 from rich.markdown import Markdown
-from harness_tui.modes import AgentMode
+from ahr.tui.modes import AgentMode
 
 
 # ── Theme colors (KiloCode-inspired) ─────────────────────────────────
@@ -395,7 +395,7 @@ class ChatScreen(Screen):
             if self._runtime_ready:
                 return
             self.message_log.add_system_message("Loading runtime...")
-            from harness_tui.cli import build_runtime
+            from ahr.factory import build_runtime
             self._runtime = await asyncio.to_thread(build_runtime)
             self._runtime_ready = True
 

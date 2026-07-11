@@ -1,6 +1,6 @@
 from textual.app import App
 from textual.binding import Binding
-from harness_tui.screens.chat import ChatScreen
+from ahr.tui.screens.chat import ChatScreen
 
 
 class HarnessTUI(App):

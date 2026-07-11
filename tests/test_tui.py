@@ -4,9 +4,9 @@ import pytest
 from unittest.mock import MagicMock
 from textual.widgets import Input
 from harness.core.types import AIMessage
-from harness_tui.app import HarnessTUI
-from harness_tui.modes import AgentMode
-from harness_tui.screens.chat import ChatScreen, TopBar, StatusBar, SidePanel, MessageLog, AgentComposer
+from ahr.tui.app import HarnessTUI
+from ahr.tui.modes import AgentMode
+from ahr.tui.screens.chat import ChatScreen, TopBar, StatusBar, SidePanel, MessageLog, AgentComposer
 
 
 class TestModes:
