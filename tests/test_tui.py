@@ -101,7 +101,7 @@ async def test_app_mounts():
         assert transcript is not None
         composer = app.screen.query_one(AgentComposer)
         assert composer is not None
-        assert composer._ta._has_focus is not None
+        assert composer._ta.read_only is False
 
 
 @pytest.mark.asyncio
