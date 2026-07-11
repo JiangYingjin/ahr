@@ -223,7 +223,9 @@ class ChatScreen(Screen):
     def _handle_slash(self, text: str):
         parts = text.split(maxsplit=1)
         cmd = parts[0].lower()
-        if cmd == "/mode":
+        if cmd == "/new":
+            self.action_new_session()
+        elif cmd == "/mode":
             self._cycle_mode()
         elif cmd == "/clear":
             self.message_log.clear_all()
@@ -241,7 +243,7 @@ class ChatScreen(Screen):
             self.message_log.add_system_message("⚠ Switched to YOLO mode")
         elif cmd == "/help":
             self.message_log.add_system_message(
-                "Commands: /mode, /plan, /agent, /yolo, /clear, /help"
+                "Commands: /new, /mode, /plan, /agent, /yolo, /clear, /help"
             )
         else:
             self.message_log.add_system_message(f"Unknown: {cmd}")
