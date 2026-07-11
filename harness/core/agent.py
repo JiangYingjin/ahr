@@ -1,13 +1,16 @@
 """Agent — core ReAct loop with ToolExecutor, Memory, Guardrails.
 
 Zero external framework dependencies. Uses ChatModel for LLM
-calls, custom message types, and a manual async ReAct while loop."""
+calls, custom message types, and a manual async ReAct while loop.
+
+All LLM calls go through the streaming astream_events generator.
+Non-streaming invoke/ainvoke consume from it, eliminating duplicate paths."""
 
 import asyncio
 import json
 from typing import Any, Optional
 
-from harness.core.types import AIMessage, AIMessageChunk, HumanMessage, ToolMessage, SystemMessage
+from harness.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage
 from harness.tools.executor import ToolExecutor
 
 
@@ -35,40 +38,15 @@ class Agent:
         self.sandbox = sandbox
         self.subagent_runtime = subagent_runtime
 
-    # ── public invoke / ainvoke ────────────────────────────────────────
+    # ── public invoke / ainvoke (consume from astream_events) ──────────
 
     def invoke(self, task: str, thread_id: str = "default", recursion_limit: int = 30) -> dict:
-        import asyncio as _a
-        return _a.run(self._run(task, thread_id, recursion_limit, stream=False))
+        return asyncio.run(self.ainvoke(task, thread_id, recursion_limit))
 
     async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 30) -> dict:
-        return await self._run(task, thread_id, recursion_limit, stream=False)
-
-    async def _run(self, task: str, thread_id: str, recursion_limit: int, stream: bool) -> dict:
-        messages, state = self._init_session(task, thread_id)
-        for step in range(recursion_limit):
-            state["step_count"] = step + 1
-            if self.context_manager:
-                messages = self.context_manager.trim_messages(messages)
-            if self.input_validator:
-                if self._check_input_blocked(messages, state):
-                    return state
-            response = await self._call_model(messages)
-            messages.append(response)
-            state["total_tokens"] += (getattr(response, "usage_metadata", {}) or {}).get("total_tokens", 0)
-            if not getattr(response, "tool_calls", None):
-                state["_usage"] = self._get_usage_stats()
-                return state
-            for tc in response.tool_calls:
-                result = await self._run_tool(tc["name"], tc["args"])
-                messages.append(ToolMessage(content=result[:8000], tool_call_id=tc["id"], name=tc["name"]))
-            if self.context_manager:
-                self.context_manager.schedule_summarize(messages)
-        return state
-
-    async def _call_model(self, messages: list) -> AIMessage:
-        llm = self.llm.bind_tools(self.tool_executor._tools.values())
-        return await llm.ainvoke(messages)
+        async for event_type, data in self.astream_events(task, thread_id, recursion_limit):
+            if event_type in ("agent_done", "done"):
+                return data[1] if event_type == "agent_done" else data
 
     # ── streaming event generator (used by TUI / CLI) ──────────────────
 
@@ -83,17 +61,18 @@ class Agent:
 
         for step in range(recursion_limit):
             state["step_count"] = step + 1
+
             if self.context_manager:
                 messages = self.context_manager.trim_messages(messages)
-            if self.input_validator:
-                if self._check_input_blocked(messages, state):
-                    yield "agent_done", ("", state)
-                    break
+
+            if self.input_validator and self._check_input_blocked(messages, state):
+                yield "agent_done", ("", state)
+                break
 
             llm = self.llm.bind_tools(self.tool_executor._tools.values())
             accumulated = ""
             usage: dict = {}
-            _tool_call_buffers: dict = {}
+            _tc_buffers: dict = {}
             _prefetch_cache: dict = {}
             _tool_tasks: dict = {}
             _yielded_ids: set = set()
@@ -111,22 +90,22 @@ class Agent:
 
                 for tc in chunk.tool_call_chunks or []:
                     idx = tc.get("index", 0)
-                    if idx not in _tool_call_buffers:
-                        _tool_call_buffers[idx] = {"name": "", "args": "", "id": ""}
-                    buf = _tool_call_buffers[idx]
-                    if tc.get("id"): buf["id"] = tc["id"]
-                    if tc.get("name"): buf["name"] = tc["name"]
-                    if tc.get("args"): buf["args"] += tc["args"]
-                    if (buf["name"] and buf["id"] and buf["args"].strip().startswith("{")
-                            and buf["args"].strip().endswith("}") and buf["id"] not in _tool_tasks):
+                    if idx not in _tc_buffers:
+                        _tc_buffers[idx] = {"name": "", "args": "", "id": ""}
+                    b = _tc_buffers[idx]
+                    if tc.get("id"): b["id"] = tc["id"]
+                    if tc.get("name"): b["name"] = tc["name"]
+                    if tc.get("args"): b["args"] += tc["args"]
+                    if (b["name"] and b["id"] and b["args"].strip().startswith("{")
+                            and b["args"].strip().endswith("}") and b["id"] not in _tool_tasks):
                         try:
-                            parsed_args = json.loads(buf["args"])
-                            call_id = buf["id"]
+                            parsed_args = json.loads(b["args"])
+                            call_id = b["id"]
                             _tool_tasks[call_id] = asyncio.create_task(
-                                self._prefetch_tool(buf["name"], parsed_args, call_id, _prefetch_cache)
+                                self._prefetch_tool(b["name"], parsed_args, call_id, _prefetch_cache)
                             )
                             await asyncio.sleep(0.01)
-                            yield "tool_start", (buf["name"], parsed_args)
+                            yield "tool_start", (b["name"], parsed_args)
                             if call_id in _prefetch_cache and call_id not in _yielded_ids:
                                 tname, tres = _prefetch_cache.pop(call_id)
                                 _yielded_ids.add(call_id)
@@ -137,16 +116,16 @@ class Agent:
                 if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
                     usage = dict(chunk.usage_metadata)
 
-            # Streaming finished — build final response
             state["total_tokens"] += usage.get("total_tokens", 0)
             response = AIMessage(content=accumulated)
             if usage:
                 response.usage_metadata = usage
+
             tc_list = []
-            for buf in _tool_call_buffers.values():
-                if buf["name"] and buf["id"] and buf["args"]:
+            for b in _tc_buffers.values():
+                if b["name"] and b["id"] and b["args"]:
                     try:
-                        tc_list.append({"name": buf["name"], "args": json.loads(buf["args"]), "id": buf["id"]})
+                        tc_list.append({"name": b["name"], "args": json.loads(b["args"]), "id": b["id"]})
                     except json.JSONDecodeError:
                         pass
             if tc_list:
@@ -168,14 +147,15 @@ class Agent:
                 break
 
             for tc in tc_list:
-                try:
+                call_id = tc["id"]
+                if call_id in _prefetch_cache:
+                    tname, result = _prefetch_cache.pop(call_id)
+                else:
                     result = await self._run_tool(tc["name"], tc["args"])
-                except Exception as e:
-                    result = f"Error: {e}"
                 yield "tool_start", (tc["name"], tc["args"])
                 yield "tool_result", (tc["name"], result[:8000])
                 state["tool_results"] = state["tool_results"] + [{"tool": tc["name"], "content": result[:2000]}]
-                messages.append(ToolMessage(content=result[:8000], tool_call_id=tc["id"], name=tc["name"]))
+                messages.append(ToolMessage(content=result[:8000], tool_call_id=call_id, name=tc["name"]))
 
             if self.context_manager:
                 self.context_manager.schedule_summarize(messages)

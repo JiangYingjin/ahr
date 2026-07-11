@@ -118,25 +118,6 @@ class MessageLog(VerticalScroll):
         self.remove_children()
 
 
-class _StreamHelper:
-    """Internal streaming helper that delegates to MessageLog."""
-
-    def __init__(self, message_log: MessageLog):
-        self._log = message_log
-        self._full_text = ""
-
-    def start_stream(self, log=None):
-        self._full_text = ""
-        self._log.start_agent_stream()
-
-    def show_stream(self, text: str, log=None):
-        self._full_text = text
-        self._log.update_agent_stream(text)
-
-    def finalize(self, log=None):
-        self._log.finalize_agent_stream()
-
-
 class AgentComposer(Container):
     """输入区：Input（Enter 发送）+ 快捷键提示。"""
 
@@ -312,7 +293,6 @@ class ChatScreen(Screen):
         self._refresh_ui()
         self.message_log.add_system_message("Agent Harness Runtime ready.")
         self.composer.focus()
-        self.streaming = _StreamHelper(self.message_log)
         asyncio.create_task(self._preload_runtime())
 
     async def _preload_runtime(self):
@@ -460,9 +440,9 @@ class ChatScreen(Screen):
                     token, full = data
                     self.message_log.finalize_reasoning()
                     if not stream_started:
-                        self.streaming.start_stream(self.message_log)
+                        self.message_log.start_agent_stream()
                         stream_started = True
-                    self.streaming.show_stream(full, self.message_log)
+                    self.message_log.update_agent_stream(full)
 
                 elif event_type == "reasoning":
                     self.message_log.add_reasoning(data)
@@ -471,7 +451,7 @@ class ChatScreen(Screen):
                     tool_name, tool_args = data
                     self.message_log.finalize_reasoning()
                     if stream_started:
-                        self.streaming.finalize(self.message_log)
+                        self.message_log.finalize_agent_stream()
                         stream_started = False
                     self.message_log.add_tool_call(tool_name, tool_args)
                     self.tool_trace.append(tool_name)

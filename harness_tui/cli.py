@@ -30,26 +30,24 @@ def _build_runtime_once(env_key: str = ""):
     """Build runtime (cached per process). The env_key forces cache invalidation."""
     from harness.llm import get_llm
     from harness.core.agent import Agent
-    from harness.tools.registry import ToolRegistry
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_python
     from harness.tools.builtin.web_search import web_search, web_fetch
     from harness.context.manager import ContextManager
     from harness.subagent import SubagentRuntime, make_task_tool
 
-    registry = ToolRegistry()
-    registry.register_all([read_file, write_file, list_directory, run_python, web_search, web_fetch])
+    tools = [read_file, write_file, list_directory, run_python, web_search, web_fetch]
+
     llm = get_llm()
     ctx = ContextManager()
 
-    # Create sub-agent runtime (uses same LLM + tools minus task to prevent recursion)
     sub_llm = get_llm()
     sub_ctx = ContextManager()
-    sub_runtime = SubagentRuntime(llm=sub_llm, tools=[read_file, write_file, list_directory, run_python, web_search, web_fetch], context_manager=sub_ctx)
-    registry.register(make_task_tool(sub_runtime))
+    sub_runtime = SubagentRuntime(llm=sub_llm, tools=tools, context_manager=sub_ctx)
+    tools.append(make_task_tool(sub_runtime))
 
     return Agent(
-        tools=registry.list_tools(),
+        tools=tools,
         llm=llm,
         context_manager=ctx,
         subagent_runtime=sub_runtime,
