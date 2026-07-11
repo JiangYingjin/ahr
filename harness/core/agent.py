@@ -108,6 +108,7 @@ class Agent:
                                 self._prefetch_tool(b["name"], parsed_args, call_id, _prefetch_cache)
                             )
                             await asyncio.sleep(0.01)
+                            yield "tool_start", (b["name"], parsed_args)
                         except json.JSONDecodeError:
                             pass
 
@@ -172,7 +173,6 @@ class Agent:
                     return tc, r
                 tasks = [_exec_one(tc) for tc in tc_list]
                 for tc, result in await asyncio.gather(*tasks):
-                    yield "tool_start", (tc["name"], tc["args"])
                     yield "tool_result", (tc["name"], result)
                     state["tool_results"] += [{"tool": tc["name"], "content": result[:2000]}]
                     messages.append(ToolMessage(content=result, tool_call_id=tc["id"], name=tc["name"]))
@@ -183,7 +183,6 @@ class Agent:
                         tname, result = _prefetch_cache.pop(call_id)
                     else:
                         result = await self._run_tool(tc["name"], tc["args"])
-                    yield "tool_start", (tc["name"], tc["args"])
                     yield "tool_result", (tc["name"], result)
                     state["tool_results"] += [{"tool": tc["name"], "content": result[:2000]}]
                     messages.append(ToolMessage(content=result, tool_call_id=call_id, name=tc["name"]))
