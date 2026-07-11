@@ -380,11 +380,11 @@ class AgentRuntime:
     async def _prefetch_tool(
         self, name: str, args: dict, call_id: str, result_cache: dict
     ):
-        """Execute a tool concurrently during LLM streaming. Stores result in cache."""
+        """Execute a tool concurrently during LLM streaming. Runs in thread pool to avoid blocking."""
         try:
             from harness.tools.executor import ToolCall
             tool_call = ToolCall(name=name, args=args, id=call_id)
-            result = self.tool_executor.execute(tool_call)
+            result = await asyncio.to_thread(self.tool_executor.execute, tool_call)
             result_cache[call_id] = (name, result)
         except Exception as e:
             result_cache[call_id] = (name, f"Error: {e}")
