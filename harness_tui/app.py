@@ -54,8 +54,6 @@ class HarnessTUI(App):
 
     #input-area {
         height: 1;
-        min-height: 1;
-        max-height: 4;
         border: none;
         padding: 0;
     }

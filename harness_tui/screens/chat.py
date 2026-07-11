@@ -127,7 +127,7 @@ class _StreamHelper:
 
 
 class AgentComposer(Container):
-    """KiloCode 风格输入区：带快捷键提示的多行输入。"""
+    """输入区：Input（Enter 发送）+ 快捷键提示。"""
 
     class Submitted(Message):
         def __init__(self, text: str):
@@ -137,48 +137,47 @@ class AgentComposer(Container):
     def __init__(self):
         super().__init__()
         self.id = "composer"
-        self._ta = TextArea(
-            text="",
-            id="input-area",
-            language=None,
-        )
+        self._input = Input(placeholder="Type a message...", id="input-area")
         self._hint = Static("", id="composer-hint")
 
     def compose(self):
-        yield self._ta
+        yield self._input
         yield self._hint
 
     def on_mount(self):
-        self._ta.focus()
+        self._input.focus()
         self._update_hint()
 
     def _update_hint(self):
-        self._hint.update(Text("  ⌃Enter send  |  ⌃N new  |  ⌃L sidebar  |  Tab mode", style=MUTED))
+        self._hint.update(Text("  ⌃N new  |  ⌃L sidebar  |  Tab mode  |  /help", style=MUTED))
 
-    def on_text_area_changed(self):
-        pass
+    def on_input_submitted(self, event: Input.Submitted):
+        text = event.value.strip()
+        if text:
+            self.post_message(self.Submitted(text))
+            self._input.clear()
 
     @property
     def text(self):
-        return self._ta.text
+        return self._input.value
 
     @text.setter
     def text(self, value):
-        self._ta.text = value
+        self._input.value = value
 
     @property
     def disabled(self):
-        return self._ta.read_only
+        return not self._input._has_focus if hasattr(self._input, '_has_focus') else False
 
     @disabled.setter
     def disabled(self, value):
-        self._ta.read_only = value
+        self._input.disabled = value
 
     def focus(self):
-        self._ta.focus()
+        self._input.focus()
 
     def clear(self):
-        self._ta.text = ""
+        self._input.clear()
 
 
 class TopBar(Static):
