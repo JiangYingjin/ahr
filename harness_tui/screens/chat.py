@@ -45,11 +45,15 @@ class MessageLog(VerticalScroll):
         self.mount(Static(Panel(Markdown(content), title="", border_style="none")))
 
     def start_agent_stream(self, initial: str = ""):
-        """Create a fresh streaming panel for a new agent response."""
+        """Create a fresh streaming panel for a new agent response.
+        Reuses the reasoning panel if add_reasoning already created one."""
         self._reasoning_buffer = ""
-        w = Static(Panel(Markdown(initial or "…"), title="", border_style="none"))
-        self.mount(w)
-        self._stream_widget = w
+        if hasattr(self, "_stream_widget") and self._stream_widget:
+            self._stream_widget.update(Panel(Markdown(initial or "…"), title="", border_style="none"))
+        else:
+            w = Static(Panel(Markdown(initial or "…"), title="", border_style="none"))
+            self.mount(w)
+            self._stream_widget = w
         if self._is_at_bottom():
             self.scroll_end(animate=False)
 
@@ -77,6 +81,13 @@ class MessageLog(VerticalScroll):
                 Text(f"[dim]{preview}[/]", style=MUTED),
                 title="", border_style="none"
             ))
+        else:
+            w = Static(Panel(
+                Text(f"[dim]{preview}[/]", style=MUTED),
+                title="", border_style="none"
+            ))
+            self.mount(w)
+            self._stream_widget = w
 
     def add_tool_call(self, tool_name: str, args: dict = None, indent: bool = False):
         import json
