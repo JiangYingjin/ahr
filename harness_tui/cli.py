@@ -9,12 +9,25 @@ Usage:
 import os
 import sys
 import argparse
+import hashlib
+import functools
+from pathlib import Path
 
 # 禁用 langsmith 自动追踪（省 ~160ms 冷 import）
 os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
 
+CACHE_DIR = Path("/tmp/agent-harness-cache")
 
-def build_runtime():
+
+def _modules_warmed() -> bool:
+    """Check if all heavy imports are already in sys.modules."""
+    required = {"langchain_core", "langgraph", "httpx", "harness"}
+    return all(m in sys.modules for m in required)
+
+
+@functools.lru_cache(maxsize=1)
+def _build_runtime_once(env_key: str = ""):
+    """Build runtime (cached per process). The env_key forces cache invalidation."""
     from harness.llm import get_llm
     from harness.core.agent import AgentRuntime
     from harness.tools.registry import ToolRegistry
@@ -33,9 +46,24 @@ def build_runtime():
     )
 
 
+def _env_key() -> str:
+    """Generate a cache key from .env content hash."""
+    env_path = Path.cwd() / ".env"
+    if env_path.exists():
+        return hashlib.md5(env_path.read_bytes()).hexdigest()[:12]
+    return "default"
+
+
+def build_runtime():
+    """Build or retrieve cached AgentRuntime."""
+    if _modules_warmed():
+        return _build_runtime_once(_env_key())
+    return _build_runtime_once(_env_key())
+
+
 def cmd_run(task: str):
     import asyncio
-    runtime = build_runtime()
+    runtime = build_runtime(use_cache=True)
     result = asyncio.run(runtime.ainvoke(task))
     final = result["messages"][-1]
     content = final.content if hasattr(final, "content") else str(final)
