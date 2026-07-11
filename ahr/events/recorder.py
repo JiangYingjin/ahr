@@ -35,6 +35,23 @@ class EventRecorder:
         if self._count % self._flush_interval == 0:
             self.flush()
 
+    def record_raw(self, event_type: str, data: dict, thread_id: str = "main"):
+        """Record an event from a raw dict (no typed Event).
+        Used by subagent event_sink to avoid cross-package imports."""
+        self._seq[thread_id] += 1
+        import time
+        from datetime import datetime, timezone
+        record = {
+            "type": event_type, "thread_id": thread_id,
+            "seq": self._seq[thread_id], "ts": datetime.now(timezone.utc).isoformat(),
+            "run_id": self._run_id, "event_version": 1,
+            **{k: v for k, v in data.items() if k != "type"},
+        }
+        self._buf.append(json.dumps(record, ensure_ascii=False, default=str))
+        self._count += 1
+        if self._count % self._flush_interval == 0:
+            self.flush()
+
     def flush(self):
         if self._buf and self._f:
             self._f.write("\n".join(self._buf) + "\n")

@@ -1,7 +1,8 @@
 """Sub-agent manager — spawns child Agent instances for delegated tasks."""
 
+import time
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, Callable, Optional
 from harness.core.types import HumanMessage, ToolMessage, tool
 from harness.llm import ChatModel
 from harness.tools.executor import ToolExecutor
@@ -19,41 +20,49 @@ class SubagentResult:
     cost: float = 0.0
     tool_log: list[dict] = field(default_factory=list)
     error: Optional[str] = None
+    thread_id: str = ""
 
 
 class SubagentRuntime:
-    """Lightweight Agent for sub-agent execution."""
+    """Lightweight Agent for sub-agent execution.
 
-    def __init__(self, llm: ChatModel, tools: list, context_manager: Optional[ContextManager] = None, hooks: Optional[Any] = None):
+    If event_sink is provided, it's called during _run() to emit
+    events with an independent thread_id for full traceability.
+    event_sink signature: (thread_id, event_dict) → None
+    """
+
+    def __init__(self, llm: ChatModel, tools: list,
+                 context_manager: Optional[ContextManager] = None,
+                 hooks: Optional[Any] = None,
+                 event_sink: Optional[Callable] = None):
         self.llm = llm
         self.tool_executor = ToolExecutor(tools, hooks=hooks)
         self.context_manager = context_manager
+        self.event_sink = event_sink
+        self._worker_counter = 0
+
+    def _next_worker_id(self) -> str:
+        self._worker_counter += 1
+        return f"worker_{self._worker_counter}"
 
     def invoke(self, task: str, recursion_limit: int = 20) -> SubagentResult:
         return self._run(task, recursion_limit)
 
     async def astream(self, task: str, recursion_limit: int = 20):
-        """Async generator that yields events for TUI visibility.
-
-        Yields: (event_type, data)
-          "sub_token"     → token_text
-          "sub_tool_call" → (tool_name, args)
-          "sub_tool_result" → (tool_name, content)
-          "sub_done"      → SubagentResult
-        """
+        """Async generator that yields events for TUI visibility."""
         result = None
         try:
             result = self._run(task, recursion_limit, event_callback=None)
         except Exception as e:
             result = SubagentResult(task=task, output=str(e), step_count=0, total_tokens=0, error=str(e))
 
-        # Yield the full log after sub-agent finishes
         for entry in (result.tool_log or []):
             yield "sub_tool_call", (entry["tool"], entry.get("args", {}))
             yield "sub_tool_result", (entry["tool"], entry.get("result", "(done)")[:2000])
         yield "sub_done", result
 
-    def _run(self, task: str, recursion_limit: int = 20, event_callback=None) -> SubagentResult:
+    def _run(self, task: str, recursion_limit: int = 20,
+             event_callback=None) -> SubagentResult:
         messages = [HumanMessage(content=task)]
         step_count = 0
         total_tokens = 0
@@ -61,15 +70,25 @@ class SubagentRuntime:
         output_tokens = 0
         cost = 0.0
         tool_log = []
+        worker_id = self._next_worker_id() if self.event_sink else ""
+
+        # Record session_init
+        if self.event_sink:
+            self.event_sink(worker_id, {
+                "type": "session_init", "system_prompt": task,
+                "tools": [t.name for t in self.tool_executor._tools.values()],
+            })
 
         for _ in range(recursion_limit):
             step_count += 1
             if self.context_manager:
                 messages = self.context_manager.trim_messages(messages)
 
+            t0 = time.perf_counter()
             llm_with_tools = self.llm.bind_tools(self.tool_executor._tools.values())
             response = llm_with_tools.invoke(messages)
             messages.append(response)
+            elapsed = (time.perf_counter() - t0) * 1000
 
             um = getattr(response, "usage_metadata", None) or {}
             if um:
@@ -80,35 +99,65 @@ class SubagentRuntime:
             if lu and lu.get("cost"):
                 cost += lu.get("cost_details", {}).get("upstream_inference_cost", 0)
 
+            # Record llm_response
+            if self.event_sink:
+                tc = []
+                if getattr(response, "tool_calls", None):
+                    for t in response.tool_calls:
+                        tc.append({"name": t["name"], "args": t.get("args", {}), "id": t.get("id", "")})
+                self.event_sink(worker_id, {
+                    "type": "llm_response", "content": getattr(response, "content", ""),
+                    "tool_calls": tc, "usage": um or {},
+                    "duration_ms": elapsed,
+                })
+
             if not getattr(response, "tool_calls", None):
                 content = response.content if hasattr(response, "content") else str(response)
-                return SubagentResult(
+                result = SubagentResult(
                     task=task, output=content[:50000],
                     step_count=step_count, total_tokens=total_tokens,
-                    input_tokens=input_tokens, output_tokens=output_tokens, cost=cost, tool_log=tool_log,
+                    input_tokens=input_tokens, output_tokens=output_tokens,
+                    cost=cost, tool_log=tool_log, thread_id=worker_id,
                 )
+                if self.event_sink:
+                    self.event_sink(worker_id, {
+                        "type": "agent_done", "steps": step_count,
+                        "tool_calls": len(tool_log),
+                    })
+                return result
 
             for tc in response.tool_calls:
                 tname = tc["name"]
                 targs = tc.get("args", {})
-                tc_result = self.tool_executor.execute(type("ToolCall", (), {"name": tname, "args": targs, "id": tc.get("id", "")})())
+                tc_result = self.tool_executor.execute(
+                    type("ToolCall", (), {"name": tname, "args": targs, "id": tc.get("id", "")})()
+                )
                 tool_log.append({"tool": tname, "args": targs, "result": tc_result[:500]})
                 messages.append(ToolMessage(content=tc_result, tool_call_id=tc.get("id", ""), name=tname))
 
-        return SubagentResult(
+                if self.event_sink:
+                    self.event_sink(worker_id, {
+                        "type": "tool_result", "content": tc_result[:8000],
+                        "tool": tname, "tool_call_id": tc.get("id", ""),
+                        "success": not tc_result.startswith("Error"),
+                    })
+
+        result = SubagentResult(
             task=task, output="(reached recursion limit)", step_count=step_count,
-            total_tokens=total_tokens, cost=cost, tool_log=tool_log, error="recursion_limit_exceeded",
+            total_tokens=total_tokens, cost=cost, tool_log=tool_log,
+            error="recursion_limit_exceeded", thread_id=worker_id,
         )
+        if self.event_sink:
+            self.event_sink(worker_id, {"type": "agent_done", "steps": step_count, "errors": ["recursion_limit"]})
+        return result
 
 
 def make_task_tool(subagent_runtime: SubagentRuntime):
-    """Create a sync `task` tool for event stream registration. The real work
-    happens in astream_tokens via SubagentRuntime.astream(), but the tool
-    definition is needed for tool_call to be recognized and for fallback."""
+    """Create a sync `task` tool for event stream registration."""
 
     @tool
     def task(prompt: str) -> str:
-        """Delegate a complex subtask to a sub-agent. Use for web search, file operations, data analysis — any task that can run independently."""
+        """Delegate a complex subtask to a sub-agent."""
         result = subagent_runtime.invoke(prompt)
         lines = [f"<task state=\"{'completed' if not result.error else 'failed'}\">"]
         lines.append(f"  <task_result>")

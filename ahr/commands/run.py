@@ -100,6 +100,11 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
     print(file=sys.__stdout__)
 
     with EventRecorder(str(events_path)) as rec:
+        # Wire EventRecorder to SubagentRuntime for per-thread subagent events
+        sub = getattr(runtime, "subagent_runtime", None)
+        if sub:
+            sub.event_sink = lambda tid, d: rec.record_raw(d.get("type", "?"), d, thread_id=tid)
+
         old_stdout = sys.stdout
         sys.stdout = tee
         try:
@@ -304,7 +309,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
                 print(f"     {line}", flush=True)
             if rec:
                 rec.record(ToolResult(
-                    content=str(content)[:8000],
+                    content=str(content),
                     tool=tool_name,
                     tool_call_id=f"call_{time.time_ns()}",
                     success=not str(content).startswith("Error"),
