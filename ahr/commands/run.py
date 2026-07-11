@@ -15,7 +15,7 @@ from ahr.events.recorder import EventRecorder
 from ahr.events.schema import AgentStart, AgentComplete, AgentError, LLMRequest, ToolCall, ToolResult
 
 
-LOG_DIR = Path.home() / "log" / "ahr" / "runs"
+LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
 
 
 def _auto_paths() -> tuple[Path, Path]:
