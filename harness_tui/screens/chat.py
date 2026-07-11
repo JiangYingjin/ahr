@@ -66,6 +66,7 @@ class MessageLog(VerticalScroll):
             w = self._stream_widget
             text = getattr(w, "_agent_stream_text", "")
             w.update(Panel(Markdown(text) if text else "…", title="", border_style="none"))
+            del self._stream_widget
 
     def add_reasoning(self, token: str):
         """Show reasoning as dim text inside the streaming agent panel."""
