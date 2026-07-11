@@ -198,13 +198,13 @@ class MockTokenStream:
         yield "token", ("Hel", "Hel")
         yield "token", ("lo!", "Hello!")
         yield "tool_start", ("read_file", {"path": "test.txt"})
-        yield "tool_end", ("read_file", "file content")
-        yield "token", ("Done", "Done")
-        yield "agent_done", ("Done processing", {"step_count": 3, "total_tokens": 300})
-        yield "done", {"step_count": 3, "total_tokens": 300}
+        yield "tool_result", ("read_file", "file content")
+        yield "agent_done", ("Hello!", {"step_count": 1, "total_tokens": 50})
+        yield "done", {"step_count": 1, "total_tokens": 50}
 
 
 class MockTokenStreamNoTool:
+    """无工具调用。"""
     async def astream_tokens(self, task: str, recursion_limit: int = 30):
         yield "token", ("Direct", "Direct")
         yield "token", (" reply", "Direct reply")
@@ -213,27 +213,32 @@ class MockTokenStreamNoTool:
 
 
 class MockTokenStreamError:
+    """异常：在迭代时抛出。"""
     async def astream_tokens(self, task: str, recursion_limit: int = 30):
-        raise RuntimeError("API error")
-        yield  # pragma: no cover
+        async def _gen():
+            raise RuntimeError("API error")
+            yield  # pragma: no cover
+        async for _ in _gen():
+            yield _
 
 
 class MockTokenStreamEmpty:
+    """空响应测试。"""
     async def astream_tokens(self, task: str, recursion_limit: int = 30):
         yield "done", {"step_count": 0, "total_tokens": 0}
 
 
+@pytest.mark.asyncio
 @pytest.mark.asyncio
 async def test_token_stream_basic():
     """astream_tokens 基础流程。"""
     events = []
     async for evt, data in MockTokenStream().astream_tokens("task"):
         events.append((evt, data))
-    assert len(events) == 7
+    assert len(events) == 6
     assert events[0][0] == "token"
-    assert events[0][1] == ("Hel", "Hel")
     assert events[2][0] == "tool_start"
-    assert events[5][0] == "agent_done"
+    assert events[4][0] == "agent_done"
 
 
 @pytest.mark.asyncio

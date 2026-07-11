@@ -2,8 +2,11 @@
 
 Replaces LangGraph's built-in ToolNode with a custom ToolExecutor.
 Integrates Memory, Context Engineering, and Guardrails into the loop.
+Supports concurrent tool execution during LLM streaming.
 """
 
+import asyncio
+import json
 from typing import Any, Optional
 from langgraph.graph import StateGraph, START, END
 from langchain_core.language_models import BaseChatModel
@@ -173,14 +176,17 @@ class AgentRuntime:
         thread_id: str = "default",
         recursion_limit: int = 30,
     ):
-        """Stream token-by-token for real-time TUI rendering.
+        """Stream token-by-token with concurrent tool execution.
+
+        Detects tool calls from streaming chunks and launches them immediately
+        (before the agent node finishes), so tool results arrive faster.
 
         Yields event types:
-          "token"   → (token_text, accumulated_text)
-          "tool_call" → (tool_name, args)
+          "token"       → (token_text, accumulated_text)
+          "tool_start"  → (tool_name, args)
           "tool_result" → (tool_name, content)
-          "error"   → (error_message)
-          "done"    → (final_state)
+          "agent_done"  → (full_text, state)
+          "done"        → (final_state)
         """
         from langchain_core.messages import AIMessageChunk
 
@@ -192,6 +198,12 @@ class AgentRuntime:
         current_text = ""
         in_tool = False
 
+        # Concurrent tool execution: detect tool calls from stream chunks
+        # and launch them before the agent node finishes.
+        _pending_calls: dict[str, dict] = {}       # tool_call_id → accumulated data
+        _running_tasks: dict[str, asyncio.Task] = {}  # tool_call_id → asyncio task
+        _prefetched_results: dict[str, str] = {}   # tool_call_id → cached result
+
         async for event in self.graph.astream_events(
             state,
             config,
@@ -199,6 +211,7 @@ class AgentRuntime:
         ):
             kind = event.get("event", "")
 
+            # ── Token streaming + concurrent tool detection ──────────
             if kind == "on_chat_model_stream":
                 chunk = event.get("data", {}).get("chunk", None)
                 if isinstance(chunk, AIMessageChunk):
@@ -209,6 +222,39 @@ class AgentRuntime:
                         current_text += text
                         yield "token", (text, current_text)
 
+                    # Detect tool calls from streaming chunks
+                    for tcc in getattr(chunk, "tool_call_chunks", []) or []:
+                        idx = tcc.get("index", 0)
+                        # Accumulate tool call data across chunks
+                        if idx not in _pending_calls:
+                            _pending_calls[idx] = {"name": "", "args": "", "id": ""}
+                        pc = _pending_calls[idx]
+                        if tcc.get("id"):
+                            pc["id"] = tcc["id"]
+                        if tcc.get("name"):
+                            pc["name"] = tcc["name"]
+                        if tcc.get("args"):
+                            pc["args"] += tcc["args"]
+
+                        # Launch tool when we have name + complete JSON args + id
+                        if (
+                            pc["name"]
+                            and pc["id"]
+                            and pc["args"].strip().startswith("{")
+                            and pc["args"].strip().endswith("}")
+                            and pc["id"] not in _running_tasks
+                        ):
+                            try:
+                                parsed_args = json.loads(pc["args"])
+                                tool_call_id = pc["id"]
+                                yield "tool_start", (pc["name"], parsed_args)
+                                _running_tasks[tool_call_id] = asyncio.create_task(
+                                    self._prefetch_tool(pc["name"], parsed_args, tool_call_id, _prefetched_results)
+                                )
+                            except json.JSONDecodeError:
+                                pass  # args not complete yet, wait for more chunks
+
+            # ── Node lifecycle ───────────────────────────────────────
             elif kind == "on_chain_start":
                 node = event.get("name", "") or event.get("metadata", {}).get("langgraph_node", "")
                 if node == "tools":
@@ -223,23 +269,40 @@ class AgentRuntime:
                     final_state = event.get("data", {}).get("output", {}) or state
                     yield "agent_done", (current_text, final_state)
 
+            # ── Tool events (use prefetched result if available) ─────
             elif kind == "on_tool_start":
+                # LangGraph is about to execute this tool.
+                # If we already launched it concurrently, skip the yield
+                # (result will come from on_tool_end or prefetched cache).
                 tool_name = event.get("name", "?")
-                raw_input = event.get("data", {}).get("input", "")
-                if isinstance(raw_input, dict):
-                    # raw_input IS the args dict, e.g. {"query": "..."}
-                    tool_args = raw_input
-                else:
-                    tool_args = {}
-                yield "tool_start", (tool_name, tool_args)
 
             elif kind == "on_tool_end":
-                output = event.get("data", {}).get("output", "")
                 tool_name = event.get("name", "?")
-                content = str(output)[:2000]
-                yield "tool_end", (tool_name, content)
+                # Prefer prefetched result if available
+                prefetched = list(_prefetched_results.values())
+                if prefetched:
+                    yield "tool_result", (tool_name, prefetched.pop(0))
+                else:
+                    output = event.get("data", {}).get("output", "")
+                    yield "tool_result", (tool_name, str(output)[:2000])
+
+        # Await any remaining prefetch tasks
+        if _running_tasks:
+            await asyncio.gather(*_running_tasks.values(), return_exceptions=True)
 
         yield "done", state
+
+    async def _prefetch_tool(
+        self, name: str, args: dict, call_id: str, result_cache: dict
+    ):
+        """Execute a tool concurrently during LLM streaming. Stores result in cache."""
+        try:
+            from harness.tools.executor import ToolCall
+            tool_call = ToolCall(name=name, args=args, id=call_id)
+            result = self.tool_executor.execute(tool_call)
+            result_cache[call_id] = result
+        except Exception as e:
+            result_cache[call_id] = f"Error: {e}"
 
     def _initial_state(self, task: str, thread_id: str) -> dict:
         return {

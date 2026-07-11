@@ -345,7 +345,7 @@ class ChatScreen(Screen):
                     self.message_log.add_tool_call(tool_name, tool_args)
                     self.tool_trace.append(tool_name)
 
-                elif event_type == "tool_end":
+                elif event_type == "tool_result":
                     tool_name, content = data
                     self.message_log.add_tool_result(content)
 
