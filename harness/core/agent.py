@@ -202,7 +202,8 @@ class AgentRuntime:
         # and launch them before the agent node finishes.
         _pending_calls: dict[str, dict] = {}       # tool_call_id → accumulated data
         _running_tasks: dict[str, asyncio.Task] = {}  # tool_call_id → asyncio task
-        _prefetched_results: dict[str, str] = {}   # tool_call_id → cached result
+        _prefetched_results: dict[str, tuple[str, str]] = {}   # tool_call_id → (name, result)
+        _yielded_results: set[str] = set()          # tool_call_id already yielded eagerly
 
         async for event in self.graph.astream_events(
             state,
@@ -210,6 +211,14 @@ class AgentRuntime:
             version="v2",
         ):
             kind = event.get("event", "")
+
+            # Check completed prefetch tasks and yield results eagerly
+            done_ids = [tid for tid in _prefetched_results if tid not in _yielded_results]
+            if done_ids:
+                for tid in done_ids:
+                    tname, tres = _prefetched_results.pop(tid)
+                    _yielded_results.add(tid)
+                    yield "tool_result", (tname, tres)
 
             # ── Token streaming + concurrent tool detection ──────────
             if kind == "on_chat_model_stream":
@@ -310,18 +319,12 @@ class AgentRuntime:
 
             # ── Tool events (use prefetched result if available) ─────
             elif kind == "on_tool_start":
-                # LangGraph is about to execute this tool.
-                # If we already launched it concurrently, skip the yield
-                # (result will come from on_tool_end or prefetched cache).
                 tool_name = event.get("name", "?")
 
             elif kind == "on_tool_end":
                 tool_name = event.get("name", "?")
-                # Prefer prefetched result if available
-                prefetched = list(_prefetched_results.values())
-                if prefetched:
-                    yield "tool_result", (tool_name, prefetched.pop(0))
-                else:
+                # Only yield from on_tool_end if we DIDN'T already yield eagerly
+                if not _yielded_results:
                     output = event.get("data", {}).get("output", "")
                     yield "tool_result", (tool_name, str(output)[:2000])
 
@@ -339,9 +342,9 @@ class AgentRuntime:
             from harness.tools.executor import ToolCall
             tool_call = ToolCall(name=name, args=args, id=call_id)
             result = self.tool_executor.execute(tool_call)
-            result_cache[call_id] = result
+            result_cache[call_id] = (name, result)
         except Exception as e:
-            result_cache[call_id] = f"Error: {e}"
+            result_cache[call_id] = (name, f"Error: {e}")
 
     def _initial_state(self, task: str, thread_id: str) -> dict:
         return {
