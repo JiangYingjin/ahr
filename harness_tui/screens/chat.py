@@ -53,7 +53,10 @@ class MessageLog(VerticalScroll):
             w.update(Panel(Markdown(text) if text else "…", title="Agent", border_style="green"))
 
     def add_tool_call(self, tool_name: str, args: dict = None):
-        args_str = str(args or {})
+        import json
+        args_str = json.dumps(args, ensure_ascii=False) if args else "{}"
+        if len(args_str) > 300:
+            args_str = args_str[:300] + "..."
         self.mount(Static(Text(f"  🔧 {tool_name}({args_str})", style="yellow")))
 
     def add_tool_result(self, content: str, success: bool = True):

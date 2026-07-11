@@ -224,12 +224,12 @@ class AgentRuntime:
                     yield "agent_done", (current_text, final_state)
 
             elif kind == "on_tool_start":
-                tool_input = event.get("data", {}).get("input", "")
-                if isinstance(tool_input, dict):
-                    tool_name = tool_input.get("name", event.get("name", "?"))
-                    tool_args = tool_input.get("args", {})
+                tool_name = event.get("name", "?")
+                raw_input = event.get("data", {}).get("input", "")
+                if isinstance(raw_input, dict):
+                    # raw_input IS the args dict, e.g. {"query": "..."}
+                    tool_args = raw_input
                 else:
-                    tool_name = event.get("name", "?")
                     tool_args = {}
                 yield "tool_start", (tool_name, tool_args)
 
