@@ -288,14 +288,20 @@ class AgentRuntime:
                                 "reasoning_tokens": raw.get("completion_tokens_details", {}).get("reasoning_tokens", 0),
                             }
                             break
-                    # Fallback: use total_tokens from state or _last_usage from LiteChatModel
-                    if not usage:
-                        tt = final_state.get("total_tokens", 0)
-                        if tt:
-                            usage = {"input_tokens": 0, "output_tokens": tt, "total_tokens": tt}
-                    # Always enrich with cost from LLM's _last_usage
-                        lu = getattr(self.llm, "_last_usage", {})
-                        if lu and "cost" in lu and not usage.get("cost"):
+                    # Always enrich with cache_read and cost from LLM's _last_usage
+                    lu = getattr(self.llm, "_last_usage", {})
+                    if lu:
+                        if not usage.get("input_tokens"):
+                            usage["input_tokens"] = lu.get("prompt_tokens", 0)
+                        if not usage.get("output_tokens"):
+                            usage["output_tokens"] = lu.get("completion_tokens", 0)
+                        if not usage.get("total_tokens"):
+                            usage["total_tokens"] = lu.get("total_tokens", 0)
+                        if not usage.get("cache_read_tokens"):
+                            usage["cache_read_tokens"] = lu.get("cache_read_tokens", 0)
+                        if not usage.get("reasoning_tokens"):
+                            usage["reasoning_tokens"] = lu.get("completion_tokens_details", {}).get("reasoning_tokens", 0)
+                        if not usage.get("cost"):
                             usage["cost"] = lu.get("cost_details", {}).get("upstream_inference_cost", 0)
                     yield "agent_done", (current_text, {
                         **final_state,

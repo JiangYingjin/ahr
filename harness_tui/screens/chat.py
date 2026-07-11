@@ -203,6 +203,8 @@ class ChatScreen(Screen):
         self.input_tokens = 0
         self.output_tokens = 0
         self.cost = 0.0
+        self.cache_read = 0
+        self.reasoning = 0
         self.step_count = 0
         self.session_start = time.time()
         self.tool_trace = []
@@ -286,6 +288,8 @@ class ChatScreen(Screen):
         self.input_tokens = 0
         self.output_tokens = 0
         self.cost = 0.0
+        self.cache_read = 0
+        self.reasoning = 0
         self.step_count = 0
         self.tool_trace = []
         self.session_start = time.time()
@@ -312,6 +316,8 @@ class ChatScreen(Screen):
             input_tokens=self.input_tokens,
             output_tokens=self.output_tokens,
             cost=self.cost,
+            cache_read=self.cache_read,
+            reasoning=self.reasoning,
         )
         self.side_panel.update_trace(
             step_count=self.step_count,
@@ -392,6 +398,8 @@ class ChatScreen(Screen):
                         self.input_tokens = usage.get("input_tokens", 0) or self.input_tokens
                         self.output_tokens = usage.get("output_tokens", 0) or self.output_tokens
                         self.cost = self._estimate_cost(usage)
+                        self.cache_read = usage.get("cache_read_tokens", 0) or self.cache_read
+                        self.reasoning = usage.get("reasoning_tokens", 0) or self.reasoning
 
                 elif event_type == "error":
                     self.message_log.add_error(str(data))
