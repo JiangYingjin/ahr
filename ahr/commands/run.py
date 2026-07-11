@@ -265,6 +265,9 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
 
     async for event_type, data in runtime.astream_events(task, thread_id=thread_id):
         if event_type == "token":
+            if in_reasoning:
+                print("\n", flush=True)
+                in_reasoning = False
             token, full = data
             if not stream_started:
                 print("  ", end="", flush=True)
@@ -278,7 +281,9 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
             print(f"{data}", end="", flush=True)
 
         elif event_type == "tool_start":
-            in_reasoning = False
+            if in_reasoning:
+                print("\n", flush=True)
+                in_reasoning = False
             tool_name, tool_args = data
             print(f"\n\n  🔧 {tool_name}({tool_args})", flush=True)
 
