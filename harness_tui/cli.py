@@ -29,7 +29,7 @@ def _modules_warmed() -> bool:
 def _build_runtime_once(env_key: str = ""):
     """Build runtime (cached per process). The env_key forces cache invalidation."""
     from harness.llm import get_llm
-    from harness.core.agent import AgentRuntime
+    from harness.core.agent import Agent
     from harness.tools.registry import ToolRegistry
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_python
@@ -48,7 +48,7 @@ def _build_runtime_once(env_key: str = ""):
     sub_runtime = SubagentRuntime(llm=sub_llm, tools=[read_file, write_file, list_directory, run_python, web_search, web_fetch], context_manager=sub_ctx)
     registry.register(make_task_tool(sub_runtime))
 
-    return AgentRuntime(
+    return Agent(
         tools=registry.list_tools(),
         llm=llm,
         context_manager=ctx,
@@ -65,7 +65,7 @@ def _env_key() -> str:
 
 
 def build_runtime():
-    """Build or retrieve cached AgentRuntime."""
+    """Build or retrieve cached Agent."""
     if _modules_warmed():
         return _build_runtime_once(_env_key())
     return _build_runtime_once(_env_key())
@@ -85,7 +85,7 @@ def cmd_run(task: str):
         step_count = 0
         total_tokens = 0
 
-        async for event_type, data in runtime.astream_tokens(task, recursion_limit=30, thread_id="cli_run"):
+        async for event_type, data in runtime.astream_events(task, recursion_limit=30, thread_id="cli_run"):
             if event_type == "token":
                 token, full = data
                 if not stream_started:

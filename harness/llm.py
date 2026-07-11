@@ -1,4 +1,4 @@
-"""LiteChatModel — standalone OpenAI-compatible LLM client.
+"""ChatModel — standalone OpenAI-compatible LLM client.
 
 Direct httpx implementation, zero LangChain/LangGraph dependencies.
 Supports streaming, tool calling, reasoning token extraction.
@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator, Iterator, Optional
 import httpx
 
 from harness.core.types import (
-    AIMessage, AIMessageChunk, BaseMessage, HumanMessage,
+    AIMessage, AIMessageChunk,
     messages_to_openai,
 )
 
@@ -66,7 +66,7 @@ def _msgs_to_openai(messages: list) -> list[dict]:
     return result
 
 
-class LiteChatModel:
+class ChatModel:
     """OpenAI-compatible chat model using raw httpx.
 
     No LangChain/LangGraph dependencies. Supports streaming, tool calling,
@@ -81,7 +81,7 @@ class LiteChatModel:
         self._tools: Optional[list[dict]] = None
         self._last_usage: dict = {}
 
-    def bind_tools(self, tools: list) -> "LiteChatModel":
+    def bind_tools(self, tools: list) -> "ChatModel":
         schemas = [_to_openai_schema(t) for t in tools]
         object.__setattr__(self, "_tools", schemas)
         return self
@@ -270,7 +270,7 @@ ENV_KEYS = {
 }
 
 
-def get_llm(model: str | None = None, temperature: float = 0) -> LiteChatModel:
+def get_llm(model: str | None = None, temperature: float = 0) -> ChatModel:
     import os
     from pathlib import Path
     env_path = Path(__file__).resolve().parent.parent / ".env"
@@ -289,7 +289,7 @@ def get_llm(model: str | None = None, temperature: float = 0) -> LiteChatModel:
             print(line)
         print("=" * 60)
         raise SystemExit(1)
-    return LiteChatModel(
+    return ChatModel(
         model_name=model or os.environ["MODEL_NAME"],
         api_key=os.environ["OPENAI_API_KEY"],
         base_url=os.environ["OPENAI_API_BASE"],

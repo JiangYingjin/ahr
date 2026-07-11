@@ -1,6 +1,6 @@
-"""Agent Runtime — core ReAct loop with ToolExecutor, Memory, Guardrails.
+"""Agent — core ReAct loop with ToolExecutor, Memory, Guardrails.
 
-Zero LangChain/LangGraph dependencies. Uses custom LiteChatModel for LLM
+Zero external framework dependencies. Uses ChatModel for LLM
 calls, custom message types, and a manual async ReAct while loop."""
 
 import asyncio
@@ -11,7 +11,7 @@ from harness.core.types import AIMessage, AIMessageChunk, HumanMessage, ToolMess
 from harness.tools.executor import ToolExecutor
 
 
-class AgentRuntime:
+class Agent:
     def __init__(
         self,
         tools: list,
@@ -45,7 +45,7 @@ class AgentRuntime:
         return await self._run(task, thread_id, recursion_limit, stream=False)
 
     async def _run(self, task: str, thread_id: str, recursion_limit: int, stream: bool) -> dict:
-        messages, state = self._init_state(task, thread_id)
+        messages, state = self._init_session(task, thread_id)
         for step in range(recursion_limit):
             state["step_count"] = step + 1
             if self.context_manager:
@@ -53,37 +53,32 @@ class AgentRuntime:
             if self.input_validator:
                 if self._check_input_blocked(messages, state):
                     return state
-            response = await self._call_llm(messages, stream=stream)
+            response = await self._call_model(messages)
             messages.append(response)
             state["total_tokens"] += (getattr(response, "usage_metadata", {}) or {}).get("total_tokens", 0)
             if not getattr(response, "tool_calls", None):
-                state["_usage"] = self._build_usage()
+                state["_usage"] = self._get_usage_stats()
                 return state
             for tc in response.tool_calls:
-                result = await self._execute_one_tool(tc["name"], tc["args"])
+                result = await self._run_tool(tc["name"], tc["args"])
                 messages.append(ToolMessage(content=result[:8000], tool_call_id=tc["id"], name=tc["name"]))
             if self.context_manager:
                 self.context_manager.schedule_summarize(messages)
         return state
 
-    async def _call_llm(self, messages: list, stream: bool = False) -> AIMessage:
+    async def _call_model(self, messages: list) -> AIMessage:
         llm = self.llm.bind_tools(self.tool_executor._tools.values())
-        if stream:
-            async for chunk in llm.astream(messages):
-                chunk
-            # stream path goes through astream_tokens instead
-        msg = await llm.ainvoke(messages)
-        return msg
+        return await llm.ainvoke(messages)
 
     # ── streaming event generator (used by TUI / CLI) ──────────────────
 
-    async def astream_tokens(
+    async def astream_events(
         self,
         task: str,
         thread_id: str = "default",
         recursion_limit: int = 30,
     ):
-        messages, state = self._init_state(task, thread_id)
+        messages, state = self._init_session(task, thread_id)
         current_text = ""
 
         for step in range(recursion_limit):
@@ -98,10 +93,10 @@ class AgentRuntime:
             llm = self.llm.bind_tools(self.tool_executor._tools.values())
             accumulated = ""
             usage: dict = {}
-            _pending_calls: dict = {}
-            _prefetched: dict = {}
-            _running: dict = {}
-            _yielded: set = set()
+            _tool_call_buffers: dict = {}
+            _prefetch_cache: dict = {}
+            _tool_tasks: dict = {}
+            _yielded_ids: set = set()
 
             async for chunk in llm.astream(messages):
                 if chunk.content:
@@ -116,25 +111,25 @@ class AgentRuntime:
 
                 for tc in chunk.tool_call_chunks or []:
                     idx = tc.get("index", 0)
-                    if idx not in _pending_calls:
-                        _pending_calls[idx] = {"name": "", "args": "", "id": ""}
-                    pc = _pending_calls[idx]
-                    if tc.get("id"): pc["id"] = tc["id"]
-                    if tc.get("name"): pc["name"] = tc["name"]
-                    if tc.get("args"): pc["args"] += tc["args"]
-                    if (pc["name"] and pc["id"] and pc["args"].strip().startswith("{")
-                            and pc["args"].strip().endswith("}") and pc["id"] not in _running):
+                    if idx not in _tool_call_buffers:
+                        _tool_call_buffers[idx] = {"name": "", "args": "", "id": ""}
+                    buf = _tool_call_buffers[idx]
+                    if tc.get("id"): buf["id"] = tc["id"]
+                    if tc.get("name"): buf["name"] = tc["name"]
+                    if tc.get("args"): buf["args"] += tc["args"]
+                    if (buf["name"] and buf["id"] and buf["args"].strip().startswith("{")
+                            and buf["args"].strip().endswith("}") and buf["id"] not in _tool_tasks):
                         try:
-                            parsed_args = json.loads(pc["args"])
-                            call_id = pc["id"]
-                            _running[call_id] = asyncio.create_task(
-                                self._prefetch_execute(pc["name"], parsed_args, call_id, _prefetched)
+                            parsed_args = json.loads(buf["args"])
+                            call_id = buf["id"]
+                            _tool_tasks[call_id] = asyncio.create_task(
+                                self._prefetch_tool(buf["name"], parsed_args, call_id, _prefetch_cache)
                             )
                             await asyncio.sleep(0.01)
-                            yield "tool_start", (pc["name"], parsed_args)
-                            if call_id in _prefetched and call_id not in _yielded:
-                                tname, tres = _prefetched.pop(call_id)
-                                _yielded.add(call_id)
+                            yield "tool_start", (buf["name"], parsed_args)
+                            if call_id in _prefetch_cache and call_id not in _yielded_ids:
+                                tname, tres = _prefetch_cache.pop(call_id)
+                                _yielded_ids.add(call_id)
                                 yield "tool_result", (tname, tres)
                         except json.JSONDecodeError:
                             pass
@@ -148,10 +143,10 @@ class AgentRuntime:
             if usage:
                 response.usage_metadata = usage
             tc_list = []
-            for pc in _pending_calls.values():
-                if pc["name"] and pc["id"] and pc["args"]:
+            for buf in _tool_call_buffers.values():
+                if buf["name"] and buf["id"] and buf["args"]:
                     try:
-                        tc_list.append({"name": pc["name"], "args": json.loads(pc["args"]), "id": pc["id"]})
+                        tc_list.append({"name": buf["name"], "args": json.loads(buf["args"]), "id": buf["id"]})
                     except json.JSONDecodeError:
                         pass
             if tc_list:
@@ -168,13 +163,13 @@ class AgentRuntime:
             messages.append(response)
 
             if not tc_list:
-                state["_usage"] = self._build_usage()
+                state["_usage"] = self._get_usage_stats()
                 yield "agent_done", (current_text, state)
                 break
 
             for tc in tc_list:
                 try:
-                    result = await self._execute_one_tool(tc["name"], tc["args"])
+                    result = await self._run_tool(tc["name"], tc["args"])
                 except Exception as e:
                     result = f"Error: {e}"
                 yield "tool_start", (tc["name"], tc["args"])
@@ -190,7 +185,7 @@ class AgentRuntime:
 
     # ── internals ──────────────────────────────────────────────────────
 
-    def _init_state(self, task: str, thread_id: str):
+    def _init_session(self, task: str, thread_id: str):
         messages = [HumanMessage(content=task)]
         if not any(getattr(m, "type", "") == "system" for m in messages):
             messages = [SystemMessage(content=self.system_prompt)] + messages
@@ -215,7 +210,7 @@ class AgentRuntime:
                 return True
         return False
 
-    def _build_usage(self) -> dict:
+    def _get_usage_stats(self) -> dict:
         lu = getattr(self.llm, "_last_usage", {})
         if lu:
             return {
@@ -228,12 +223,12 @@ class AgentRuntime:
             }
         return {}
 
-    async def _execute_one_tool(self, name: str, args: dict) -> str:
+    async def _run_tool(self, name: str, args: dict) -> str:
         from harness.tools.executor import ToolCall
         tc = ToolCall(name=name, args=args, id="")
         return str(await asyncio.to_thread(self.tool_executor.execute, tc))
 
-    async def _prefetch_execute(self, name: str, args: dict, call_id: str, cache: dict):
+    async def _prefetch_tool(self, name: str, args: dict, call_id: str, cache: dict):
         from harness.tools.executor import ToolCall
         tc = ToolCall(name=name, args=args, id=call_id)
         try:

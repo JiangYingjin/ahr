@@ -454,7 +454,7 @@ class ChatScreen(Screen):
             self.subagent_count = 0
             self.phase = "running"
             self._refresh_ui()
-            async for event_type, data in self.runtime.astream_tokens(task, recursion_limit=30, thread_id=thread_id):
+            async for event_type, data in self.runtime.astream_events(task, recursion_limit=30, thread_id=thread_id):
 
                 if event_type == "token":
                     token, full = data

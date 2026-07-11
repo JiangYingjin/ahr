@@ -1,13 +1,9 @@
-"""Sub-agent manager — spawns child AgentRuntime instances for delegated tasks.
-
-References: KiloCode's task tool mechanism.
-Supports both sync invoke (for regular tools) and async streaming (for TUI visibility).
-"""
+"""Sub-agent manager — spawns child Agent instances for delegated tasks."""
 
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Optional
 from harness.core.types import HumanMessage, ToolMessage, tool
-from harness.llm import LiteChatModel
+from harness.llm import ChatModel
 from harness.tools.executor import ToolExecutor
 from harness.context.manager import ContextManager
 
@@ -26,9 +22,9 @@ class SubagentResult:
 
 
 class SubagentRuntime:
-    """Lightweight AgentRuntime for sub-agent execution."""
+    """Lightweight Agent for sub-agent execution."""
 
-    def __init__(self, llm: LiteChatModel, tools: list, context_manager: Optional[ContextManager] = None):
+    def __init__(self, llm: ChatModel, tools: list, context_manager: Optional[ContextManager] = None):
         self.llm = llm
         self.tool_executor = ToolExecutor(tools)
         self.context_manager = context_manager
@@ -106,7 +102,7 @@ class SubagentRuntime:
 
 
 def make_task_tool(subagent_runtime: SubagentRuntime):
-    """Create a sync `task` tool for LangGraph registration. The real work
+    """Create a sync `task` tool for event stream registration. The real work
     happens in astream_tokens via SubagentRuntime.astream(), but the tool
     definition is needed for tool_call to be recognized and for fallback."""
 
