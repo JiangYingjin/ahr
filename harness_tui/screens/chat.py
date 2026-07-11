@@ -281,6 +281,7 @@ class ChatScreen(Screen):
         self.session_start = time.time()
         self.tool_trace = []
         self.subagent_count = 0
+        self._task_id = 0
 
     def compose(self):
         yield TopBar()
@@ -426,13 +427,15 @@ class ChatScreen(Screen):
         await self._execute(task)
 
     async def _execute(self, task: str):
+        thread_id = f"task_{id(self)}_{self._task_id}"
+        self._task_id += 1
         try:
             stream_started = False
             self.tool_trace = []
             self.subagent_count = 0
             self.phase = "running"
             self._refresh_ui()
-            async for event_type, data in self.runtime.astream_tokens(task, recursion_limit=30):
+            async for event_type, data in self.runtime.astream_tokens(task, recursion_limit=30, thread_id=thread_id):
                 if event_type == "token":
                     token, full = data
                     self.message_log._reasoning_buffer = ""
