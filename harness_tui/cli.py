@@ -6,6 +6,7 @@ Usage:
   agent-harness run <task>    # One-shot execution
 """
 
+import json
 import os
 import sys
 import argparse
@@ -40,18 +41,28 @@ def _build_runtime_once(env_key: str = ""):
 
     tools = [read_file, write_file, list_directory, run_python, web_search, web_fetch]
 
-    # MCP: auto-discover tools via HTTP transport (configurable via .env)
-    _exa_url = os.environ.get("EXA_MCP_URL")
-    if _exa_url:
-        _mcp = MCPClientManager()
-        _mcp.add_server("exa", transport="http", url=_exa_url)
-        import asyncio
-        try:
-            _schemas = asyncio.run(asyncio.wait_for(_mcp._init_async(), timeout=10))
-            for s in _schemas:
-                tools.append(tool_from_info(_mcp.tool_info_dict(s)))
-        except Exception:
-            pass  # MCP unavailable → MCP tools won't register, no crash
+    # MCP: read config from JSON file (Kilo-compatible format), auto-register tools
+    _mcp_config_path = (
+        os.environ.get("MCP_CONFIG_PATH")
+        or next((p for p in [os.path.expanduser("~/.config/agent-harness/mcp.json"), "mcp-config.json"] if os.path.exists(p)), None)
+    )
+    if os.path.exists(_mcp_config_path):
+        _mcp_cfg = json.loads(open(_mcp_config_path).read())
+        _mcp_servers = _mcp_cfg.get("mcp", _mcp_cfg)
+        if _mcp_servers:
+            _mcp = MCPClientManager()
+            for _name, _opts in _mcp_servers.items():
+                if _opts.get("type") == "stdio":
+                    _mcp.add_server(_name, transport="stdio", command=_opts["command"], args=_opts.get("args", []))
+                else:
+                    _mcp.add_server(_name, transport="http", url=_opts.get("url", ""))
+            import asyncio
+            try:
+                _schemas = asyncio.run(asyncio.wait_for(_mcp._init_async(), timeout=15))
+                for s in _schemas:
+                    tools.append(tool_from_info(_mcp.tool_info_dict(s)))
+            except Exception:
+                pass  # MCP unavailable → MCP tools simply won't register, no crash
 
     llm = get_llm()
     ctx = ContextManager()
