@@ -3,7 +3,7 @@
 
 import asyncio
 from harness.llm import get_llm
-from harness.core.agent import AgentRuntime
+from harness.core.agent import Agent
 from harness.tools.builtin.file_ops import read_file, write_file, list_directory
 from harness.tools.builtin.code_exec import run_python
 from harness.tools.registry import ToolRegistry
@@ -14,7 +14,7 @@ async def main():
     registry.register_all([read_file, write_file, list_directory, run_python])
 
     llm = get_llm()
-    runtime = AgentRuntime(tools=registry.list_tools(), llm=llm)
+    runtime = Agent(tools=registry.list_tools(), llm=llm)
 
     result = await runtime.ainvoke(
         "Write a file called hello.txt with content 'Hello from Agent Harness Runtime!'"

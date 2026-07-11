@@ -186,11 +186,11 @@ async def test_astream_legacy_flow():
     assert step_count == 3
 
 
-# ── astream_tokens tests (token-level) ───────────────────────────────
+# ── astream_events tests (token-level) ───────────────────────────────
 
 class MockTokenStream:
     """模拟 token 级流式输出。"""
-    async def astream_tokens(self, task: str, recursion_limit: int = 30):
+    async def astream_events(self, task: str, recursion_limit: int = 30):
         yield "token", ("Hel", "Hel")
         yield "token", ("lo!", "Hello!")
         yield "tool_start", ("read_file", {"path": "test.txt"})
@@ -201,7 +201,7 @@ class MockTokenStream:
 
 class MockTokenStreamNoTool:
     """无工具调用。"""
-    async def astream_tokens(self, task: str, recursion_limit: int = 30):
+    async def astream_events(self, task: str, recursion_limit: int = 30):
         yield "token", ("Direct", "Direct")
         yield "token", (" reply", "Direct reply")
         yield "agent_done", ("Direct reply", {"step_count": 1, "total_tokens": 50})
@@ -210,7 +210,7 @@ class MockTokenStreamNoTool:
 
 class MockTokenStreamError:
     """异常：在迭代时抛出。"""
-    async def astream_tokens(self, task: str, recursion_limit: int = 30):
+    async def astream_events(self, task: str, recursion_limit: int = 30):
         async def _gen():
             raise RuntimeError("API error")
             yield  # pragma: no cover
@@ -220,16 +220,16 @@ class MockTokenStreamError:
 
 class MockTokenStreamEmpty:
     """空响应测试。"""
-    async def astream_tokens(self, task: str, recursion_limit: int = 30):
+    async def astream_events(self, task: str, recursion_limit: int = 30):
         yield "done", {"step_count": 0, "total_tokens": 0}
 
 
 @pytest.mark.asyncio
 @pytest.mark.asyncio
 async def test_token_stream_basic():
-    """astream_tokens 基础流程。"""
+    """astream_events 基础流程。"""
     events = []
-    async for evt, data in MockTokenStream().astream_tokens("task"):
+    async for evt, data in MockTokenStream().astream_events("task"):
         events.append((evt, data))
     assert len(events) == 6
     assert events[0][0] == "token"
@@ -239,33 +239,33 @@ async def test_token_stream_basic():
 
 @pytest.mark.asyncio
 async def test_token_stream_no_tool():
-    """astream_tokens 无工具调用。"""
+    """astream_events 无工具调用。"""
     events = []
-    async for evt, data in MockTokenStreamNoTool().astream_tokens("hi"):
+    async for evt, data in MockTokenStreamNoTool().astream_events("hi"):
         events.append(evt)
     assert events == ["token", "token", "agent_done", "done"]
 
 
 @pytest.mark.asyncio
 async def test_token_stream_error():
-    """astream_tokens 异常。"""
+    """astream_events 异常。"""
     with pytest.raises(RuntimeError, match="API error"):
-        async for _ in MockTokenStreamError().astream_tokens("fail"):
+        async for _ in MockTokenStreamError().astream_events("fail"):
             pass
 
 
 @pytest.mark.asyncio
 async def test_token_stream_empty():
-    """astream_tokens 空响应。"""
+    """astream_events 空响应。"""
     events = []
-    async for evt, data in MockTokenStreamEmpty().astream_tokens("task"):
+    async for evt, data in MockTokenStreamEmpty().astream_events("task"):
         events.append(evt)
     assert events == ["done"]
 
 
 @pytest.mark.asyncio
 async def test_token_stream_uses_correct_method():
-    """验证 TUI._execute 调用的是 astream_tokens 而非 astream。"""
+    """验证 TUI._execute 调用的是 astream_events 而非 astream。"""
     app = HarnessTUI(runtime=MockTokenStream())
     async with app.run_test(size=(80, 24)) as pilot:
         await pilot.pause()

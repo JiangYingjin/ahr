@@ -14,7 +14,7 @@ Usage:
 import asyncio
 import argparse
 from harness.llm import get_llm
-from harness.core.agent import AgentRuntime
+from harness.core.agent import Agent
 from harness.tools.registry import ToolRegistry
 from harness.tools.builtin.file_ops import read_file, write_file, list_directory
 from harness.tools.builtin.code_exec import run_python
@@ -29,7 +29,7 @@ async def run_research(topic: str, judge_mode: bool = False):
     llm = get_llm(temperature=0.3)
     ctx = ContextManager()
 
-    runtime = AgentRuntime(
+    runtime = Agent(
         tools=registry.list_tools(),
         llm=llm,
         context_manager=ctx,

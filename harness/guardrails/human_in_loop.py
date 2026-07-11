@@ -1,4 +1,4 @@
-"""Guardrails — input/output validator integrated into AgentRuntime.
+"""Guardrails — input/output validator integrated into Agent.
 
 Human-in-the-loop gate for tool call approval.
 """

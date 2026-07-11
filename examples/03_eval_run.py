@@ -7,7 +7,7 @@ import time
 import os
 
 from harness.llm import get_llm
-from harness.core.agent import AgentRuntime
+from harness.core.agent import Agent
 from harness.tools.builtin.file_ops import read_file, write_file, list_directory
 from harness.tools.builtin.code_exec import run_python
 from harness.tools.registry import ToolRegistry
@@ -24,9 +24,9 @@ async def run_benchmark(mode: str) -> dict:
 
     if mode == "optimized":
         ctx = ContextManager()
-        runtime = AgentRuntime(tools=registry.list_tools(), llm=llm, context_manager=ctx)
+        runtime = Agent(tools=registry.list_tools(), llm=llm, context_manager=ctx)
     else:
-        runtime = AgentRuntime(tools=registry.list_tools(), llm=llm)
+        runtime = Agent(tools=registry.list_tools(), llm=llm)
 
     suite = create_full_test_suite()
     runner = EvalRunner(runtime, suite)
