@@ -104,6 +104,33 @@ def _build_runtime_once(env_key: str = ""):
     )
 
 
+def build_replay_runtime(jsonl_path: str):
+    """Build Agent with MockChatModel for deterministic replay."""
+    from ahr.events.checkpoint import MockChatModel
+    from harness.core.agent import Agent
+    from harness.tools.builtin.file_ops import read_file, write_file, list_directory
+    from harness.tools.builtin.code_exec import run_python, run_bash
+    from harness.context.manager import ContextManager
+    from harness.subagent import SubagentRuntime, make_task_tool
+    from harness.tools.hooks import HookPipeline, DenyListHook, RateLimitHook
+
+    tools = [read_file, write_file, list_directory, run_python, run_bash]
+    hooks = HookPipeline()
+    hooks.register(DenyListHook())
+    hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
+
+    llm = MockChatModel.from_jsonl(jsonl_path)
+    ctx = ContextManager()
+
+    sub_llm = MockChatModel.from_jsonl(jsonl_path)
+    sub_ctx = ContextManager()
+    sub_runtime = SubagentRuntime(llm=sub_llm, tools=tools, context_manager=sub_ctx, hooks=hooks)
+    tools.append(make_task_tool(sub_runtime))
+
+    print(f"  [replay] {llm.replay_count} LLM responses loaded")
+    return Agent(tools=tools, llm=llm, context_manager=ctx, subagent_runtime=sub_runtime, hooks=hooks)
+
+
 def _env_key() -> str:
     env_path = Path.cwd() / ".env"
     if env_path.exists():

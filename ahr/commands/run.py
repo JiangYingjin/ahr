@@ -49,11 +49,22 @@ class _Tee:
 
 def cmd_run(args: Namespace):
     if args.replay:
-        _run_replay(args.replay)
+        from ahr.factory import build_replay_runtime
+        runtime = build_replay_runtime(args.replay)
+        task = args.task or "(replay)"
+        jsonl_path, log_path = _auto_paths()
+        _exec_run(runtime, task, jsonl_path, log_path, record=True)
         return
 
     if args.resume:
-        _run_resume(args.resume, args.task)
+        from ahr.events.checkpoint import load_checkpoint
+        messages, state, step_offset = load_checkpoint(Path(args.resume))
+        runtime = build_runtime()
+        thread_id = f"resume_{Path(args.resume).stem}"
+        runtime._sessions[thread_id] = {"messages": messages, "state": state}
+        task = args.task or "continue"
+        jsonl_path, log_path = _auto_paths()
+        _exec_run(runtime, task, jsonl_path, log_path, record=True, thread_id=thread_id, step_offset=step_offset)
         return
 
     if args.bg:
@@ -78,96 +89,37 @@ def cmd_run(args: Namespace):
     else:
         jsonl_path, log_path = _auto_paths()
 
+    _exec_run(runtime, task, jsonl_path, log_path,
+              record=True, save_checkpoint=args.save_checkpoint)
+
+
+def _exec_run(runtime, task: str, jsonl_path: Path, log_path: Path,
+              record: bool = True, thread_id: str = "cli_run", step_offset: int = 0,
+              save_checkpoint: Optional[str] = None):
     tee = _Tee(log_path)
     old_stdout = sys.stdout
     sys.stdout = tee
 
-    rec = EventRecorder(str(jsonl_path))
+    rec = EventRecorder(str(jsonl_path)) if record else None
     try:
-        rec.__enter__()
-        asyncio.run(_run_async(runtime, task, rec))
+        if rec:
+            rec.__enter__()
+        asyncio.run(_run_async(runtime, task, rec, thread_id=thread_id,
+                                step_offset=step_offset, save_checkpoint=save_checkpoint))
     finally:
-        rec.__exit__(None, None, None)
+        if rec:
+            rec.__exit__(None, None, None)
         sys.stdout = old_stdout
         tee.close()
-        print(f"\n  📄 log:    {log_path}")
-        print(f"  📊 jsonl:  {jsonl_path} ({rec.count} events)")
+        r = f"  📊 jsonl:  {jsonl_path} ({rec.count} events)" if rec else ""
+        print(f"  📄 log:    {log_path}")
+        if r:
+            print(r)
 
 
-def _run_replay(replay_path: str):
-    """Run agent deterministically using recorded LLM responses."""
-    from ahr.events.checkpoint import MockChatModel, ReplayRunner
-    from ahr.factory import _build_runtime_once
 
-    runner = ReplayRunner(replay_path)
-    s = runner.summary()
-
-    print(f"─── REPLAY ───────────────────────────────────────────")
-    print(f"  file:     {replay_path}")
-    print(f"  llm:      {s['llm_requests']} recorded")
-    print(f"  tools:    {s['tool_calls']}")
-    print(f"  tokens:   {s['total_tokens']:,}")
-    print(f"  cost:     ${s['total_cost']}")
-    print(f"  replay:   {runner.mock.replay_count} responses")
-
-    if runner.errors():
-        print(f"  ⚠ errors: {len(runner.errors())}")
-        for e in runner.errors():
-            print(f"    ✗ {e.get('error', '?')}")
-
-    print(f"\n  Tool sequence ({len(runner.tool_sequence())} calls):")
-    for tc in runner.tool_sequence()[:20]:
-        print(f"    🔧 {tc.get('tool')}(...)")
-
-    if runner.completed():
-        print(f"\n  ✅ Run completed successfully")
-    print(f"\n  (replay analysis — no actual LLM calls were made)")
-
-
-def _run_resume(checkpoint_path: str, task: str):
-    """Resume from a saved checkpoint and continue execution."""
-    from ahr.events.checkpoint import load_checkpoint, save_checkpoint
-    from ahr.factory import build_runtime
-    from ahr.events.recorder import EventRecorder
-    from ahr.events.schema import AgentStart, AgentComplete, AgentError
-
-    runtime = build_runtime()
-    messages, state = load_checkpoint(Path(checkpoint_path))
-
-    # Restore session state
-    resume_step = state.get("step_count", 0)
-    thread_id = f"resume_{Path(checkpoint_path).stem}"
-    runtime._sessions[thread_id] = {"messages": messages, "state": state}
-
-    jsonl_path, log_path = _auto_paths()
-    tee = _Tee(log_path)
-    old_stdout = sys.stdout
-    sys.stdout = tee
-    rec = EventRecorder(str(jsonl_path))
-
-    print(f"─── RESUME ──────────────────────────────────────────")
-    print(f"  checkpoint: {checkpoint_path}")
-    print(f"  resumed at: step {resume_step}")
-    print(f"  task:       {task}")
-    print(f"─────────────────────────────────────────────────────\n")
-
-    try:
-        rec.__enter__()
-        rec.record(AgentStart(prompt=f"[resume] {task}", session_id=thread_id))
-        asyncio.run(_run_async(runtime, task, rec, thread_id=thread_id))
-        rec.record(AgentComplete(
-            duration_ms=0, steps=resume_step, success=True,
-            output_preview="", session_id=thread_id,
-        ))
-    finally:
-        rec.__exit__(None, None, None)
-        sys.stdout = old_stdout
-        tee.close()
-        print(f"\n  📄 log:    {log_path}")
-        print(f"  📊 jsonl:  {jsonl_path} ({rec.count} events)")
-
-
-async def _run_async(runtime, task: str, rec, thread_id: str = "cli_run"):
+async def _run_async(runtime, task: str, rec, thread_id: str = "cli_run",
+                      step_offset: int = 0, save_checkpoint: Optional[str] = None):
     t0 = time.perf_counter()
     session_id = runtime._sessions.get(thread_id, {}).get("state", {}).get("task", "run") if hasattr(runtime, '_sessions') else "run"
 
