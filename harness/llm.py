@@ -163,13 +163,26 @@ class LiteChatModel(BaseChatModel):
         **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
         buffer = self._stream_request(messages)
+        captured_usage = {}
         yielded = False
         for chunk_data in buffer:
+            if "usage" in chunk_data:
+                captured_usage = chunk_data["usage"]
+
             choices = chunk_data.get("choices", [])
             if not choices:
+                if captured_usage:
+                    msg = AIMessageChunk(content="", usage_metadata={
+                        "input_tokens": captured_usage.get("prompt_tokens", 0),
+                        "output_tokens": captured_usage.get("completion_tokens", 0),
+                        "total_tokens": captured_usage.get("total_tokens", 0),
+                    })
+                    yield ChatGenerationChunk(message=msg)
                 continue
+
             delta = choices[0].get("delta", {})
             content = delta.get("content", "") or ""
+            finish_reason = choices[0].get("finish_reason", None)
             tool_call_chunks = []
             for tc in delta.get("tool_calls", []):
                 tool_call_chunks.append({
@@ -178,7 +191,16 @@ class LiteChatModel(BaseChatModel):
                     "id": tc.get("id", ""),
                     "index": tc.get("index", 0),
                 })
-            msg = AIMessageChunk(content=content, tool_call_chunks=tool_call_chunks)
+
+            kwargs = {"content": content, "tool_call_chunks": tool_call_chunks}
+            if finish_reason and captured_usage:
+                kwargs["usage_metadata"] = {
+                    "input_tokens": captured_usage.get("prompt_tokens", 0),
+                    "output_tokens": captured_usage.get("completion_tokens", 0),
+                    "total_tokens": captured_usage.get("total_tokens", 0),
+                }
+
+            msg = AIMessageChunk(**kwargs)
             yield ChatGenerationChunk(message=msg)
             yielded = True
         if not yielded:
@@ -191,11 +213,26 @@ class LiteChatModel(BaseChatModel):
         run_manager: Optional[CallbackManagerForLLMRun] = None,
         **kwargs: Any,
     ):
+        captured_usage = {}
         yielded = False
         async for chunk_data in self._astream_request(messages):
+            # Capture usage from the SSE chunk if present
+            # (some providers send it in the last chunk with empty choices)
+            if "usage" in chunk_data:
+                captured_usage = chunk_data["usage"]
+
             choices = chunk_data.get("choices", [])
             if not choices:
+                # Chunk with usage but no choices (provider final chunk)
+                if captured_usage:
+                    msg = AIMessageChunk(content="", usage_metadata={
+                        "input_tokens": captured_usage.get("prompt_tokens", 0),
+                        "output_tokens": captured_usage.get("completion_tokens", 0),
+                        "total_tokens": captured_usage.get("total_tokens", 0),
+                    })
+                    yield ChatGenerationChunk(message=msg)
                 continue
+
             delta = choices[0].get("delta", {})
             content = delta.get("content", "") or ""
             finish_reason = choices[0].get("finish_reason", None)
@@ -207,9 +244,20 @@ class LiteChatModel(BaseChatModel):
                     "id": tc.get("id", ""),
                     "index": tc.get("index", 0),
                 })
-            msg = AIMessageChunk(content=content, tool_call_chunks=tool_call_chunks)
+
+            kwargs = {"content": content, "tool_call_chunks": tool_call_chunks}
+            # If this is the last choice with usage data, attach it
+            if finish_reason and captured_usage:
+                kwargs["usage_metadata"] = {
+                    "input_tokens": captured_usage.get("prompt_tokens", 0),
+                    "output_tokens": captured_usage.get("completion_tokens", 0),
+                    "total_tokens": captured_usage.get("total_tokens", 0),
+                }
+
+            msg = AIMessageChunk(**kwargs)
             yield ChatGenerationChunk(message=msg)
             yielded = True
+
         if not yielded:
             yield ChatGenerationChunk(message=AIMessageChunk(content=""))
 

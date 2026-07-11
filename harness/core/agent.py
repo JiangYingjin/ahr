@@ -267,7 +267,18 @@ class AgentRuntime:
                 node = event.get("name", "") or event.get("metadata", {}).get("langgraph_node", "")
                 if node == "agent":
                     final_state = event.get("data", {}).get("output", {}) or state
-                    yield "agent_done", (current_text, final_state)
+                    # Extract detailed usage from final agent state
+                    msgs = final_state.get("messages", state.get("messages", []))
+                    usage = {}
+                    for m in reversed(msgs):
+                        um = getattr(m, "usage_metadata", None) or {}
+                        if um:
+                            usage = um
+                            break
+                    yield "agent_done", (current_text, {
+                        **final_state,
+                        "_usage": usage,
+                    })
 
             # ── Tool events (use prefetched result if available) ─────
             elif kind == "on_tool_start":

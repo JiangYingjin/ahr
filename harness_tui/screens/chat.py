@@ -111,14 +111,23 @@ class BottomBar(Static):
         super().__init__("")
         self.id = "bottom-bar"
 
-    def update_status(self, mode: AgentMode = AgentMode.AGENT, tokens: int = 0, steps: int = 0, elapsed: float = 0.0):
+    def update_status(self, mode: AgentMode = AgentMode.AGENT, tokens: int = 0, steps: int = 0, elapsed: float = 0.0,
+                       input_tokens: int = 0, output_tokens: int = 0, cost: float = 0.0):
         lbl = mode.label()
         color = mode.color()
         parts = [
             f"[{color}]●[/] [bold {color}]{lbl}[/]",
-            f"[dim]steps: {steps}[/]",
-            f"[dim]tokens: {tokens}[/]",
         ]
+        if steps > 0:
+            parts.append(f"[dim]steps: {steps}[/]")
+        if tokens > 0:
+            parts.append(f"[dim]∑{tokens}[/]")
+        if input_tokens > 0:
+            parts.append(f"[dim]in: {input_tokens}[/]")
+        if output_tokens > 0:
+            parts.append(f"[dim]out: {output_tokens}[/]")
+        if cost > 0:
+            parts.append(f"[dim]$~{cost:.4f}[/]")
         if elapsed > 0:
             parts.append(f"[dim]⏱ {elapsed:.1f}s[/]")
         self.update("  |  ".join(parts))
@@ -182,6 +191,9 @@ class ChatScreen(Screen):
         self._runtime_ready = runtime is not None
         self.mode = AgentMode.AGENT
         self.total_tokens = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.cost = 0.0
         self.step_count = 0
         self.session_start = time.time()
         self.tool_trace = []
@@ -262,6 +274,9 @@ class ChatScreen(Screen):
     def action_new_session(self):
         self.message_log.clear_all()
         self.total_tokens = 0
+        self.input_tokens = 0
+        self.output_tokens = 0
+        self.cost = 0.0
         self.step_count = 0
         self.tool_trace = []
         self.session_start = time.time()
@@ -285,6 +300,9 @@ class ChatScreen(Screen):
             tokens=self.total_tokens,
             steps=self.step_count,
             elapsed=time.time() - self.session_start,
+            input_tokens=self.input_tokens,
+            output_tokens=self.output_tokens,
+            cost=self.cost,
         )
         self.side_panel.update_trace(
             step_count=self.step_count,
@@ -296,6 +314,11 @@ class ChatScreen(Screen):
         if self.total_tokens == 0:
             return 0
         return min(100, int(self.total_tokens / 128000 * 100))
+
+    def _estimate_cost(self, usage: dict) -> float:
+        inp = usage.get("input_tokens", 0) or 0
+        out = usage.get("output_tokens", 0) or 0
+        return (inp * 0.15 + out * 0.60) / 1_000_000
 
     async def _ensure_runtime(self):
         if self._runtime_ready:
@@ -357,6 +380,11 @@ class ChatScreen(Screen):
                         self.message_log.finalize_agent_stream()
                     self.total_tokens = state.get("total_tokens", 0) or self.total_tokens
                     self.step_count = state.get("step_count", 0) or self.step_count
+                    usage = state.get("_usage", {})
+                    if usage:
+                        self.input_tokens = usage.get("input_tokens", 0) or self.input_tokens
+                        self.output_tokens = usage.get("output_tokens", 0) or self.output_tokens
+                        self.cost = self._estimate_cost(usage)
 
                 elif event_type == "error":
                     self.message_log.add_error(str(data))
