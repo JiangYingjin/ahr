@@ -25,6 +25,7 @@ class SubagentResult:
     input_tokens: int = 0
     output_tokens: int = 0
     cost: float = 0.0
+    tool_log: list[dict] = field(default_factory=list)
     error: Optional[str] = None
 
 
@@ -44,6 +45,7 @@ class SubagentRuntime:
         input_tokens = 0
         output_tokens = 0
         cost = 0.0
+        tool_log = []
 
         for _ in range(recursion_limit):
             step_count += 1
@@ -73,13 +75,17 @@ class SubagentRuntime:
                     input_tokens=input_tokens,
                     output_tokens=output_tokens,
                     cost=cost,
+                    tool_log=tool_log,
                 )
 
             for tc in response.tool_calls:
-                tool_call = type("ToolCall", (), {"name": tc["name"], "args": tc.get("args", {}), "id": tc.get("id", "")})()
+                tname = tc["name"]
+                targs = tc.get("args", {})
+                tool_log.append({"tool": tname, "args": targs})
+                tool_call = type("ToolCall", (), {"name": tname, "args": targs, "id": tc.get("id", "")})()
                 result = self.tool_executor.execute(tool_call)
                 from langchain_core.messages import ToolMessage
-                messages.append(ToolMessage(content=result, tool_call_id=tc.get("id", ""), name=tc["name"]))
+                messages.append(ToolMessage(content=result, tool_call_id=tc.get("id", ""), name=tname))
 
         return SubagentResult(
             task=task,
@@ -87,6 +93,7 @@ class SubagentRuntime:
             step_count=step_count,
             total_tokens=total_tokens,
             cost=cost,
+            tool_log=tool_log,
             error="recursion_limit_exceeded",
         )
 
@@ -96,10 +103,22 @@ def make_task_tool(subagent_runtime: SubagentRuntime):
 
     @tool
     def task(prompt: str) -> str:
-        """Delegate a complex subtask to a sub-agent. Use this for tasks that benefit from a fresh context and focused reasoning. Returns structured results."""
+        """Delegate a complex subtask to a sub-agent. Use for web search, file operations, data analysis — any task that can run independently. The sub-agent runs with a fresh context and returns structured results. You (the parent) stay focused on orchestrating and producing the final response."""
         result = subagent_runtime.invoke(prompt)
-        if result.error:
-            return f"<task error=\"{result.error}\">\n  <task_result>\n{result.output}\n  </task_result>\n  <usage steps=\"{result.step_count}\" tokens=\"{result.total_tokens}\" cost=\"{result.cost:.6f}\"/>\n</task>"
-        return f"<task state=\"completed\">\n  <task_result>\n{result.output}\n  </task_result>\n  <usage steps=\"{result.step_count}\" tokens=\"{result.total_tokens}\" cost=\"{result.cost:.6f}\"/>\n</task>"
+        lines = [f"<task state=\"{'completed' if not result.error else 'failed'}\">"]
+        lines.append(f"  <task_result>")
+        lines.append(f"  {result.output}")
+        lines.append(f"  </task_result>")
+        if result.tool_log:
+            lines.append(f"  <log>")
+            for entry in result.tool_log:
+                args_str = str(entry.get("args", {}))
+                if len(args_str) > 80:
+                    args_str = args_str[:80] + "..."
+                lines.append(f"    → {entry['tool']}({args_str})")
+            lines.append(f"  </log>")
+        lines.append(f"  <usage steps=\"{result.step_count}\" tokens=\"{result.total_tokens}\" cost=\"{result.cost:.6f}\"/>")
+        lines.append(f"</task>")
+        return "\n".join(lines)
 
     return task

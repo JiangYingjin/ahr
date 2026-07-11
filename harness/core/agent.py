@@ -115,7 +115,7 @@ class AgentRuntime:
         tool_msgs = self.tool_executor.to_tool_messages(last)
         results = []
         for msg in tool_msgs:
-            results.append({"tool": msg.name, "content": msg.content[:200]})
+            results.append({"tool": msg.name, "content": msg.content[:2000]})
 
         # async trigger: kick off background summarization after tools execute
         updated_messages = list(state["messages"]) + tool_msgs
@@ -332,7 +332,7 @@ class AgentRuntime:
                 # Only yield from on_tool_end if we DIDN'T already yield eagerly
                 if not _yielded_results:
                     output = event.get("data", {}).get("output", "")
-                    yield "tool_result", (tool_name, str(output)[:2000])
+                    yield "tool_result", (tool_name, str(output)[:8000])
 
         # Await any remaining prefetch tasks
         if _running_tasks:

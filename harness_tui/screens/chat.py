@@ -90,7 +90,7 @@ class MessageLog(VerticalScroll):
 
     def add_tool_result(self, content: str, success: bool = True):
         style = "green" if success else "red"
-        self.mount(Static(Text(f"  {'✓' if success else '✗'} {content[:500]}", style=style)))
+        self.mount(Static(Text(f"  {'✓' if success else '✗'} {content[:2000]}", style=style)))
 
     def add_system_message(self, content: str):
         self.mount(Static(Text(f"  ⚙ {content}", style="dim white")))
