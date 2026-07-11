@@ -20,6 +20,12 @@ class MessageLog(VerticalScroll):
         self.can_focus = False
         self._reasoning_buffer = ""
 
+    def _is_at_bottom(self) -> bool:
+        try:
+            return self.scroll_y >= self.max_scroll_y - 1
+        except Exception:
+            return True
+
     def add_user_message(self, content: str):
         self._clear_reasoning()
         self.mount(Static(Panel(content, title="You", border_style="blue")))
