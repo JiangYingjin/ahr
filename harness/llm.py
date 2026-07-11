@@ -1,52 +1,44 @@
-"""LiteChatModel — 轻量 OpenAI-compatible LLM client.
+"""LiteChatModel — standalone OpenAI-compatible LLM client.
 
-Replaces langchain_openai.ChatOpenAI to avoid importing the heavy openai SDK
-(2000+ Pydantic type stubs, ~580ms cold import).
-
-Inherits from langchain_core.language_models.BaseChatModel so LangGraph works
-seamlessly. Uses httpx for HTTP transport.
+Direct httpx implementation, zero LangChain/LangGraph dependencies.
+Supports streaming, tool calling, reasoning token extraction.
 """
 
+from __future__ import annotations
+
 import json
-import time
-from typing import Any, Iterator, Optional
+from typing import Any, AsyncIterator, Iterator, Optional
 
 import httpx
-from langchain_core.callbacks import CallbackManagerForLLMRun
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+
+from harness.core.types import (
+    AIMessage, AIMessageChunk, BaseMessage, HumanMessage,
+    messages_to_openai,
+)
 
 
 ROLE_MAP = {
-    "human": "user",
-    "ai": "assistant",
-    "system": "system",
-    "tool": "tool",
-    "user": "user",
-    "assistant": "assistant",
+    "human": "user", "ai": "assistant", "system": "system",
+    "tool": "tool", "user": "user", "assistant": "assistant",
 }
 
 
-def _tool_to_openai(tool) -> dict:
-    """Convert a LangChain BaseTool to OpenAI tool format."""
-    schema = tool.args_schema.schema() if hasattr(tool, "args_schema") and tool.args_schema else {}
-    # Remove Pydantic-specific fields that OpenAI doesn't understand
-    params = {"type": "object", "properties": schema.get("properties", {}), "required": schema.get("required", [])}
-    if "description" in schema and schema["description"]:
-        params["description"] = schema["description"]
+def _to_openai_schema(tool) -> dict:
+    """Convert a tool (ToolInfo or BaseTool-like) to OpenAI tool format."""
+    if hasattr(tool, "to_openai_spec"):
+        return tool.to_openai_spec()
+    schema = getattr(tool, "args_schema", None)
+    params = {"type": "object", "properties": {}}
+    if hasattr(schema, "schema"):
+        s = schema.schema()
+        params = {"type": "object", "properties": s.get("properties", {}), "required": s.get("required", [])}
     return {
         "type": "function",
-        "function": {
-            "name": tool.name,
-            "description": tool.description,
-            "parameters": params,
-        },
+        "function": {"name": tool.name, "description": getattr(tool, "description", ""), "parameters": params},
     }
 
 
-def _messages_to_openai(messages: list) -> list[dict]:
-    """Convert LangChain messages to OpenAI API format."""
+def _msgs_to_openai(messages: list) -> list[dict]:
     result = []
     for m in messages:
         if isinstance(m, tuple):
@@ -63,7 +55,8 @@ def _messages_to_openai(messages: list) -> list[dict]:
         d = {"role": role, "content": content}
         if hasattr(m, "tool_calls") and m.tool_calls:
             d["tool_calls"] = [
-                {"id": tc.get("id", ""), "type": "function", "function": {"name": tc["name"], "arguments": json.dumps(tc.get("args", {}))}}
+                {"id": tc.get("id", ""), "type": "function",
+                 "function": {"name": tc["name"], "arguments": json.dumps(tc.get("args", {}))}}
                 for tc in m.tool_calls
             ]
         if role == "tool":
@@ -73,232 +66,171 @@ def _messages_to_openai(messages: list) -> list[dict]:
     return result
 
 
-class LiteChatModel(BaseChatModel):
-    """OpenAI-compatible chat model using httpx (no openai SDK import)."""
+class LiteChatModel:
+    """OpenAI-compatible chat model using raw httpx.
 
-    model_name: str = ""
-    api_key: str = ""
-    base_url: str = ""
-    temperature: float = 0
-    _tools: Optional[list[dict]] = None
-    _last_usage: dict = {}  # Captured from the most recent API response
+    No LangChain/LangGraph dependencies. Supports streaming, tool calling,
+    reasoning token extraction, and usage tracking.
+    """
 
     def __init__(self, model_name: str = "", api_key: str = "", base_url: str = "", temperature: float = 0):
-        super().__init__(model_name=model_name, api_key=api_key, base_url=base_url, temperature=temperature)
-        object.__setattr__(self, "_tools", None)
-        object.__setattr__(self, "_last_usage", {})
+        self.model_name = model_name
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.temperature = temperature
         self._tools: Optional[list[dict]] = None
+        self._last_usage: dict = {}
 
     def bind_tools(self, tools: list) -> "LiteChatModel":
-        schemas = [_tool_to_openai(t) for t in tools]
+        schemas = [_to_openai_schema(t) for t in tools]
         object.__setattr__(self, "_tools", schemas)
         return self
 
-    @property
-    def _llm_type(self) -> str:
-        return "lite-chat-model"
+    # ── non-streaming ──────────────────────────────────────────────────
 
-    # ── non-streaming (used by invoke / ainvoke) ──────────────────────
-
-    def _generate(
-        self,
-        messages: list[BaseMessage],
-        stop: Optional[list[str]] = None,
-        run_manager: Optional[CallbackManagerForLLMRun] = None,
-        **kwargs: Any,
-    ) -> ChatResult:
+    def invoke(self, messages: list) -> AIMessage:
         resp = self._request(messages, stream=False)
         usage = resp.get("usage", {})
-        object.__setattr__(self, "_last_usage", usage)
+        self._last_usage = usage
         choice = resp["choices"][0]["message"]
-        msg = AIMessage(
-            content=choice.get("content", "") or "",
-            usage_metadata={
+        msg = AIMessage(content=choice.get("content", "") or "")
+        if usage:
+            msg.usage_metadata = {
                 "input_tokens": usage.get("prompt_tokens", 0),
                 "output_tokens": usage.get("completion_tokens", 0),
                 "total_tokens": usage.get("total_tokens", 0),
-            } if usage else {},
-            additional_kwargs={"_usage_full": usage} if usage else {},
-        )
+            }
         if choice.get("tool_calls"):
             msg.tool_calls = [
                 {"name": tc["function"]["name"], "args": json.loads(tc["function"]["arguments"]), "id": tc["id"]}
                 for tc in choice["tool_calls"]
             ]
-        gen = ChatGeneration(message=msg)
-        return ChatResult(generations=[gen], llm_output={"usage": usage} if usage else {})
+        return msg
 
-    async def _agenerate(
-        self,
-        messages: list[BaseMessage],
-        stop: Optional[list[str]] = None,
-        run_manager: Optional[CallbackManagerForLLMRun] = None,
-        **kwargs: Any,
-    ) -> ChatResult:
+    async def ainvoke(self, messages: list) -> AIMessage:
         resp = await self._arequest(messages, stream=False)
         usage = resp.get("usage", {})
-        object.__setattr__(self, "_last_usage", usage)
+        self._last_usage = usage
         choice = resp["choices"][0]["message"]
-        msg = AIMessage(
-            content=choice.get("content", "") or "",
-            usage_metadata={
+        msg = AIMessage(content=choice.get("content", "") or "")
+        if usage:
+            msg.usage_metadata = {
                 "input_tokens": usage.get("prompt_tokens", 0),
                 "output_tokens": usage.get("completion_tokens", 0),
                 "total_tokens": usage.get("total_tokens", 0),
-            } if usage else {},
-            additional_kwargs={"_usage_full": usage} if usage else {},
-        )
+            }
         if choice.get("tool_calls"):
             msg.tool_calls = [
                 {"name": tc["function"]["name"], "args": json.loads(tc["function"]["arguments"]), "id": tc["id"]}
                 for tc in choice["tool_calls"]
             ]
-        gen = ChatGeneration(message=msg)
-        return ChatResult(generations=[gen], llm_output={"usage": usage} if usage else {})
+        return msg
 
-    # ── streaming (used by astream / astream_events) ──────────────────
+    # ── streaming ──────────────────────────────────────────────────────
 
-    def _stream(
-        self,
-        messages: list[BaseMessage],
-        stop: Optional[list[str]] = None,
-        run_manager: Optional[CallbackManagerForLLMRun] = None,
-        **kwargs: Any,
-    ) -> Iterator[ChatGenerationChunk]:
+    def stream(self, messages: list) -> Iterator[AIMessageChunk]:
         body = self._build_body(messages, stream=True)
-        captured_usage = {}
-        captured_usage_final = {}
-        yielded = False
         with httpx.Client(timeout=120) as client:
             with client.stream(
-                "POST",
-                f"{self.base_url}/chat/completions",
+                "POST", f"{self.base_url}/chat/completions",
                 headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
                 json=body,
             ) as resp:
-                for line in resp.iter_lines():
-                    line = line.strip()
-                    if not line or line.startswith(":") or line == "data: [DONE]":
-                        continue
-                    if not line.startswith("data: "):
-                        continue
-                    chunk_data = json.loads(line[6:])
-                    if "usage" in chunk_data:
-                        u = chunk_data["usage"]
-                        captured_usage = u
-                        if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
-                            captured_usage_final = u
+                yield from self._parse_sse(resp.iter_lines())
 
-                    choices = chunk_data.get("choices", [])
-                    if not choices:
-                        continue
+    async def astream(self, messages: list) -> AsyncIterator[AIMessageChunk]:
+        body = self._build_body(messages, stream=True)
+        async with httpx.AsyncClient(timeout=120) as client:
+            async with client.stream(
+                "POST", f"{self.base_url}/chat/completions",
+                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
+                json=body,
+            ) as resp:
+                async for chunk in self._parse_sse_async(resp.aiter_lines()):
+                    yield chunk
 
-                    delta = choices[0].get("delta", {})
-                    content = delta.get("content", "") or ""
-                    reasoning = delta.get("reasoning", "") or ""
-                    finish_reason = choices[0].get("finish_reason", None)
-                    tool_call_chunks = []
-                    for tc in delta.get("tool_calls", []):
-                        tool_call_chunks.append({
-                            "name": tc.get("function", {}).get("name", ""),
-                            "args": tc.get("function", {}).get("arguments", ""),
-                            "id": tc.get("id", ""),
-                            "index": tc.get("index", 0),
-                        })
+    # ── SSE parsing ────────────────────────────────────────────────────
 
-                    kw = {"content": content, "tool_call_chunks": tool_call_chunks}
-                    if reasoning:
-                        kw.setdefault("additional_kwargs", {})["reasoning"] = reasoning
-                    usage_to_attach = captured_usage_final if captured_usage_final else captured_usage
-                    if usage_to_attach.get("prompt_tokens", 0) > 0 or usage_to_attach.get("total_tokens", 0) > 0:
-                        kw["usage_metadata"] = {
-                            "input_tokens": usage_to_attach.get("prompt_tokens", 0),
-                            "output_tokens": usage_to_attach.get("completion_tokens", 0),
-                            "total_tokens": usage_to_attach.get("total_tokens", 0),
-                        }
-
-                    msg = AIMessageChunk(**kw)
-                    yield ChatGenerationChunk(message=msg)
-                    yielded = True
-        if not yielded:
-            yield ChatGenerationChunk(message=AIMessageChunk(content=""))
-        object.__setattr__(self, "_last_usage", captured_usage_final if captured_usage_final else captured_usage)
-
-    async def _astream(
-        self,
-        messages: list[BaseMessage],
-        stop: Optional[list[str]] = None,
-        run_manager: Optional[CallbackManagerForLLMRun] = None,
-        **kwargs: Any,
-    ):
-        captured_usage = {}
-        captured_usage_final = {}
+    def _parse_sse(self, lines) -> Iterator[AIMessageChunk]:
+        usage = {}
+        usage_final = {}
         yielded = False
-        async for chunk_data in self._astream_request(messages):
-            # Capture usage from any chunk; track the most recent non-zero one
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith(":") or line == "data: [DONE]":
+                continue
+            if not line.startswith("data: "):
+                continue
+            chunk_data = json.loads(line[6:])
             if "usage" in chunk_data:
                 u = chunk_data["usage"]
-                captured_usage = u
+                usage = u
                 if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
-                    captured_usage_final = u
-
+                    usage_final = u
             choices = chunk_data.get("choices", [])
             if not choices:
                 continue
-
             delta = choices[0].get("delta", {})
-            content = delta.get("content", "") or ""
-            reasoning = delta.get("reasoning", "") or ""
-            finish_reason = choices[0].get("finish_reason", None)
-            tool_call_chunks = []
-            for tc in delta.get("tool_calls", []):
-                tool_call_chunks.append({
-                    "name": tc.get("function", {}).get("name", ""),
-                    "args": tc.get("function", {}).get("arguments", ""),
-                    "id": tc.get("id", ""),
-                    "index": tc.get("index", 0),
-                })
+            msg = self._delta_to_chunk(delta)
+            if msg:
+                yield msg
+                yielded = True
+        if not yielded:
+            yield AIMessageChunk(content="")
+        self._last_usage = usage_final if usage_final else usage
 
-            kwargs = {"content": content, "tool_call_chunks": tool_call_chunks}
-            if reasoning:
-                kwargs.setdefault("additional_kwargs", {})["reasoning"] = reasoning
-            # Attach usage on the last chunk (when we have non-zero usage data)
-            # Some providers send it with finish_reason, others on any chunk with real tokens
-            usage_to_attach = captured_usage_final if captured_usage_final else captured_usage
-            if usage_to_attach.get("prompt_tokens", 0) > 0 or usage_to_attach.get("total_tokens", 0) > 0:
-                kwargs["usage_metadata"] = {
-                    "input_tokens": usage_to_attach.get("prompt_tokens", 0),
-                    "output_tokens": usage_to_attach.get("completion_tokens", 0),
-                    "total_tokens": usage_to_attach.get("total_tokens", 0),
-                }
+    async def _parse_sse_async(self, lines) -> AsyncIterator[AIMessageChunk]:
+        usage = {}
+        usage_final = {}
+        yielded = False
+        async for line in lines:
+            line = line.strip()
+            if not line or line.startswith(":") or line == "data: [DONE]":
+                continue
+            if not line.startswith("data: "):
+                continue
+            chunk_data = json.loads(line[6:])
+            if "usage" in chunk_data:
+                u = chunk_data["usage"]
+                usage = u
+                if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
+                    usage_final = u
+            choices = chunk_data.get("choices", [])
+            if not choices:
+                continue
+            delta = choices[0].get("delta", {})
+            msg = self._delta_to_chunk(delta)
+            if msg:
+                yield msg
+                yielded = True
+        if not yielded:
+            yield AIMessageChunk(content="")
+        self._last_usage = usage_final if usage_final else usage
 
-            msg = AIMessageChunk(**kwargs)
-            yield ChatGenerationChunk(message=msg)
-            yielded = True
-
-        # If we never attached usage but have final data, yield one more chunk
-        if not yielded and captured_usage_final:
-            u = captured_usage_final
-            msg = AIMessageChunk(content="", usage_metadata={
-                "input_tokens": u.get("prompt_tokens", 0),
-                "output_tokens": u.get("completion_tokens", 0),
-                "total_tokens": u.get("total_tokens", 0),
+    def _delta_to_chunk(self, delta: dict) -> Optional[AIMessageChunk]:
+        content = delta.get("content", "") or ""
+        reasoning = delta.get("reasoning", "") or ""
+        tool_call_chunks = []
+        for tc in delta.get("tool_calls", []):
+            tool_call_chunks.append({
+                "name": tc.get("function", {}).get("name", ""),
+                "args": tc.get("function", {}).get("arguments", ""),
+                "id": tc.get("id", ""),
+                "index": tc.get("index", 0),
             })
-            yield ChatGenerationChunk(message=msg)
-        elif not yielded:
-            yield ChatGenerationChunk(message=AIMessageChunk(content=""))
-        # Store last usage for external access
-        object.__setattr__(self, "_last_usage", captured_usage_final if captured_usage_final else captured_usage)
+        if not content and not reasoning and not tool_call_chunks:
+            return None
+        kw = {"content": content, "tool_call_chunks": tool_call_chunks}
+        if reasoning:
+            kw.setdefault("additional_kwargs", {})["reasoning"] = reasoning
+        return AIMessageChunk(**kw)
 
-    # ── HTTP core ─────────────────────────────────────────────────────
+    # ── HTTP core ──────────────────────────────────────────────────────
 
     def _build_body(self, messages: list, stream: bool) -> dict:
         body = {
             "model": self.model_name,
-            "messages": _messages_to_openai(messages),
+            "messages": _msgs_to_openai(messages),
             "temperature": self.temperature,
             "stream": stream,
         }
@@ -328,42 +260,8 @@ class LiteChatModel(BaseChatModel):
         resp.raise_for_status()
         return resp.json()
 
-    def _stream_request(self, messages: list) -> list[dict]:
-        body = self._build_body(messages, stream=True)
-        chunks = []
-        with httpx.Client(timeout=120) as client:
-            with client.stream(
-                "POST",
-                f"{self.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-                json=body,
-            ) as resp:
-                for line in resp.iter_lines():
-                    line = line.strip()
-                    if not line or line.startswith(":") or line == "data: [DONE]":
-                        continue
-                    if line.startswith("data: "):
-                        chunks.append(json.loads(line[6:]))
-        return chunks
 
-    async def _astream_request(self, messages: list):
-        body = self._build_body(messages, stream=True)
-        async with httpx.AsyncClient(timeout=120) as client:
-            async with client.stream(
-                "POST",
-                f"{self.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-                json=body,
-            ) as resp:
-                async for line in resp.aiter_lines():
-                    line = line.strip()
-                    if not line or line.startswith(":") or line == "data: [DONE]":
-                        continue
-                    if line.startswith("data: "):
-                        yield json.loads(line[6:])
-
-
-# ── factory ──────────────────────────────────────────────────────────
+# ── factory ──────────────────────────────────────────────────────────────
 
 ENV_KEYS = {
     "OPENAI_API_KEY": "API key",
@@ -373,10 +271,8 @@ ENV_KEYS = {
 
 
 def get_llm(model: str | None = None, temperature: float = 0) -> LiteChatModel:
-    """Build a LiteChatModel from environment variables."""
     import os
     from pathlib import Path
-
     env_path = Path(__file__).resolve().parent.parent / ".env"
     if env_path.exists():
         for line in env_path.read_text().splitlines():
@@ -385,17 +281,14 @@ def get_llm(model: str | None = None, temperature: float = 0) -> LiteChatModel:
                 continue
             k, v = line.split("=", 1)
             os.environ.setdefault(k.strip(), v.strip())
-
     missing = [f"  {k}: {ENV_KEYS[k]}" for k in ENV_KEYS if k not in os.environ]
     if missing:
         print("=" * 60)
         print("  Missing required environment variables (create .env or export):")
-        print()
         for line in missing:
             print(line)
         print("=" * 60)
         raise SystemExit(1)
-
     return LiteChatModel(
         model_name=model or os.environ["MODEL_NAME"],
         api_key=os.environ["OPENAI_API_KEY"],
