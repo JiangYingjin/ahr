@@ -95,10 +95,6 @@ class MessageLog(VerticalScroll):
     def add_system_message(self, content: str):
         self.mount(Static(Text(f"  ⚙ {content}", style="dim white")))
 
-    def add_reasoning(self, text: str):
-        """Display reasoning/thinking tokens from the model."""
-        self.mount(Static(Text(f"  🧠 {text}", style="dim white")))
-
     def add_error(self, content: str):
         self.mount(Static(Panel(content, title="Error", border_style="red")))
 
