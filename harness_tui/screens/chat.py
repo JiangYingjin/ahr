@@ -275,7 +275,6 @@ class ChatScreen(Screen):
         self.session_start = time.time()
         self.tool_trace = []
         self.subagent_count = 0
-        self._task_id = 0
 
     def compose(self):
         yield TopBar()
@@ -428,8 +427,7 @@ class ChatScreen(Screen):
             self._refresh_ui()
 
     async def _execute(self, task: str):
-        thread_id = f"task_{id(self)}_{self._task_id}"
-        self._task_id += 1
+        thread_id = f"chat_{id(self)}"
         try:
             stream_started = False
             self.tool_trace = []
