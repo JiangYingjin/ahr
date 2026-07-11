@@ -39,17 +39,17 @@ class MessageLog(VerticalScroll):
             return True
 
     def add_user_message(self, content: str):
-        self.mount(Static(Text(f"  › {content}", style=HIGHLIGHT), id="user-msg"))
+        self.mount(Static(Text(f"  › {content}", style=HIGHLIGHT)))
 
     def add_agent_message(self, content: str):
-        self.mount(Static(Panel(Markdown(content), title="", border_style="none"), id="agent-msg"))
+        self.mount(Static(Panel(Markdown(content), title="", border_style="none")))
 
     def start_agent_stream(self, initial: str = ""):
         self._reasoning_buffer = ""
         if hasattr(self, "_stream_widget") and self._stream_widget:
             self._stream_widget.update(Panel(Markdown(initial or "…"), title="", border_style="none"))
         else:
-            w = Static(Panel(Markdown(initial or "…"), title="", border_style="none"), id="stream-msg")
+            w = Static(Panel(Markdown(initial or "…"), title="", border_style="none"))
             self.mount(w)
             self._stream_widget = w
         if self._is_at_bottom():
@@ -82,7 +82,7 @@ class MessageLog(VerticalScroll):
             w = Static(Panel(
                 Text(f"[dim]{preview}[/]", style=MUTED),
                 title="", border_style="none"
-            ), id="stream-msg")
+            ))
             self.mount(w)
             self._stream_widget = w
 
