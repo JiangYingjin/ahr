@@ -58,7 +58,7 @@ class SubagentRuntime:
 
         for entry in (result.tool_log or []):
             yield "sub_tool_call", (entry["tool"], entry.get("args", {}))
-            yield "sub_tool_result", (entry["tool"], entry.get("result", "(done)")[:2000])
+            yield "sub_tool_result", (entry["tool"], entry.get("result", "(done)"))
         yield "sub_done", result
 
     def _run(self, task: str, recursion_limit: int = 20,
@@ -114,7 +114,7 @@ class SubagentRuntime:
             if not getattr(response, "tool_calls", None):
                 content = response.content if hasattr(response, "content") else str(response)
                 result = SubagentResult(
-                    task=task, output=content[:50000],
+                    task=task, output=content,
                     step_count=step_count, total_tokens=total_tokens,
                     input_tokens=input_tokens, output_tokens=output_tokens,
                     cost=cost, tool_log=tool_log, thread_id=worker_id,
@@ -132,12 +132,12 @@ class SubagentRuntime:
                 tc_result = self.tool_executor.execute(
                     type("ToolCall", (), {"name": tname, "args": targs, "id": tc.get("id", "")})()
                 )
-                tool_log.append({"tool": tname, "args": targs, "result": tc_result[:500]})
+                tool_log.append({"tool": tname, "args": targs, "result": tc_result})
                 messages.append(ToolMessage(content=tc_result, tool_call_id=tc.get("id", ""), name=tname))
 
                 if self.event_sink:
                     self.event_sink(worker_id, {
-                        "type": "tool_result", "content": tc_result[:8000],
+                        "type": "tool_result", "content": tc_result,
                         "tool": tname, "tool_call_id": tc.get("id", ""),
                         "success": not tc_result.startswith("Error"),
                     })
