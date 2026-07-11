@@ -116,6 +116,11 @@ class Agent:
                 if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
                     usage = dict(chunk.usage_metadata)
 
+            # Capture usage from ChatModel's last response (covers fields not in chunk metadata)
+            lu = getattr(self.llm, "_last_usage", {})
+            if lu and lu.get("total_tokens", 0) > (usage.get("total_tokens", 0) or 0):
+                usage = dict(lu)
+
             state["total_tokens"] += usage.get("total_tokens", 0)
             response = AIMessage(content=accumulated)
             if usage:
