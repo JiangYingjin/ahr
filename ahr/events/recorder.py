@@ -1,49 +1,51 @@
-"""JSONL event recorder and replay engine."""
+"""Event recorder with auto-seq and state reconstruction.
+
+EventRecorder:  writes events with auto-incrementing (thread_id, seq)
+reconstruct_state:  rebuilds (messages, state) from events for any thread
+"""
 
 import json
 import os
+from collections import defaultdict
 from pathlib import Path
 from typing import Optional
 
-from ahr.events.schema import TraceEvent, LLMResponse, ToolCall, ToolResult
+from ahr.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from harness.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
 
 
 class EventRecorder:
-    """Writes events to a JSONL file with buffered I/O."""
+    """Writes events with auto-incrementing seq per thread_id."""
 
-    def __init__(self, path: str, flush_interval: int = 100):
+    def __init__(self, path: str, flush_interval: int = 50):
         self.path = path
         self._flush_interval = flush_interval
+        self._seq: dict[str, int] = defaultdict(int)
         self._count = 0
         self._buf: list[str] = []
+        self._f = None
 
     def __enter__(self):
-        os.makedirs(Path(self.path).parent, exist_ok=True)
-        self._f = open(self.path, "w", encoding="utf-8")
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._f = open(self.path, "a", encoding="utf-8")
         return self
 
     def __exit__(self, *args):
         self.flush()
-        self._f.close()
+        if self._f:
+            self._f.close()
 
-    def record(self, event: TraceEvent):
-        line = event.to_jsonl()
-        self._buf.append(line)
-        self._count += 1
-        if self._count % self._flush_interval == 0:
-            self.flush()
-
-    def record_raw(self, event_type: str, data: dict):
-        data["type"] = event_type
-        import json as _json
-        line = _json.dumps(data, ensure_ascii=False, default=str)
-        self._buf.append(line)
+    def record(self, event: Event, thread_id: str = "main"):
+        self._seq[thread_id] += 1
+        event.seq = self._seq[thread_id]
+        event.thread_id = thread_id
+        self._buf.append(event.to_jsonl())
         self._count += 1
         if self._count % self._flush_interval == 0:
             self.flush()
 
     def flush(self):
-        if self._buf:
+        if self._buf and self._f:
             self._f.write("\n".join(self._buf) + "\n")
             self._f.flush()
             self._buf.clear()
@@ -53,73 +55,87 @@ class EventRecorder:
         return self._count
 
 
-class EventReplay:
-    """Reads JSONL events for replay and analysis."""
-
-    def __init__(self, path: str):
-        self.path = path
-        self.events: list[dict] = []
-        self._load()
-
-    def _load(self):
-        with open(self.path, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if line:
-                    self.events.append(json.loads(line))
-
-    def filter(self, event_type: str) -> list[dict]:
-        return [e for e in self.events if e.get("type") == event_type]
-
-    @property
-    def tool_calls(self) -> list[dict]:
-        return self.filter("tool_call")
-
-    @property
-    def llm_requests(self) -> list[dict]:
-        return self.filter("llm_response")
-
-    @property
-    def errors(self) -> list[dict]:
-        return self.filter("agent_error")
-
-    def total_cost(self) -> float:
-        return sum(e.get("cost", 0) for e in self.filter("llm_response"))
-
-    def total_tokens(self) -> int:
-        return sum(e.get("input_tokens", 0) + e.get("output_tokens", 0)
-                   for e in self.filter("llm_response"))
-
-    def summary(self) -> dict:
-        return {
-            "total_events": len(self.events),
-            "tool_calls": len(self.tool_calls),
-            "llm_requests": len(self.llm_requests),
-            "errors": len(self.errors),
-            "total_tokens": self.total_tokens(),
-            "total_cost": round(self.total_cost(), 6),
-            "duration_ms": self._total_duration(),
-        }
-
-    def _total_duration(self) -> float:
-        starts = self.filter("agent_start")
-        completes = self.filter("agent_complete")
-        if starts and completes:
-            return completes[-1].get("duration_ms", 0)
-        return 0
+def load_events(path: str) -> list[dict]:
+    """Read all events from a JSONL file."""
+    events = []
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if line:
+                events.append(json.loads(line))
+    return events
 
 
-class ReplayRunner:
-    """Runs agent with mock LLM responses from a recorded JSONL."""
+def thread_events(events: list[dict], thread_id: str = "main") -> list[dict]:
+    """Filter events for a specific thread, sorted by seq."""
+    es = [e for e in events if e.get("thread_id", "main") == thread_id]
+    es.sort(key=lambda e: e.get("seq", 0))
+    return es
 
-    def __init__(self, replay_path: str):
-        self.replay = EventReplay(replay_path)
-        self._llm_idx = 0
 
-    def next_llm_response(self) -> Optional[dict]:
-        llms = self.replay.filter("llm_request")
-        if self._llm_idx < len(llms):
-            resp = llms[self._llm_idx]
-            self._llm_idx += 1
-            return resp
-        return None
+def reconstruct_state(events: list[dict], thread_id: str = "main",
+                      up_to_seq: Optional[int] = None) -> tuple[list[BaseMessage], dict]:
+    """Rebuild (messages, state) from events for a given thread.
+
+    Args:
+        events: full event list (all threads)
+        thread_id: target thread
+        up_to_seq: stop at this seq (exclusive); None for all
+
+    Returns:
+        (messages list, state dict) matching Agent's _sessions format
+    """
+    messages: list[BaseMessage] = []
+    state = {"step_count": 0, "total_tokens": 0, "tool_calls": 0,
+             "errors": [], "tool_results": []}
+
+    for e in thread_events(events, thread_id):
+        if up_to_seq is not None and e["seq"] >= up_to_seq:
+            break
+
+        t = e["type"]
+        ev = e.get("event_version", 1)
+
+        if t == "session_init":
+            messages = [SystemMessage(content=e.get("system_prompt", ""))]
+            state["model"] = e.get("model", "")
+            state["tools"] = e.get("tools", [])
+
+        elif t == "user_message":
+            messages.append(HumanMessage(content=e.get("content", "")))
+
+        elif t == "llm_response":
+            content = e.get("content", "")
+            tc = e.get("tool_calls", [])
+            usage = e.get("usage", {})
+            if ev == 1:
+                pass  # same fields
+            msg = AIMessage(content=content, tool_calls=tc or None)
+            if usage:
+                msg.usage_metadata = {
+                    "input_tokens": usage.get("input_tokens", 0),
+                    "output_tokens": usage.get("output_tokens", 0),
+                    "total_tokens": usage.get("input_tokens", 0) + usage.get("output_tokens", 0),
+                }
+            messages.append(msg)
+            state["step_count"] += 1
+            state["total_tokens"] += (
+                usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
+            )
+            state["tool_calls"] += len(tc)
+
+        elif t == "tool_result":
+            messages.append(ToolMessage(
+                content=e.get("content", ""),
+                tool_call_id=e.get("tool_call_id", ""),
+                name=e.get("tool", ""),
+            ))
+            if not e.get("success", True):
+                state["errors"].append(f"{e.get('tool', '?')}: failed")
+
+        elif t == "agent_done":
+            state["done"] = True
+            if e.get("errors"):
+                state["errors"].extend(e["errors"])
+
+    return messages, state

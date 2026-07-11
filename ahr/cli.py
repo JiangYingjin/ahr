@@ -14,11 +14,12 @@ def main():
 
     run_p = sub.add_parser("run", help="One-shot task execution")
     run_p.add_argument("task", nargs="?", default="", help="Task description")
-    run_p.add_argument("--record", help="Custom JSONL path (default: ~/log/ahr/runs/)")
-    run_p.add_argument("--replay", help="Replay from a recorded JSONL file (no LLM calls)")
-    run_p.add_argument("--resume", help="Resume from a checkpoint file")
-    run_p.add_argument("--save-checkpoint", help="Directory to save checkpoints after each step")
-    run_p.add_argument("--bg", action="store_true", help="Run in background, print paths immediately")
+    run_p.add_argument("--record", help="Custom events.jsonl path")
+    run_p.add_argument("--replay", help="Replay from a run directory or JSONL")
+    run_p.add_argument("--resume", help="Resume from a run directory")
+    run_p.add_argument("--fork", help="Fork from a run directory")
+    run_p.add_argument("--at", default="main:0", help="Fork point thread_id:seq (default main:0)")
+    run_p.add_argument("--bg", action="store_true", help="Run in background")
 
     sub.add_parser("tui", help="Interactive TUI (experimental, feature-frozen)")
 

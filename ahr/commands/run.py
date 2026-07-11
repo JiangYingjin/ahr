@@ -1,37 +1,225 @@
-"""ahr run — one-shot task execution with JSONL + human-readable log recording."""
+"""ahr run — Event Sourcing execution: record, resume, fork, replay."""
 
 import asyncio
+import json
 import os
 import secrets
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
 from argparse import Namespace
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
+from ahr.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from ahr.events.recorder import load_events, reconstruct_state, EventRecorder
 from ahr.factory import build_runtime
-from ahr.events.recorder import EventRecorder
-from ahr.events.schema import AgentStart, AgentComplete, AgentError, LLMResponse, ToolCall, ToolResult
-
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
 
 
-def _auto_paths() -> tuple[Path, Path]:
+# ── Path helpers ──────────────────────────────────────────────
+
+
+def _new_run_dir() -> Path:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    suffix = secrets.token_hex(2)
-    stem = f"run_{ts}_{suffix}"
-    return LOG_DIR / f"{stem}.jsonl", LOG_DIR / f"{stem}.log"
+    suffix = secrets.token_hex(3)
+    path = LOG_DIR / f"run_{ts}_{suffix}"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _write_meta(run_dir: Path, info: dict):
+    (run_dir / "meta.json").write_text(
+        json.dumps({**info, "created_at": datetime.now(timezone.utc).isoformat()},
+                   ensure_ascii=False)
+    )
+
+
+def _find_events(run_dir: Path) -> Path:
+    return run_dir / "events.jsonl" if run_dir.is_dir() else run_dir
+
+
+# ── CLI ────────────────────────────────────────────────────────
+
+
+def cmd_run(args: Namespace):
+    if args.replay:
+        _cmd_replay(args.replay)
+        return
+
+    if args.resume:
+        _cmd_resume(Path(args.resume), args.task)
+        return
+
+    if args.fork:
+        _cmd_fork(args.fork, args.at, args.task)
+        return
+
+    if args.bg:
+        run_dir = _new_run_dir()
+        events_path = run_dir / "events.jsonl"
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "ahr", "run", args.task, "--record", str(events_path)],
+            stdout=open(run_dir / "run.log", "w"), stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+        )
+        _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""), "pid": proc.pid})
+        print(f"[background] PID: {proc.pid}")
+        print(f"  run:  {run_dir}")
+        print(f"  log:  {run_dir / 'run.log'}")
+        return
+
+    _cmd_run(args)
+
+
+def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
+    """Normal execution — create new run or continue in existing dir."""
+    runtime = build_runtime()
+    task = args.task
+
+    if args.record:
+        events_path = Path(args.record)
+        run_dir = events_path.parent
+    elif run_dir:
+        events_path = run_dir / "events.jsonl"
+    else:
+        run_dir = _new_run_dir()
+        events_path = run_dir / "events.jsonl"
+        _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", "")})
+
+    tee = _Tee(run_dir / "run.log")
+
+    with EventRecorder(str(events_path)) as rec:
+        old_stdout = sys.stdout
+        sys.stdout = tee
+        try:
+            llm = runtime.llm
+            model = getattr(llm, "model_name", os.environ.get("MODEL_NAME", ""))
+            rec.record(SessionInit(
+                system_prompt=getattr(runtime, "system_prompt", ""),
+                tools=[t.name for t in getattr(runtime, "tools", [])],
+                model=model,
+            ))
+            rec.record(UserMessage(content=task))
+            step_count = asyncio.run(_run_and_record(runtime, task, rec))
+            rec.record(AgentDone(
+                steps=step_count,
+                total_tokens=_last_tokens(runtime),
+                tool_calls=_last_tool_calls(runtime),
+            ))
+        finally:
+            sys.stdout = old_stdout
+
+    print(f"  run:  {run_dir}")
+    print(f"  log:  {run_dir / 'run.log'}")
+    print(f"  jsonl:{events_path} ({rec.count} events)")
+
+
+def _cmd_resume(run_dir: Path, task: str):
+    """Resume execution in the same run directory."""
+    events_path = _find_events(run_dir)
+    all_events = load_events(str(events_path))
+    messages, state = reconstruct_state(all_events)
+    runtime = build_runtime()
+    thread_id = "resume"
+    runtime._sessions[thread_id] = {"messages": messages, "state": state}
+
+    print(f"  resume {run_dir.name} at step {state['step_count']}")
+    tee = _Tee(run_dir / "run.log", append=True)
+    with EventRecorder(str(events_path)) as rec:
+        old_stdout = sys.stdout
+        sys.stdout = tee
+        try:
+            if task:
+                rec.record(UserMessage(content=task))
+            step_count = asyncio.run(_run_and_record(runtime, task or "continue", rec, thread_id))
+            rec.record(AgentDone(
+                steps=step_count + state.get("step_count", 0),
+                tool_calls=_last_tool_calls(runtime) + state.get("tool_calls", 0),
+                total_tokens=_last_tokens(runtime) + state.get("total_tokens", 0),
+            ))
+        finally:
+            sys.stdout = old_stdout
+    print(f"  +{rec.count} events → {events_path}")
+
+
+def _cmd_fork(source_path: Path, at: str, task: str):
+    """Fork from a specific (thread_id, seq) into a new run."""
+    events_path = _find_events(source_path)
+    all_events = load_events(str(events_path))
+
+    thread_id, seq_str = at.split(":")
+    fork_seq = int(seq_str)
+    messages, state = reconstruct_state(all_events, thread_id=thread_id, up_to_seq=fork_seq)
+
+    new_dir = _new_run_dir()
+    new_events = new_dir / "events.jsonl"
+    _write_meta(new_dir, {
+        "run_id": new_dir.name,
+        "model": state.get("model", ""),
+        "parent": source_path.name,
+        "fork_at": {thread_id: fork_seq},
+    })
+
+    # Copy events up to fork point
+    copied = 0
+    with open(new_events, "w") as f:
+        for e in all_events:
+            if e.get("thread_id", "main") == thread_id and e.get("seq", 0) >= fork_seq:
+                break
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
+            copied += 1
+
+    runtime = build_runtime()
+    runtime._sessions["fork"] = {"messages": messages, "state": state}
+
+    print(f"  fork from {source_path.name}:{at} ({copied} events copied)")
+    print(f"  new run: {new_dir}")
+
+    tee = _Tee(new_dir / "run.log")
+
+    with EventRecorder(str(new_events)) as rec:
+        old_stdout = sys.stdout
+        sys.stdout = tee
+        try:
+            rec.record(UserMessage(content=task))
+            step_count = asyncio.run(_run_and_record(runtime, task, rec, "fork"))
+            rec.record(AgentDone(
+                steps=step_count + state.get("step_count", 0),
+                tool_calls=_last_tool_calls(runtime) + state.get("tool_calls", 0),
+                total_tokens=_last_tokens(runtime) + state.get("total_tokens", 0),
+            ))
+        finally:
+            sys.stdout = old_stdout
+    print(f"  {rec.count} events → {new_events}")
+
+
+def _cmd_replay(replay_path: str):
+    from ahr.events.checkpoint import MockChatModel
+    from ahr.events.recorder import load_events
+    from ahr.factory import build_runtime
+
+    events = load_events(str(_find_events(Path(replay_path))))
+    llm = MockChatModel.from_events(events)
+    runtime = build_runtime(llm_override=llm)
+    target_events = [e for e in events if e.get("type") == "user_message"]
+    task = target_events[-1].get("content", "(replay)") if target_events else "(replay)"
+
+    print(f"  replay {Path(replay_path).name}: {llm.replay_count} LLM calls (mocked)")
+    _cmd_run(Namespace(task=task, record="", replay="", resume="", fork="", at="", bg=False),
+             run_dir=Path(replay_path).parent if Path(replay_path).is_file() else Path(replay_path))
+
+
+# ── Execution ──────────────────────────────────────────────────
 
 
 class _Tee:
-    """Writes to both stdout and a log file simultaneously."""
-
-    def __init__(self, log_path: Path):
+    def __init__(self, log_path: Path, append: bool = False):
         self._orig = sys.stdout
-        self._f = open(log_path, "w", encoding="utf-8")
+        self._f = open(log_path, "a" if append else "w", encoding="utf-8")
 
     def write(self, text: str):
         self._orig.write(text)
@@ -47,95 +235,32 @@ class _Tee:
         self._f.close()
 
 
-def cmd_run(args: Namespace):
-    if args.replay:
-        from ahr.factory import build_replay_runtime
-        runtime = build_replay_runtime(args.replay)
-        task = args.task or "(replay)"
-        jsonl_path, log_path = _auto_paths()
-        _exec_run(runtime, task, jsonl_path, log_path, record=True)
-        return
-
-    if args.resume:
-        from ahr.events.checkpoint import load_checkpoint
-        messages, state, step_offset = load_checkpoint(Path(args.resume))
-        runtime = build_runtime()
-        thread_id = f"resume_{Path(args.resume).stem}"
-        runtime._sessions[thread_id] = {"messages": messages, "state": state}
-        task = args.task or "continue"
-        jsonl_path, log_path = _auto_paths()
-        _exec_run(runtime, task, jsonl_path, log_path, record=True, thread_id=thread_id, step_offset=step_offset)
-        return
-
-    if args.bg:
-        jsonl_path, log_path = _auto_paths()
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "ahr", "run", args.task, "--record", str(jsonl_path)],
-            stdout=open(log_path, "w"), stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-        )
-        print(f"[background] PID: {proc.pid}")
-        print(f"  📄 log:    {log_path}")
-        print(f"  📊 jsonl:  {jsonl_path}")
-        return
-
-    runtime = build_runtime()
-    task = args.task
-
-    if args.record:
-        jsonl_path = Path(args.record)
-        log_path = jsonl_path.with_suffix(".log")
-        jsonl_path.parent.mkdir(parents=True, exist_ok=True)
-    else:
-        jsonl_path, log_path = _auto_paths()
-
-    _exec_run(runtime, task, jsonl_path, log_path,
-              record=True, save_checkpoint=args.save_checkpoint)
+def _last_tokens(runtime) -> int:
+    llm = getattr(runtime, "llm", None)
+    if llm and hasattr(llm, "_last_usage"):
+        u = llm._last_usage
+        return u.get("input_tokens", 0) + u.get("completion_tokens", 0)
+    return 0
 
 
-def _exec_run(runtime, task: str, jsonl_path: Path, log_path: Path,
-              record: bool = True, thread_id: str = "cli_run", step_offset: int = 0,
-              save_checkpoint: Optional[str] = None):
-    tee = _Tee(log_path)
-    old_stdout = sys.stdout
-    sys.stdout = tee
-
-    rec = EventRecorder(str(jsonl_path)) if record else None
-    try:
-        if rec:
-            rec.__enter__()
-        asyncio.run(_run_async(runtime, task, rec, thread_id=thread_id,
-                                step_offset=step_offset, save_checkpoint=save_checkpoint))
-    finally:
-        if rec:
-            rec.__exit__(None, None, None)
-        sys.stdout = old_stdout
-        tee.close()
-        r = f"  📊 jsonl:  {jsonl_path} ({rec.count} events)" if rec else ""
-        print(f"  📄 log:    {log_path}")
-        if r:
-            print(r)
+def _last_tool_calls(runtime) -> int:
+    s = getattr(runtime, "_sessions", None)
+    if s and "cli_run" in s:
+        return len(s["cli_run"]["state"].get("tool_results", []))
+    # fallback: count from astream events
+    return 0
 
 
+async def _run_and_record(runtime, task: str, rec: EventRecorder,
+                          thread_id: str = "cli_run") -> int:
+    """Run astream_events and record tool calls + results."""
 
-async def _run_async(runtime, task: str, rec, thread_id: str = "cli_run",
-                      step_offset: int = 0, save_checkpoint: Optional[str] = None):
-    t0 = time.perf_counter()
-    session_id = runtime._sessions.get(thread_id, {}).get("state", {}).get("task", "run") if hasattr(runtime, '_sessions') else "run"
-
-    if rec:
-        rec.record(AgentStart(prompt=task, session_id=session_id))
-
-    print(f"─── TASK ───────────────────────────────────────────────")
-    print(f"  {task}")
-    print(f"────────────────────────────────────────────────────────\n")
-
-    stream_started = False
+    import time
     step_count = 0
-    total_tokens = 0
     in_reasoning = False
+    stream_started = False
 
-    async for event_type, data in runtime.astream_events(task, recursion_limit=30, thread_id="cli_run"):
+    async for event_type, data in runtime.astream_events(task, thread_id=thread_id):
         if event_type == "token":
             token, full = data
             if not stream_started:
@@ -153,65 +278,27 @@ async def _run_async(runtime, task: str, rec, thread_id: str = "cli_run",
             in_reasoning = False
             tool_name, tool_args = data
             print(f"\n\n  🔧 {tool_name}({tool_args})", flush=True)
-            if rec:
-                rec.record(ToolCall(tool=tool_name, args=tool_args if isinstance(tool_args, dict) else {"query": str(tool_args)}, session_id=session_id))
 
         elif event_type == "tool_result":
             tool_name, content = data
             print(f"\n  ✓ → {content[:200]}", flush=True)
             if rec:
-                rec.record(ToolResult(tool=tool_name, chars=len(str(content)), success=True, session_id=session_id))
+                rec.record(ToolResult(
+                    content=str(content)[:8000],
+                    tool=tool_name,
+                    tool_call_id=f"call_{time.time_ns()}",
+                    success=not str(content).startswith("Error"),
+                ))
 
         elif event_type == "llm_response":
             d = data
             if rec:
                 rec.record(LLMResponse(
                     content=d.get("content", "")[:200],
-                    model=d.get("model", ""),
                     tool_calls=d.get("tool_calls", []),
-                    input_tokens=(d.get("usage", {}) or {}).get("input_tokens", 0),
-                    output_tokens=(d.get("usage", {}) or {}).get("output_tokens", 0),
-                    session_id=session_id,
+                    usage=d.get("usage", {}),
+                    model=d.get("model", ""),
                 ))
+            step_count += 1
 
-        elif event_type == "sub_tool_call":
-            tool_name, tool_args = data
-            print(f"\n    ⤷ {tool_name}({tool_args})", flush=True)
-
-        elif event_type == "sub_tool_result":
-            tool_name, content = data
-            print(f"\n    ✓ → {content[:200]}", flush=True)
-
-        elif event_type == "sub_done":
-            result = data
-            total_tokens += result.total_tokens
-            print(f"\n  ⚙ sub-agent done: {result.step_count:,} steps, {result.total_tokens:,} tok", flush=True)
-
-        elif event_type == "sub_error":
-            print(f"\n  ⚙ sub-agent error: {data}", flush=True)
-
-        elif event_type == "agent_done":
-            text, state = data
-            if not stream_started and text.strip():
-                print(f"  {text}", flush=True)
-            step_count = state.get("step_count", 0) or step_count
-            total_tokens = state.get("total_tokens", 0) or total_tokens
-
-        elif event_type == "error":
-            print(f"\n  ✗ Error: {data}", flush=True)
-            if rec:
-                rec.record(AgentError(error=str(data), step=step_count, session_id=session_id))
-
-    elapsed = (time.perf_counter() - t0) * 1000
-
-    if rec:
-        rec.record(AgentComplete(
-            duration_ms=elapsed, steps=step_count, success=True,
-            output_preview="", session_id=session_id,
-        ))
-
-    print(f"\n\n─── DONE ──────────────────────────────────────────────")
-    print(f"  steps: {step_count:,}  |  tokens: {total_tokens:,}  |  {elapsed:.0f}ms")
-    if rec:
-        print(f"  recorded: {rec.path} ({rec.count} events)")
-    print(f"────────────────────────────────────────────────────────")
+    return step_count
