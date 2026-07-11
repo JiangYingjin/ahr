@@ -419,12 +419,20 @@ class ChatScreen(Screen):
         asyncio.create_task(self._run_agent_async(task))
 
     async def _run_agent_async(self, task: str):
-        await self._ensure_runtime()
-        self.phase = "waiting"
-        self._refresh_ui()
-        self.message_log.add_user_message(task)
-        self.composer.disabled = True
-        await self._execute(task)
+        try:
+            await self._ensure_runtime()
+            self.phase = "waiting"
+            self._refresh_ui()
+            self.message_log.add_user_message(task)
+            self.composer.disabled = True
+            await self._execute(task)
+        except Exception as e:
+            self.message_log.add_error(f"Task error: {e}")
+        finally:
+            self.phase = "idle"
+            self.composer.disabled = False
+            self.composer.focus()
+            self._refresh_ui()
 
     async def _execute(self, task: str):
         thread_id = f"task_{id(self)}_{self._task_id}"
@@ -505,8 +513,3 @@ class ChatScreen(Screen):
                 self.message_log.add_agent_message("Task completed.")
         except Exception as e:
             self.message_log.add_error(str(e))
-        finally:
-            self.phase = "idle"
-            self.composer.disabled = False
-            self.composer.focus()
-            self._refresh_ui()
