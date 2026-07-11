@@ -81,16 +81,18 @@ class MessageLog(VerticalScroll):
             text = getattr(w, "_agent_stream_text", "")
             w.update(Panel(Markdown(text) if text else "…", title="Agent", border_style="green"))
 
-    def add_tool_call(self, tool_name: str, args: dict = None):
+    def add_tool_call(self, tool_name: str, args: dict = None, indent: bool = False):
         import json
+        prefix = "    ⤷ " if indent else "  🔧 "
         args_str = json.dumps(args, ensure_ascii=False) if args else "{}"
         if len(args_str) > 300:
             args_str = args_str[:300] + "..."
-        self.mount(Static(Text(f"  🔧 {tool_name}({args_str})", style="yellow")))
+        self.mount(Static(Text(f"{prefix}{tool_name}({args_str})", style="yellow" if not indent else "cyan")))
 
-    def add_tool_result(self, content: str, success: bool = True):
+    def add_tool_result(self, content: str, success: bool = True, indent: bool = False):
         style = "green" if success else "red"
-        self.mount(Static(Text(f"  {'✓' if success else '✗'} {content[:2000]}", style=style)))
+        prefix = "      " if indent else "  "
+        self.mount(Static(Text(f"{prefix}{'✓' if success else '✗'} {content[:2000]}", style=style)))
 
     def add_system_message(self, content: str):
         self.mount(Static(Text(f"  ⚙ {content}", style="dim white")))
@@ -418,6 +420,23 @@ class ChatScreen(Screen):
                 elif event_type == "tool_result":
                     tool_name, content = data
                     self.message_log.add_tool_result(content)
+
+                elif event_type == "sub_tool_call":
+                    tool_name, tool_args = data
+                    self.message_log.add_tool_call(tool_name, tool_args, indent=True)
+
+                elif event_type == "sub_tool_result":
+                    tool_name, content = data
+                    self.message_log.add_tool_result(content, indent=True)
+
+                elif event_type == "sub_done":
+                    result = data
+                    self.message_log.add_system_message(
+                        f"Sub-agent done: {result.step_count} steps, {result.total_tokens} tokens, ${result.cost:.6f}"
+                    )
+
+                elif event_type == "sub_error":
+                    self.message_log.add_error(f"Sub-agent error: {data}")
 
                 elif event_type == "agent_done":
                     text, state = data

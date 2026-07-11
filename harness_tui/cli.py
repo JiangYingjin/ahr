@@ -52,6 +52,7 @@ def _build_runtime_once(env_key: str = ""):
         tools=registry.list_tools(),
         llm=llm,
         context_manager=ctx,
+        subagent_runtime=sub_runtime,
     )
 
 

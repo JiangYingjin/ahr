@@ -31,7 +31,9 @@ class AgentRuntime:
         input_validator: Optional[Any] = None,
         output_validator: Optional[Any] = None,
         sandbox: Optional[Any] = None,
+        subagent_runtime: Optional[Any] = None,
     ):
+        self.tools = tools
         self.llm = llm
         self.tool_executor = ToolExecutor(tools)
         self.checkpointer = checkpointer or MemorySaver()
@@ -41,6 +43,7 @@ class AgentRuntime:
         self.input_validator = input_validator
         self.output_validator = output_validator
         self.sandbox = sandbox
+        self.subagent_runtime = subagent_runtime
         self.graph = self._build_graph()
 
     def _build_graph(self) -> StateGraph:
@@ -204,6 +207,8 @@ class AgentRuntime:
         _running_tasks: dict[str, asyncio.Task] = {}  # tool_call_id → asyncio task
         _prefetched_results: dict[str, tuple[str, str]] = {}   # tool_call_id → (name, result)
         _yielded_results: set[str] = set()          # tool_call_id already yielded eagerly
+        _sub_stream_task: Optional[asyncio.Task] = None  # sub-agent streaming task
+        _sub_events: list[tuple] = []               # buffered sub-agent events
 
         async for event in self.graph.astream_events(
             state,
@@ -219,6 +224,12 @@ class AgentRuntime:
                     tname, tres = _prefetched_results.pop(tid)
                     _yielded_results.add(tid)
                     yield "tool_result", (tname, tres)
+
+            # Drain sub-agent streaming events
+            if _sub_events:
+                for sevt in _sub_events:
+                    yield sevt
+                _sub_events.clear()
 
             # ── Token streaming + concurrent tool detection ──────────
             if kind == "on_chat_model_stream":
@@ -266,6 +277,13 @@ class AgentRuntime:
                                 _running_tasks[tool_call_id] = asyncio.create_task(
                                     self._prefetch_tool(pc["name"], parsed_args, tool_call_id, _prefetched_results)
                                 )
+                                # If this is a task tool call, also launch sub-agent streaming
+                                if pc["name"] == "task" and self.subagent_runtime:
+                                    sub_prompt = parsed_args.get("prompt", parsed_args.get("task", ""))
+                                    if sub_prompt:
+                                        _sub_stream_task = asyncio.create_task(
+                                            self._stream_subagent(sub_prompt, _sub_events)
+                                        )
                             except json.JSONDecodeError:
                                 pass  # args not complete yet, wait for more chunks
 
@@ -339,6 +357,14 @@ class AgentRuntime:
             await asyncio.gather(*_running_tasks.values(), return_exceptions=True)
 
         yield "done", state
+
+    async def _stream_subagent(self, prompt: str, event_buffer: list):
+        """Run sub-agent and buffer events for the parent event loop."""
+        try:
+            async for evt, data in self.subagent_runtime.astream(prompt):
+                event_buffer.append(("sub_" + evt, data))
+        except Exception as e:
+            event_buffer.append(("sub_error", str(e)))
 
     async def _prefetch_tool(
         self, name: str, args: dict, call_id: str, result_cache: dict

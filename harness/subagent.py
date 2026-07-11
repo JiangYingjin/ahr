@@ -1,19 +1,16 @@
 """Sub-agent manager — spawns child AgentRuntime instances for delegated tasks.
 
 References: KiloCode's task tool mechanism.
-A sub-agent runs a complete Agent Loop (LLM + tools) in a fresh state,
-returns structured results back to the parent.
+Supports both sync invoke (for regular tools) and async streaming (for TUI visibility).
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Optional
 from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage
 from harness.llm import LiteChatModel
-from harness.tools.registry import ToolRegistry
 from harness.tools.executor import ToolExecutor
 from harness.context.manager import ContextManager
-from harness.core.state import AgentState
 
 
 @dataclass
@@ -30,7 +27,7 @@ class SubagentResult:
 
 
 class SubagentRuntime:
-    """A lightweight AgentRuntime for sub-agent execution."""
+    """Lightweight AgentRuntime for sub-agent execution."""
 
     def __init__(self, llm: LiteChatModel, tools: list, context_manager: Optional[ContextManager] = None):
         self.llm = llm
@@ -38,8 +35,32 @@ class SubagentRuntime:
         self.context_manager = context_manager
 
     def invoke(self, task: str, recursion_limit: int = 20) -> SubagentResult:
-        from langchain_core.messages import AIMessage, BaseMessage
-        messages: list[BaseMessage] = [HumanMessage(content=task)]
+        return self._run(task, recursion_limit)
+
+    async def astream(self, task: str, recursion_limit: int = 20):
+        """Async generator that yields events for TUI visibility.
+
+        Yields: (event_type, data)
+          "sub_token"     → token_text
+          "sub_tool_call" → (tool_name, args)
+          "sub_tool_result" → (tool_name, content)
+          "sub_done"      → SubagentResult
+        """
+        result = None
+        try:
+            result = self._run(task, recursion_limit, event_callback=None)
+        except Exception as e:
+            result = SubagentResult(task=task, output=str(e), step_count=0, total_tokens=0, error=str(e))
+
+        # Yield the full log after sub-agent finishes
+        for entry in (result.tool_log or []):
+            yield "sub_tool_call", (entry["tool"], entry.get("args", {}))
+            yield "sub_tool_result", (entry["tool"], entry.get("result", "(done)")[:2000])
+        yield "sub_done", result
+
+    def _run(self, task: str, recursion_limit: int = 20, event_callback=None) -> SubagentResult:
+        from langchain_core.messages import ToolMessage
+        messages = [HumanMessage(content=task)]
         step_count = 0
         total_tokens = 0
         input_tokens = 0
@@ -68,42 +89,32 @@ class SubagentRuntime:
             if not getattr(response, "tool_calls", None):
                 content = response.content if hasattr(response, "content") else str(response)
                 return SubagentResult(
-                    task=task,
-                    output=content[:50000],
-                    step_count=step_count,
-                    total_tokens=total_tokens,
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    cost=cost,
-                    tool_log=tool_log,
+                    task=task, output=content[:50000],
+                    step_count=step_count, total_tokens=total_tokens,
+                    input_tokens=input_tokens, output_tokens=output_tokens, cost=cost, tool_log=tool_log,
                 )
 
             for tc in response.tool_calls:
                 tname = tc["name"]
                 targs = tc.get("args", {})
-                tool_log.append({"tool": tname, "args": targs})
-                tool_call = type("ToolCall", (), {"name": tname, "args": targs, "id": tc.get("id", "")})()
-                result = self.tool_executor.execute(tool_call)
-                from langchain_core.messages import ToolMessage
-                messages.append(ToolMessage(content=result, tool_call_id=tc.get("id", ""), name=tname))
+                tc_result = self.tool_executor.execute(type("ToolCall", (), {"name": tname, "args": targs, "id": tc.get("id", "")})())
+                tool_log.append({"tool": tname, "args": targs, "result": tc_result[:500]})
+                messages.append(ToolMessage(content=tc_result, tool_call_id=tc.get("id", ""), name=tname))
 
         return SubagentResult(
-            task=task,
-            output="(reached recursion limit)",
-            step_count=step_count,
-            total_tokens=total_tokens,
-            cost=cost,
-            tool_log=tool_log,
-            error="recursion_limit_exceeded",
+            task=task, output="(reached recursion limit)", step_count=step_count,
+            total_tokens=total_tokens, cost=cost, tool_log=tool_log, error="recursion_limit_exceeded",
         )
 
 
 def make_task_tool(subagent_runtime: SubagentRuntime):
-    """Create a `task` tool bound to a specific SubagentRuntime instance."""
+    """Create a sync `task` tool for LangGraph registration. The real work
+    happens in astream_tokens via SubagentRuntime.astream(), but the tool
+    definition is needed for tool_call to be recognized and for fallback."""
 
     @tool
     def task(prompt: str) -> str:
-        """Delegate a complex subtask to a sub-agent. Use for web search, file operations, data analysis — any task that can run independently. The sub-agent runs with a fresh context and returns structured results. You (the parent) stay focused on orchestrating and producing the final response."""
+        """Delegate a complex subtask to a sub-agent. Use for web search, file operations, data analysis — any task that can run independently."""
         result = subagent_runtime.invoke(prompt)
         lines = [f"<task state=\"{'completed' if not result.error else 'failed'}\">"]
         lines.append(f"  <task_result>")
