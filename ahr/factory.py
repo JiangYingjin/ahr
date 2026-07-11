@@ -34,7 +34,6 @@ def _build_runtime_once(env_key: str = ""):
     from harness.tools.hooks import HookPipeline, DenyListHook, SizeLimitHook, RateLimitHook
     hooks = HookPipeline()
     hooks.register(DenyListHook())
-    hooks.register(SizeLimitHook())
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
 
     _mcp_config_path = (
