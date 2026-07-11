@@ -67,7 +67,7 @@ class SubagentRuntime:
                 content = response.content if hasattr(response, "content") else str(response)
                 return SubagentResult(
                     task=task,
-                    output=content[:10000],
+                    output=content[:50000],
                     step_count=step_count,
                     total_tokens=total_tokens,
                     input_tokens=input_tokens,
