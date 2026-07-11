@@ -92,6 +92,13 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
 
     tee = _Tee(run_dir / "run.log")
 
+    # Print paths before tee redirect so they always reach terminal
+    print(f"  run:   {run_dir.name}", file=sys.__stdout__)
+    print(f"  pid:   {os.getpid()}", file=sys.__stdout__)
+    print(f"  jsonl: {events_path}", file=sys.__stdout__)
+    print(f"  log:   {run_dir / 'run.log'}", file=sys.__stdout__)
+    print(file=sys.__stdout__)
+
     with EventRecorder(str(events_path)) as rec:
         old_stdout = sys.stdout
         sys.stdout = tee
@@ -116,9 +123,7 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
         print()
         sys.stdout = old_stdout
 
-    print(f"  run:   {run_dir}")
-    print(f"  log:   {run_dir / 'run.log'}")
-    print(f"  jsonl: {events_path} ({rec.count} events)")
+    print(f"  done:  {rec.count} events recorded", file=sys.__stdout__)
 
 
 def _cmd_resume(run_dir: Path, task: str):
