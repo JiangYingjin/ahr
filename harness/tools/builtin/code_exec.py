@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from harness.core.types import tool
 
-WORKSPACE = os.environ.get("AHR_WORKSPACE", str(Path.home() / "log" / "ahr" / "sandbox"))
+WORKSPACE = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
 
 
 @tool
