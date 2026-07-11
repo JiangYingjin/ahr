@@ -39,20 +39,24 @@ class MessageLog(VerticalScroll):
             return True
 
     def add_user_message(self, content: str):
-        w = Static(Text(f"  › {content}", style=HIGHLIGHT))
-        w.can_focus = True
-        self.mount(w)
+        ta = TextArea(content, read_only=True, show_line_numbers=False, language=None)
+        ta.styles.border = ("none", "")
+        ta.styles.min_height = 1
+        ta.styles.height = "auto"
+        ta.can_focus = True
+        self.mount(ta)
 
     def add_agent_message(self, content: str):
         w = Static(Panel(Markdown(content), title="", border_style="none"))
-        w.can_focus = True
         self.mount(w)
 
     def start_agent_stream(self, initial: str = ""):
         """Create a NEW panel for the final agent output (separate from reasoning)."""
         self._reasoning_buffer = ""
-        w = Static(Panel(Markdown(initial or "…"), title="", border_style="none"))
-        w.can_focus = True
+        w = TextArea(initial or "", read_only=True, show_line_numbers=False, language=None)
+        w.styles.border = ("none", "")
+        w.styles.min_height = 1
+        w.styles.height = "auto"
         self.mount(w)
         self._stream_widget = w
         if self._is_at_bottom():
@@ -61,34 +65,28 @@ class MessageLog(VerticalScroll):
     def update_agent_stream(self, text: str):
         if hasattr(self, "_stream_widget") and self._stream_widget:
             w = self._stream_widget
-            w._agent_stream_text = text
-            w.update(Panel(Markdown(text), title="", border_style="none"))
+            w.text = text
             if self._is_at_bottom():
                 self.scroll_end(animate=False)
 
     def finalize_agent_stream(self):
         if hasattr(self, "_stream_widget") and self._stream_widget:
-            w = self._stream_widget
-            text = getattr(w, "_agent_stream_text", "")
-            w.update(Panel(Markdown(text) if text else "…", title="", border_style="none"))
-            del self._stream_widget
+            if hasattr(self, "_stream_widget"):
+                del self._stream_widget
 
     def add_reasoning(self, token: str):
         """Show reasoning as dim text inside the streaming agent panel."""
         self._reasoning_buffer += token
-        preview = self._reasoning_buffer
         if hasattr(self, "_stream_widget") and self._stream_widget:
-            self._stream_widget.update(Panel(
-                Text.from_markup(f"[dim]{preview}[/dim]"),
-                title="", border_style="none"
-            ))
+            ta = self._stream_widget
+            ta.text = self._reasoning_buffer
         else:
-            w = Static(Panel(
-                Text.from_markup(f"[dim]{preview}[/dim]"),
-                title="", border_style="none"
-            ))
-            self.mount(w)
-            self._stream_widget = w
+            ta = TextArea(self._reasoning_buffer, read_only=True, show_line_numbers=False, language=None)
+            ta.styles.border = ("none", "")
+            ta.styles.min_height = 1
+            ta.styles.height = "auto"
+            self.mount(ta)
+            self._stream_widget = ta
 
     def add_tool_call(self, tool_name: str, args: dict = None, indent: bool = False):
         import json
