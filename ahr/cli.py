@@ -5,6 +5,7 @@ import sys
 
 from ahr.commands.run import cmd_run
 from ahr.commands.tui import cmd_tui
+from ahr.commands.debug import cmd_debug
 
 
 def main():
@@ -18,11 +19,17 @@ def main():
 
     sub.add_parser("tui", help="Interactive TUI (experimental, feature-frozen)")
 
+    debug_p = sub.add_parser("debug", help="Inspect runtime internals")
+    debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime"],
+                         help="What to inspect")
+
     args = parser.parse_args()
     if args.command == "run":
         cmd_run(args)
     elif args.command == "tui":
         cmd_tui()
+    elif args.command == "debug":
+        cmd_debug(args)
     else:
         parser.print_help()
         sys.exit(1)
