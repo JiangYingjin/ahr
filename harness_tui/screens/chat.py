@@ -39,10 +39,14 @@ class MessageLog(VerticalScroll):
             return True
 
     def add_user_message(self, content: str):
-        self.mount(Static(Text(f"  › {content}", style=HIGHLIGHT)))
+        w = Static(Text(f"  › {content}", style=HIGHLIGHT))
+        w.can_focus = True
+        self.mount(w)
 
     def add_agent_message(self, content: str):
-        self.mount(Static(Panel(Markdown(content), title="", border_style="none")))
+        w = Static(Panel(Markdown(content), title="", border_style="none"))
+        w.can_focus = True
+        self.mount(w)
 
     def start_agent_stream(self, initial: str = ""):
         """Create a fresh streaming panel for a new agent response.
