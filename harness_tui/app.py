@@ -29,7 +29,7 @@ class HarnessTUI(App):
         overflow-y: auto;
     }
 
-    #message-log > Static {
+    #message-log > Static, #message-log > TextArea {
         margin: 0 0 1 0;
     }
 

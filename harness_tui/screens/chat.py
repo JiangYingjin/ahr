@@ -40,9 +40,7 @@ class MessageLog(VerticalScroll):
 
     def add_user_message(self, content: str):
         ta = TextArea(content, read_only=True, show_line_numbers=False, language=None)
-        ta.styles.border = ("none", "")
-        ta.styles.min_height = 1
-        ta.styles.height = "auto"
+        ta.styles.border = "none"
         ta.can_focus = True
         self.mount(ta)
 
@@ -54,9 +52,7 @@ class MessageLog(VerticalScroll):
         """Create a NEW panel for the final agent output (separate from reasoning)."""
         self._reasoning_buffer = ""
         w = TextArea(initial or "", read_only=True, show_line_numbers=False, language=None)
-        w.styles.border = ("none", "")
-        w.styles.min_height = 1
-        w.styles.height = "auto"
+        w.styles.border = "none"
         self.mount(w)
         self._stream_widget = w
         if self._is_at_bottom():
@@ -82,9 +78,7 @@ class MessageLog(VerticalScroll):
             ta.text = self._reasoning_buffer
         else:
             ta = TextArea(self._reasoning_buffer, read_only=True, show_line_numbers=False, language=None)
-            ta.styles.border = ("none", "")
-            ta.styles.min_height = 1
-            ta.styles.height = "auto"
+            ta.styles.border = "none"
             self.mount(ta)
             self._stream_widget = ta
 
