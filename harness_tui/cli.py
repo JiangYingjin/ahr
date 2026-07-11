@@ -34,6 +34,9 @@ def _build_runtime_once(env_key: str = ""):
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_python
     from harness.tools.builtin.web_search import web_search, web_fetch
+    from harness.context.manager import ContextManager
+
+    registry = ToolRegistry()
     registry.register_all([read_file, write_file, list_directory, run_python, web_search, web_fetch])
     llm = get_llm()
     ctx = ContextManager()

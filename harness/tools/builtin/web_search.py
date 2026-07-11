@@ -112,7 +112,7 @@ def web_search(query: str) -> str:
 # ── web_fetch ────────────────────────────────────────────────────────
 
 @tool
-def web_fetch(url: str, max_chars: int = 5000) -> str:
+def web_fetch(url: str, max_chars: int = 10000) -> str:
     """Fetch and read a webpage's full content as clean text. Use this after web_search to read full articles.
 
     Tiers: Exa MCP (free, no key) → direct HTTP fetch.
