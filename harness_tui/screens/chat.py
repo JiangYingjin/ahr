@@ -76,7 +76,7 @@ class MessageLog(VerticalScroll):
     def add_reasoning(self, token: str):
         """Show reasoning as dim text inside the streaming agent panel."""
         self._reasoning_buffer += token
-        preview = self._reasoning_buffer[-200:]
+        preview = self._reasoning_buffer
         if hasattr(self, "_stream_widget") and self._stream_widget:
             self._stream_widget.update(Panel(
                 Text.from_markup(f"[dim]{preview}[/dim]"),
