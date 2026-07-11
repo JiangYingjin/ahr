@@ -3,6 +3,7 @@
 import asyncio
 import os
 import secrets
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -47,12 +48,24 @@ class _Tee:
 
 
 def cmd_run(args: Namespace):
-    runtime = build_runtime()
-    task = args.task
-
     if args.replay:
         _run_replay(args.replay)
         return
+
+    if args.bg:
+        jsonl_path, log_path = _auto_paths()
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "ahr", "run", args.task, "--record", str(jsonl_path)],
+            stdout=open(log_path, "w"), stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+        )
+        print(f"[background] PID: {proc.pid}")
+        print(f"  📄 log:    {log_path}")
+        print(f"  📊 jsonl:  {jsonl_path}")
+        return
+
+    runtime = build_runtime()
+    task = args.task
 
     if args.record:
         jsonl_path = Path(args.record)

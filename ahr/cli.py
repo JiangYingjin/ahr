@@ -16,6 +16,7 @@ def main():
     run_p.add_argument("task", help="Task description")
     run_p.add_argument("--record", help="Custom JSONL path (default: ~/log/ahr/runs/)")
     run_p.add_argument("--replay", help="Replay a recorded JSONL file")
+    run_p.add_argument("--bg", action="store_true", help="Run in background, print paths immediately")
 
     sub.add_parser("tui", help="Interactive TUI (experimental, feature-frozen)")
 
