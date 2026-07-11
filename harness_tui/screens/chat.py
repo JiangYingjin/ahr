@@ -1,8 +1,10 @@
+"""Chat screen — KiloCode-inspired terminal UI for Agent Harness Runtime."""
+
 import asyncio
 import time
 from textual.screen import Screen
-from textual.widgets import Static, Input
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.widgets import Static, Input, TextArea
+from textual.containers import Horizontal, Vertical, VerticalScroll, Container
 from textual.binding import Binding
 from textual.message import Message
 from rich.text import Text
@@ -11,8 +13,18 @@ from rich.markdown import Markdown
 from harness_tui.modes import AgentMode
 
 
+# ── Theme colors (KiloCode-inspired) ─────────────────────────────────
+HIGHLIGHT = "#38bdf8"
+WARNING = "#f59e0b"
+SUCCESS = "#22c55e"
+ERROR = "#ef4444"
+MUTED = "#64748b"
+TEXT = "#f8fafc"
+SURFACE = "#0f172a"
+
+
 class MessageLog(VerticalScroll):
-    """对话消息列表，支持最后一条消息实时更新。"""
+    """对话消息列表，KiloCode 风格：用户/助手/工具/推理各有独立样式。"""
 
     def __init__(self):
         super().__init__()
@@ -27,51 +39,27 @@ class MessageLog(VerticalScroll):
             return True
 
     def add_user_message(self, content: str):
-        self._clear_reasoning()
-        self.mount(Static(Panel(content, title="You", border_style="blue")))
+        self.mount(Static(Text(f"  › {content}", style=HIGHLIGHT), id="user-msg"))
 
     def add_agent_message(self, content: str):
-        self._clear_reasoning()
-        self.mount(Static(Panel(Markdown(content), title="Agent", border_style="green")))
+        self.mount(Static(Panel(Markdown(content), title="", border_style="none"), id="agent-msg"))
 
     def start_agent_stream(self, initial: str = ""):
         self._reasoning_buffer = ""
         if hasattr(self, "_stream_widget") and self._stream_widget:
-            # Reuse existing panel (created by add_reasoning), just update content
-            self._stream_widget.update(Panel(Markdown(initial or "…"), title="Agent (streaming)", border_style="green"))
+            self._stream_widget.update(Panel(Markdown(initial or "…"), title="", border_style="none"))
         else:
-            w = Static(Panel(Markdown(initial or "…"), title="Agent (streaming)", border_style="green"))
+            w = Static(Panel(Markdown(initial or "…"), title="", border_style="none"), id="stream-msg")
             self.mount(w)
             self._stream_widget = w
         if self._is_at_bottom():
             self.scroll_end(animate=False)
 
-    def _clear_reasoning(self):
-        self._reasoning_buffer = ""
-
-    def add_reasoning(self, token: str):
-        """Show reasoning as dim text inside the streaming agent panel."""
-        self._reasoning_buffer += token
-        preview = self._reasoning_buffer[-200:]
-        if hasattr(self, "_stream_widget") and self._stream_widget:
-            self._stream_widget.update(Panel(
-                Text(f"[dim]{preview}[/]", style="dim white"),
-                title="Agent (thinking)", border_style="green"
-            ))
-        else:
-            # First reasoning token: create the streaming panel preemptively
-            w = Static(Panel(
-                Text(f"[dim]{preview}[/]", style="dim white"),
-                title="Agent (thinking)", border_style="green"
-            ))
-            self.mount(w)
-            self._stream_widget = w
-
     def update_agent_stream(self, text: str):
         if hasattr(self, "_stream_widget") and self._stream_widget:
             w = self._stream_widget
             w._agent_stream_text = text
-            w.update(Panel(Markdown(text), title="Agent (streaming)", border_style="green"))
+            w.update(Panel(Markdown(text), title="", border_style="none"))
             if self._is_at_bottom():
                 self.scroll_end(animate=False)
 
@@ -79,23 +67,38 @@ class MessageLog(VerticalScroll):
         if hasattr(self, "_stream_widget") and self._stream_widget:
             w = self._stream_widget
             text = getattr(w, "_agent_stream_text", "")
-            w.update(Panel(Markdown(text) if text else "…", title="Agent", border_style="green"))
+            w.update(Panel(Markdown(text) if text else "…", title="", border_style="none"))
+
+    def add_reasoning(self, token: str):
+        """KiloCode 风格：推理过程用 dim 灰色显示在流式面板内。"""
+        self._reasoning_buffer += token
+        preview = self._reasoning_buffer[-200:]
+        if hasattr(self, "_stream_widget") and self._stream_widget:
+            self._stream_widget.update(Panel(
+                Text(f"[dim]{preview}[/]", style=MUTED),
+                title="", border_style="none"
+            ))
+        else:
+            w = Static(Panel(
+                Text(f"[dim]{preview}[/]", style=MUTED),
+                title="", border_style="none"
+            ), id="stream-msg")
+            self.mount(w)
+            self._stream_widget = w
 
     def add_tool_call(self, tool_name: str, args: dict = None, indent: bool = False):
         import json
         prefix = "    ⤷ " if indent else "  🔧 "
-        args_str = json.dumps(args, ensure_ascii=False) if args else "{}"
-        if len(args_str) > 300:
-            args_str = args_str[:300] + "..."
-        self.mount(Static(Text(f"{prefix}{tool_name}({args_str})", style="yellow" if not indent else "cyan")))
+        args_str = json.dumps(args, ensure_ascii=False)[:300] if args else "{}"
+        self.mount(Static(Text(f"{prefix}{tool_name}({args_str})", style=MUTED if indent else WARNING)))
 
     def add_tool_result(self, content: str, success: bool = True, indent: bool = False):
-        style = "green" if success else "red"
+        style = SUCCESS if success else ERROR
         prefix = "      " if indent else "  "
         self.mount(Static(Text(f"{prefix}{'✓' if success else '✗'} {content[:2000]}", style=style)))
 
     def add_system_message(self, content: str):
-        self.mount(Static(Text(f"  ⚙ {content}", style="dim white")))
+        self.mount(Static(Text(f"  ⚙ {content}", style=MUTED)))
 
     def add_error(self, content: str):
         self.mount(Static(Panel(content, title="Error", border_style="red")))
@@ -104,21 +107,78 @@ class MessageLog(VerticalScroll):
         self.remove_children()
 
 
-class Composer(Input):
+class _StreamHelper:
+    """Internal streaming helper that delegates to MessageLog."""
+
+    def __init__(self, message_log: MessageLog):
+        self._log = message_log
+        self._full_text = ""
+
+    def start_stream(self, log=None):
+        self._full_text = ""
+        self._log.start_agent_stream()
+
+    def show_stream(self, text: str, log=None):
+        self._full_text = text
+        self._log.update_agent_stream(text)
+
+    def finalize(self, log=None):
+        self._log.finalize_agent_stream()
+
+
+class AgentComposer(Container):
+    """KiloCode 风格输入区：带快捷键提示的多行输入。"""
+
     class Submitted(Message):
         def __init__(self, text: str):
             super().__init__()
             self.text = text
 
     def __init__(self):
-        super().__init__(placeholder="Type a message... (/:commands, Ctrl+Enter: send)")
+        super().__init__()
         self.id = "composer"
+        self._ta = TextArea(
+            text="",
+            id="input-area",
+            language=None,
+        )
+        self._hint = Static("", id="composer-hint")
 
-    def action_submit(self):
-        text = self.value.strip()
-        if text:
-            self.post_message(self.Submitted(text))
-            self.clear()
+    def compose(self):
+        yield self._ta
+        yield self._hint
+
+    def on_mount(self):
+        self._ta.focus()
+        self._update_hint()
+
+    def _update_hint(self):
+        self._hint.update(Text("  ⌃Enter send  |  ⌃N new  |  ⌃L sidebar  |  Tab mode", style=MUTED))
+
+    def on_text_area_changed(self):
+        pass
+
+    @property
+    def text(self):
+        return self._ta.text
+
+    @text.setter
+    def text(self, value):
+        self._ta.text = value
+
+    @property
+    def disabled(self):
+        return self._ta.read_only
+
+    @disabled.setter
+    def disabled(self, value):
+        self._ta.read_only = value
+
+    def focus(self):
+        self._ta.focus()
+
+    def clear(self):
+        self._ta.text = ""
 
 
 class TopBar(Static):
@@ -126,75 +186,66 @@ class TopBar(Static):
         super().__init__("")
         self.id = "top-bar"
 
-    def update_status(self, mode: AgentMode = AgentMode.AGENT, model: str = "—", ctx_pct: int = 0):
+    def update_status(self, mode: AgentMode = AgentMode.AGENT, model: str = "—", ctx_pct: int = 0, phase: str = "idle"):
         lbl = mode.label()
         color = mode.color()
+        phase_text = ""
+        if phase == "sending":
+            phase_text = " [dim]sending[/]"
+        elif phase == "waiting":
+            phase_text = " [dim]waiting for assistant[/]"
         self.update(
             f"[bold]⚡ Agent Harness[/]  "
-            f"[bold {color}][{lbl}][/]  "
+            f"[bold {color}][{lbl}][/]{phase_text}  "
             f"[dim]{model}[/]  "
             f"[dim]{ctx_pct}% ctx[/]"
         )
 
 
-class BottomBar(Static):
+class StatusBar(Static):
+    """KiloCode 风格底部状态栏：左侧模式+耗时，右侧 steps+tokens+cost。"""
+
     def __init__(self):
         super().__init__("")
-        self.id = "bottom-bar"
+        self.id = "status-bar"
 
     def update_status(self, mode: AgentMode = AgentMode.AGENT, tokens: int = 0, steps: int = 0, elapsed: float = 0.0,
                        input_tokens: int = 0, output_tokens: int = 0, cost: float = 0.0,
-                       cache_read: int = 0, reasoning: int = 0):
+                       cache_read: int = 0, reasoning: int = 0, subagent_count: int = 0, phase: str = "idle"):
         lbl = mode.label()
         color = mode.color()
-        parts = [
-            f"[{color}]●[/] [bold {color}]{lbl}[/]",
-        ]
+
+        # Left: mode symbol + duration
+        if phase == "running":
+            left = f"[{color}]●[/] [dim]{elapsed:.1f}s[/]"
+        else:
+            left = f"[{color}]▣[/] [dim]{elapsed:.1f}s[/]"
+
+        if subagent_count > 0:
+            left += f" [dim]· {subagent_count} agent{'s' if subagent_count > 1 else ''}[/]"
+
         if steps > 0:
-            parts.append(f"[dim]steps: {steps}[/]")
+            left += f" [dim]· {steps} steps[/]"
+
+        # Right: usage info
+        right_parts = []
         if tokens > 0:
-            parts.append(f"[dim]∑{tokens}[/]")
+            right_parts.append(f"[dim]{tokens} tok[/]")
         if input_tokens > 0:
-            parts.append(f"[dim]in: {input_tokens}[/]")
+            right_parts.append(f"[dim]in: {input_tokens}[/]")
         if output_tokens > 0:
-            parts.append(f"[dim]out: {output_tokens}[/]")
-        if reasoning > 0:
-            parts.append(f"[dim]🧠{reasoning}[/]")
-        if cache_read > 0:
-            pct = round(cache_read / (input_tokens + cache_read) * 100) if (input_tokens + cache_read) > 0 else 0
-            parts.append(f"[dim]📦{cache_read}({pct}%)[/]")
+            right_parts.append(f"[dim]out: {output_tokens}[/]")
         if cost > 0:
             if cost < 0.001:
-                parts.append(f"[dim]$~{cost:.6f}[/]")
+                right_parts.append(f"[dim]$~{cost:.6f}[/]")
             else:
-                parts.append(f"[dim]$~{cost:.4f}[/]")
-        if elapsed > 0:
-            parts.append(f"[dim]⏱ {elapsed:.1f}s[/]")
-        self.update("  |  ".join(parts))
+                right_parts.append(f"[dim]$~{cost:.4f}[/]")
+        right = "  ".join(right_parts) if right_parts else ""
 
-
-class StreamingOutput(Static):
-    """Accumulates streaming text; MessageLog handles the actual display."""
-
-    def __init__(self):
-        super().__init__("")
-        self.id = "streaming-output"
-        self.display = False
-        self._full_text = ""
-
-    def show_stream(self, text: str, message_log: MessageLog):
-        self._full_text = text
-        message_log.update_agent_stream(text)
-
-    def start_stream(self, message_log: MessageLog):
-        self._full_text = ""
-        message_log.start_agent_stream()
-
-    def finalize(self, message_log: MessageLog):
-        message_log.finalize_agent_stream()
-
-    def clear_stream(self):
-        self._full_text = ""
+        if right:
+            self.update(f"  {left}{' ' * max(1, 20 - len(left))}{right}")
+        else:
+            self.update(f"  {left}")
 
 
 class SidePanel(Static):
@@ -203,25 +254,26 @@ class SidePanel(Static):
         self.id = "sidebar"
 
     def update_trace(self, step_count: int = 0, token_count: int = 0, tool_calls: list = None):
-        lines = []
-        lines.append("[bold]📋 Session[/]")
+        lines = ["[bold]📋 Session[/]"]
         lines.append(f"  Steps: {step_count}")
         lines.append(f"  Tokens: {token_count}")
         lines.append("")
-        lines.append("[bold]🔧 Tool Trace[/]")
+        lines.append("[bold]🔧 Tools[/]")
         if tool_calls:
-            for tc in (tool_calls or [])[-5:]:
+            for tc in (tool_calls or [])[-8:]:
                 lines.append(f"  ├─ {tc}")
         else:
-            lines.append("  [dim](run a task to see trace)[/]")
+            lines.append("  [dim](run a task)[/]")
         self.update("\n".join(lines))
 
 
 class ChatScreen(Screen):
+
     BINDINGS = [
-        Binding("tab", "cycle_mode", "Cycle Mode"),
-        Binding("escape", "focus_input", "Focus Input"),
+        Binding("tab", "cycle_mode", "Mode"),
+        Binding("escape", "focus_input", "Focus"),
         Binding("ctrl+l", "app.action_toggle_sidebar", "Sidebar"),
+        Binding("ctrl+n", "new_session", "New"),
     ]
 
     def __init__(self, runtime=None):
@@ -230,6 +282,7 @@ class ChatScreen(Screen):
         self._runtime_lock = asyncio.Lock()
         self._runtime_ready = runtime is not None
         self.mode = AgentMode.AGENT
+        self.phase = "idle"  # idle / sending / waiting
         self.total_tokens = 0
         self.input_tokens = 0
         self.output_tokens = 0
@@ -239,6 +292,7 @@ class ChatScreen(Screen):
         self.step_count = 0
         self.session_start = time.time()
         self.tool_trace = []
+        self.subagent_count = 0
 
     def compose(self):
         yield TopBar()
@@ -246,19 +300,19 @@ class ChatScreen(Screen):
             with Vertical():
                 yield MessageLog()
             yield SidePanel()
-        yield Composer()
-        yield BottomBar()
+        yield AgentComposer()
+        yield StatusBar()
 
     def on_mount(self):
         self.top_bar = self.query_one(TopBar)
         self.message_log = self.query_one(MessageLog)
         self.side_panel = self.query_one(SidePanel)
-        self.composer = self.query_one(Composer)
-        self.bottom_bar = self.query_one(BottomBar)
+        self.composer = self.query_one(AgentComposer)
+        self.status_bar = self.query_one(StatusBar)
         self._refresh_ui()
-        self.message_log.add_system_message("Welcome to Agent Harness Runtime. Type a task to begin.")
+        self.message_log.add_system_message("Agent Harness Runtime ready.")
         self.composer.focus()
-        self.streaming = StreamingOutput()
+        self.streaming = _StreamHelper(self.message_log)
         asyncio.create_task(self._preload_runtime())
 
     async def _preload_runtime(self):
@@ -266,16 +320,21 @@ class ChatScreen(Screen):
         await self._ensure_runtime()
         if not self.composer.disabled:
             self.message_log.clear_all()
-            self.message_log.add_system_message("Welcome to Agent Harness Runtime. Type a task to begin.")
+            self.message_log.add_system_message("Agent Harness Runtime ready.")
             self.top_bar.update_status(mode=self.mode, model="—", ctx_pct=0)
 
+    # ── events ────────────────────────────────────────────────────────
 
-    def on_composer_submitted(self, message: Composer.Submitted):
+    def on_agent_composer_submitted(self, message: AgentComposer.Submitted):
         text = message.text
         if text.startswith("/"):
             self._handle_slash(text)
         else:
             self._run_agent(text)
+
+    def on_text_area_changed(self, event):
+        """Handle TextArea changes - entered text or shortcuts."""
+        pass  # future: @ autocomplete, history
 
     def _handle_slash(self, text: str):
         parts = text.split(maxsplit=1)
@@ -287,21 +346,13 @@ class ChatScreen(Screen):
         elif cmd == "/clear":
             self.message_log.clear_all()
         elif cmd == "/plan":
-            self.mode = AgentMode.PLAN
-            self._refresh_ui()
-            self.message_log.add_system_message("Switched to Plan mode")
+            self.mode = AgentMode.PLAN; self._refresh_ui(); self.message_log.add_system_message("Plan mode")
         elif cmd == "/agent":
-            self.mode = AgentMode.AGENT
-            self._refresh_ui()
-            self.message_log.add_system_message("Switched to Agent mode")
+            self.mode = AgentMode.AGENT; self._refresh_ui(); self.message_log.add_system_message("Agent mode")
         elif cmd == "/yolo":
-            self.mode = AgentMode.YOLO
-            self._refresh_ui()
-            self.message_log.add_system_message("⚠ Switched to YOLO mode")
+            self.mode = AgentMode.YOLO; self._refresh_ui(); self.message_log.add_system_message("⚠ YOLO mode")
         elif cmd == "/help":
-            self.message_log.add_system_message(
-                "Commands: /new, /mode, /plan, /agent, /yolo, /clear, /help"
-            )
+            self.message_log.add_system_message("Commands: /new /mode /plan /agent /yolo /clear /help")
         else:
             self.message_log.add_system_message(f"Unknown: {cmd}")
 
@@ -315,17 +366,12 @@ class ChatScreen(Screen):
 
     def action_new_session(self):
         self.message_log.clear_all()
-        self.total_tokens = 0
-        self.input_tokens = 0
-        self.output_tokens = 0
-        self.cost = 0.0
-        self.cache_read = 0
-        self.reasoning = 0
-        self.step_count = 0
-        self.tool_trace = []
-        self.session_start = time.time()
+        self.total_tokens = 0; self.input_tokens = 0; self.output_tokens = 0
+        self.cost = 0.0; self.cache_read = 0; self.reasoning = 0
+        self.step_count = 0; self.tool_trace = []; self.subagent_count = 0
+        self.session_start = time.time(); self.phase = "idle"
         self._refresh_ui()
-        self.message_log.add_system_message("New session started")
+        self.message_log.add_system_message("Session cleared.")
 
     def toggle_sidebar(self):
         sp = self.query_one("#sidebar")
@@ -335,25 +381,16 @@ class ChatScreen(Screen):
         self.composer.focus()
 
     def _refresh_ui(self):
-        self.top_bar.update_status(
-            mode=self.mode,
-            ctx_pct=self._calc_context_pct(),
-        )
-        self.bottom_bar.update_status(
-            mode=self.mode,
-            tokens=self.total_tokens,
-            steps=self.step_count,
+        self.top_bar.update_status(mode=self.mode, ctx_pct=self._calc_context_pct(), phase=self.phase)
+        self.status_bar.update_status(
+            mode=self.mode, tokens=self.total_tokens, steps=self.step_count,
             elapsed=time.time() - self.session_start,
-            input_tokens=self.input_tokens,
-            output_tokens=self.output_tokens,
-            cost=self.cost,
-            cache_read=self.cache_read,
-            reasoning=self.reasoning,
+            input_tokens=self.input_tokens, output_tokens=self.output_tokens,
+            cost=self.cost, cache_read=self.cache_read, reasoning=self.reasoning,
+            subagent_count=self.subagent_count, phase=self.phase,
         )
         self.side_panel.update_trace(
-            step_count=self.step_count,
-            token_count=self.total_tokens,
-            tool_calls=self.tool_trace,
+            step_count=self.step_count, token_count=self.total_tokens, tool_calls=self.tool_trace,
         )
 
     def _calc_context_pct(self) -> int:
@@ -364,43 +401,49 @@ class ChatScreen(Screen):
     def _estimate_cost(self, usage: dict) -> float:
         return usage.get("cost", 0.0)
 
+    # ── runtime ─────────────────────────────────────────────────────
+
     async def _ensure_runtime(self):
         if self._runtime_ready:
             return
         async with self._runtime_lock:
             if self._runtime_ready:
                 return
-            self.streaming.display = True
-            self.streaming.update("[dim]⏳ Loading runtime... (first task only)[/]")
+            self.message_log.add_system_message("Loading runtime...")
             from harness_tui.cli import build_runtime
             self._runtime = await asyncio.to_thread(build_runtime)
             self._runtime_ready = True
-            self.streaming.clear_stream()
 
     @property
     def runtime(self):
         return self._runtime
 
     def _run_agent(self, task: str):
+        self.phase = "sending"
+        self._refresh_ui()
         if self._runtime is None and not self._runtime_ready:
             self.message_log.add_system_message("Waiting for LLM connection...")
         asyncio.create_task(self._run_agent_async(task))
 
     async def _run_agent_async(self, task: str):
         await self._ensure_runtime()
+        self.phase = "waiting"
+        self._refresh_ui()
         self.message_log.add_user_message(task)
         self.composer.disabled = True
         await self._execute(task)
 
     async def _execute(self, task: str):
         try:
-            seen_tool_results = 0
-            self.tool_trace = []
             stream_started = False
+            self.tool_trace = []
+            self.subagent_count = 0
+            self.phase = "running"
+            self._refresh_ui()
             async for event_type, data in self.runtime.astream_tokens(task, recursion_limit=30):
                 if event_type == "token":
                     token, full = data
-                    self.message_log._clear_reasoning()
+                    self.message_log._reasoning_buffer = ""
                     if not stream_started:
                         self.streaming.start_stream(self.message_log)
                         stream_started = True
@@ -411,7 +454,7 @@ class ChatScreen(Screen):
 
                 elif event_type == "tool_start":
                     tool_name, tool_args = data
-                    self.message_log._clear_reasoning()
+                    self.message_log._reasoning_buffer = ""
                     if stream_started:
                         self.streaming.finalize(self.message_log)
                     self.message_log.add_tool_call(tool_name, tool_args)
@@ -431,8 +474,11 @@ class ChatScreen(Screen):
 
                 elif event_type == "sub_done":
                     result = data
+                    self.subagent_count += 1
+                    self.total_tokens += result.total_tokens
+                    self.cost += result.cost
                     self.message_log.add_system_message(
-                        f"Sub-agent done: {result.step_count} steps, {result.total_tokens} tokens, ${result.cost:.6f}"
+                        f"Sub-agent done: {result.step_count} steps, {result.total_tokens} tok, ${result.cost:.6f}"
                     )
 
                 elif event_type == "sub_error":
@@ -451,14 +497,12 @@ class ChatScreen(Screen):
                         self.input_tokens = usage.get("input_tokens", 0) or self.input_tokens
                         self.output_tokens = usage.get("output_tokens", 0) or self.output_tokens
                         self.cost = self._estimate_cost(usage)
-                        self.cache_read = usage.get("cache_read_tokens", 0) or self.cache_read
-                        self.reasoning = usage.get("reasoning_tokens", 0) or self.reasoning
 
                 elif event_type == "error":
                     self.message_log.add_error(str(data))
 
                 elif event_type == "done":
-                    pass  # streaming stays visible until next input
+                    pass
 
                 self._refresh_ui()
 
@@ -467,5 +511,7 @@ class ChatScreen(Screen):
         except Exception as e:
             self.message_log.add_error(str(e))
         finally:
+            self.phase = "idle"
             self.composer.disabled = False
             self.composer.focus()
+            self._refresh_ui()

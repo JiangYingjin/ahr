@@ -14,6 +14,7 @@ class HarnessTUI(App):
         height: 1;
         background: $surface;
         padding: 0 1;
+        dock: top;
     }
 
     #main-area {
@@ -23,9 +24,13 @@ class HarnessTUI(App):
 
     #message-log {
         width: 1fr;
-        height: 1fr;
-        border: solid $primary;
+        height: 100%;
         padding: 0 1;
+        overflow-y: auto;
+    }
+
+    #message-log > Static {
+        margin: 0 0 1 0;
     }
 
     #sidebar {
@@ -41,13 +46,34 @@ class HarnessTUI(App):
     }
 
     #composer {
-        height: 3;
+        height: auto;
+        min-height: 3;
+        padding: 0 1;
+        layout: vertical;
     }
 
-    #bottom-bar {
+    #input-area {
+        height: 1;
+        min-height: 1;
+        max-height: 4;
+        border: none;
+        padding: 0;
+    }
+
+    #input-area:focus {
+        border: none;
+    }
+
+    #composer-hint {
+        height: 1;
+        color: $text;
+    }
+
+    #status-bar {
         height: 1;
         background: $surface;
         padding: 0 1;
+        dock: bottom;
     }
     """
 
