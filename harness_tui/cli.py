@@ -6,8 +6,12 @@ Usage:
   agent-harness run <task>    # One-shot execution
 """
 
+import os
 import sys
 import argparse
+
+# 禁用 langsmith 自动追踪（省 ~160ms 冷 import）
+os.environ.setdefault("LANGCHAIN_TRACING_V2", "false")
 
 
 def build_runtime():
