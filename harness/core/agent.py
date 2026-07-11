@@ -159,16 +159,31 @@ class Agent:
                 yield "agent_done", (current_text, state)
                 break
 
-            for tc in tc_list:
-                call_id = tc["id"]
-                if call_id in _prefetch_cache:
-                    tname, result = _prefetch_cache.pop(call_id)
-                else:
-                    result = await self._run_tool(tc["name"], tc["args"])
-                yield "tool_start", (tc["name"], tc["args"])
-                yield "tool_result", (tc["name"], result[:8000])
-                state["tool_results"] = state["tool_results"] + [{"tool": tc["name"], "content": result[:2000]}]
-                messages.append(ToolMessage(content=result[:8000], tool_call_id=call_id, name=tc["name"]))
+            if len(tc_list) > 1:
+                # Concurrent tool execution
+                async def _exec_one(tc):
+                    if tc["id"] in _prefetch_cache:
+                        tname, r = _prefetch_cache.pop(tc["id"])
+                    else:
+                        r = await self._run_tool(tc["name"], tc["args"])
+                    return tc, r
+                tasks = [_exec_one(tc) for tc in tc_list]
+                for tc, result in await asyncio.gather(*tasks):
+                    yield "tool_start", (tc["name"], tc["args"])
+                    yield "tool_result", (tc["name"], result)
+                    state["tool_results"] += [{"tool": tc["name"], "content": result[:2000]}]
+                    messages.append(ToolMessage(content=result, tool_call_id=tc["id"], name=tc["name"]))
+            else:
+                for tc in tc_list:
+                    call_id = tc["id"]
+                    if call_id in _prefetch_cache:
+                        tname, result = _prefetch_cache.pop(call_id)
+                    else:
+                        result = await self._run_tool(tc["name"], tc["args"])
+                    yield "tool_start", (tc["name"], tc["args"])
+                    yield "tool_result", (tc["name"], result)
+                    state["tool_results"] += [{"tool": tc["name"], "content": result[:2000]}]
+                    messages.append(ToolMessage(content=result, tool_call_id=call_id, name=tc["name"]))
 
             if self.context_manager:
                 self.context_manager.schedule_summarize(messages)
