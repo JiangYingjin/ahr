@@ -269,7 +269,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
     async for event_type, data in runtime.astream_events(task, thread_id=thread_id):
         if event_type == "token":
             if in_reasoning:
-                print("\n", flush=True)
+                print("", flush=True)
                 in_reasoning = False
             token, full = data
             if not stream_started:
@@ -279,29 +279,24 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
 
         elif event_type == "reasoning":
             if not in_reasoning:
-                print("\n  reasoning", flush=True)
+                print("\n  🧠 ", end="", flush=True)
                 in_reasoning = True
             print(f"{data}", end="", flush=True)
 
         elif event_type == "tool_start":
             if in_reasoning:
-                print("\n", flush=True)
+                print("", flush=True)
                 in_reasoning = False
             tool_name, tool_args = data
             tool_count += 1
-            print(f"\n  {tool_name}  #{tool_count}", flush=True)
-            if isinstance(tool_args, dict):
-                for k, v in tool_args.items():
-                    vs = str(v)[:80]
-                    print(f"    {k}: {vs}", flush=True)
-            else:
-                print(f"    {tool_args}", flush=True)
+            args_str = ", ".join(f"{k}={v!r}" for k, v in (tool_args or {}).items())
+            print(f"\n\n  🔧 {tool_name}({args_str})", flush=True)
 
         elif event_type == "tool_result":
             tool_name, content = data
             s = str(content)[:200].rstrip()
             for line in s.splitlines():
-                print(f"    {line}", flush=True)
+                print(f"     {line}", flush=True)
             if rec:
                 rec.record(ToolResult(
                     content=str(content)[:8000],
