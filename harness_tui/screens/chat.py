@@ -18,7 +18,6 @@ class MessageLog(VerticalScroll):
         super().__init__()
         self.id = "message-log"
         self.can_focus = False
-        self._reasoning_widget = None
         self._reasoning_buffer = ""
 
     def add_user_message(self, content: str):
@@ -39,25 +38,16 @@ class MessageLog(VerticalScroll):
 
     def _clear_reasoning(self):
         self._reasoning_buffer = ""
-        if self._reasoning_widget:
-            try:
-                self._reasoning_widget.remove()
-            except Exception:
-                pass
-            self._reasoning_widget = None
 
     def add_reasoning(self, token: str):
-        """Show accumulating reasoning tokens as a single dim line."""
+        """Show reasoning as dim text inside the streaming agent panel."""
         self._reasoning_buffer += token
         preview = self._reasoning_buffer[-200:]
-        text = Text(f"  🧠 {preview}", style="dim white")
-        if self._reasoning_widget:
-            self._reasoning_widget.update(text)
-        else:
-            self._reasoning_widget = Static(text)
-            self.mount(self._reasoning_widget)
-        if self._is_at_bottom():
-            self.scroll_end(animate=False)
+        if hasattr(self, "_stream_widget") and self._stream_widget:
+            self._stream_widget.update(Panel(
+                Text(f"[dim]{preview}[/]", style="dim white"),
+                title="Agent (thinking)", border_style="green"
+            ))
 
     def update_agent_stream(self, text: str):
         if hasattr(self, "_stream_widget") and self._stream_widget:
