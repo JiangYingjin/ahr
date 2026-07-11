@@ -113,7 +113,7 @@ def cmd_run(task: str):
             elif event_type == "sub_done":
                 result = data
                 total_tokens += result.total_tokens
-                print(f"\n  ⚙ sub-agent done: {result.step_count} steps, {result.total_tokens} tok", flush=True)
+                print(f"\n  ⚙ sub-agent done: {result.step_count:,} steps, {result.total_tokens:,} tok", flush=True)
 
             elif event_type == "sub_error":
                 print(f"\n  ⚙ sub-agent error: {data}", flush=True)
@@ -129,7 +129,7 @@ def cmd_run(task: str):
                 print(f"\n  ✗ Error: {data}", flush=True)
 
         print(f"\n\n─── DONE ──────────────────────────────────────────────")
-        print(f"  steps: {step_count}  |  tokens: {total_tokens}")
+        print(f"  steps: {step_count:,}  |  tokens: {total_tokens:,}")
         print(f"────────────────────────────────────────────────────────")
 
     asyncio.run(_run())

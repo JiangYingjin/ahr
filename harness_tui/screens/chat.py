@@ -205,18 +205,18 @@ class StatusBar(Static):
             left += f" [dim]· {subagent_count} agent{'s' if subagent_count > 1 else ''}[/]"
 
         if steps > 0:
-            left += f" [dim]· {steps} steps[/]"
+            left += f" [dim]· {steps:,} steps[/]"
 
         # Right: usage info
         right_parts = []
         if tokens > 0:
-            right_parts.append(f"[dim]{tokens} tok[/]")
+            right_parts.append(f"[dim]{tokens:,} tok[/]")
         if input_tokens > 0:
-            right_parts.append(f"[dim]in: {input_tokens}[/]")
+            right_parts.append(f"[dim]in: {input_tokens:,}[/]")
         if output_tokens > 0:
-            right_parts.append(f"[dim]out: {output_tokens}[/]")
+            right_parts.append(f"[dim]out: {output_tokens:,}[/]")
         if cache_read > 0:
-            right_parts.append(f"[dim]cache: {cache_read}[/]")
+            right_parts.append(f"[dim]cache: {cache_read:,}[/]")
         if cost > 0:
             if cost < 0.001:
                 right_parts.append(f"[dim]$~{cost:.6f}[/]")
@@ -237,8 +237,8 @@ class SidePanel(Static):
 
     def update_trace(self, step_count: int = 0, token_count: int = 0, tool_calls: list = None):
         lines = ["[bold]📋 Session[/]"]
-        lines.append(f"  Steps: {step_count}")
-        lines.append(f"  Tokens: {token_count}")
+        lines.append(f"  Steps: {step_count:,}")
+        lines.append(f"  Tokens: {token_count:,}")
         lines.append("")
         lines.append("[bold]🔧 Tools[/]")
         if tool_calls:
@@ -476,7 +476,7 @@ class ChatScreen(Screen):
                     self.total_tokens += result.total_tokens
                     self.cost += result.cost
                     self.message_log.add_system_message(
-                        f"Sub-agent done: {result.step_count} steps, {result.total_tokens} tok, ${result.cost:.6f}"
+                        f"Sub-agent done: {result.step_count:,} steps, {result.total_tokens:,} tok, ${result.cost:.6f}"
                     )
 
                 elif event_type == "sub_error":

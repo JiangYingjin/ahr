@@ -60,7 +60,7 @@ class TestWidgets:
         sp.update_trace(step_count=5, token_count=1000, tool_calls=["read_file", "write_file"])
         rendered = str(sp.render())
         assert "5" in rendered
-        assert "1000" in rendered
+        assert "1,000" in rendered
         assert "read_file" in rendered
 
     def test_transcript_messages(self):
