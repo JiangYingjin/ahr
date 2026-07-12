@@ -1,5 +1,7 @@
 """Sub-agent manager — spawns child Agent instances for delegated tasks."""
 
+import asyncio
+import json
 import os
 import random
 import threading
@@ -7,7 +9,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Optional
-from harness.core.types import HumanMessage, SystemMessage, ToolMessage, tool
+from harness.core.types import AIMessage, HumanMessage, SystemMessage, ToolMessage, tool
 from harness.llm import ChatModel
 from harness.tools.executor import ToolExecutor
 from harness.context.manager import ContextManager
@@ -63,13 +65,13 @@ class SubagentRuntime:
         return f"worker_{self._worker_counter}"
 
     def invoke(self, task: str, recursion_limit: int = 5) -> SubagentResult:
-        return self._run(task, recursion_limit)
+        return asyncio.run(self._arun(task, recursion_limit))
 
     async def astream(self, task: str, recursion_limit: int = 5):
         """Async generator that yields events for TUI visibility."""
         result = None
         try:
-            result = self._run(task, recursion_limit, event_callback=None)
+            result = await self._arun(task, recursion_limit)
         except Exception as e:
             result = SubagentResult(task=task, output=str(e), step_count=0, total_tokens=0, error=str(e))
 
@@ -78,8 +80,7 @@ class SubagentRuntime:
             yield "sub_tool_result", (entry["tool"], entry.get("result", "(done)"))
         yield "sub_done", result
 
-    def _run(self, task: str, recursion_limit: int = 5,
-             event_callback=None) -> SubagentResult:
+    async def _arun(self, task: str, recursion_limit: int = 5) -> SubagentResult:
         workspace = os.environ.get("AHR_WORKSPACE",
                                     str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
         wall = os.path.join(workspace, "wall")
@@ -112,7 +113,36 @@ class SubagentRuntime:
                 t0 = time.perf_counter()
                 llm_with_tools = self.llm.bind_tools(self.tool_executor._tools.values())
                 try:
-                    response = llm_with_tools.invoke(messages)
+                    accumulated = ""
+                    _tc_buffers: dict = {}
+                    async for chunk in llm_with_tools.astream(messages):
+                        if chunk.content:
+                            accumulated += chunk.content
+                        for tc in chunk.tool_call_chunks or []:
+                            idx = tc.get("index", 0)
+                            if idx not in _tc_buffers:
+                                _tc_buffers[idx] = {"name": "", "args": "", "id": ""}
+                            b = _tc_buffers[idx]
+                            if tc.get("id"): b["id"] = tc["id"]
+                            if tc.get("name"): b["name"] = tc["name"]
+                            if tc.get("args"): b["args"] += tc["args"]
+                    response = AIMessage(content=accumulated)
+                    tc_list = []
+                    for b in _tc_buffers.values():
+                        if b["name"] and b["id"] and b["args"]:
+                            try:
+                                tc_list.append({"name": b["name"], "args": json.loads(b["args"]), "id": b["id"]})
+                            except json.JSONDecodeError:
+                                pass
+                    if tc_list:
+                        response.tool_calls = tc_list
+                    um = getattr(self.llm, "_last_usage", {})
+                    if um:
+                        response.usage_metadata = {
+                            "input_tokens": um.get("prompt_tokens", 0),
+                            "output_tokens": um.get("completion_tokens", 0),
+                            "total_tokens": um.get("total_tokens", 0),
+                        }
                 except Exception as e:
                     if retry < llm_retries:
                         wait = (1.0 * (2 ** retry)) + random.uniform(0, 0.5)
