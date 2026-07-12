@@ -72,10 +72,11 @@ def _read_status(d: Path) -> tuple[str, int, int, int]:
         text = status_path.read_text().strip()
         parts = text.split()
         status = parts[0] if parts else "?"
-        step = _extract(parts, "step", int)
-        tokens = _extract(parts, "tokens", int)
+        events = _extract(parts, "events", int)
+        inp = _extract(parts, "prompt_tokens", int)
+        out = _extract(parts, "completion_tokens", int)
         tools = _extract(parts, "tool_calls", int)
-        return status, step, tokens, tools
+        return status, events, inp + out, tools
     except (OSError, ValueError):
         return "?", 0, 0, 0
 

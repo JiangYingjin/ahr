@@ -38,7 +38,7 @@ signal.signal(signal.SIGTERM, _request_stop)
 def _write_status(run_dir: Path, status: str, meta: dict):
     """Write live status line + update meta.json atomically."""
     parts = [status]
-    for k in ("step", "tokens", "tool_calls", "cost", "pending"):
+    for k in ("events", "tool_calls", "prompt_tokens", "completion_tokens", "cache_read_tokens", "cost", "pending"):
         v = meta.get(k)
         if v is not None:
             parts.append(f"{k}={v}")
@@ -99,7 +99,8 @@ def cmd_run(args: Namespace):
             stdout=open(run_dir / "run.log", "w"), stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
         )
-        _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""), "pid": proc.pid})
+        _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""), "pid": proc.pid,
+                               "events": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "tool_calls": 0})
         print(f"[background] PID: {proc.pid}")
         print(f"  run:   {run_dir}")
         print(f"  log:   {run_dir / 'run.log'}")
@@ -123,7 +124,8 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
     else:
         run_dir = _new_run_dir()
         events_path = run_dir / "events.jsonl"
-        _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", "")})
+        _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""),
+                               "events": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "tool_calls": 0})
 
     tee = _Tee(run_dir / "run.log")
 
@@ -155,10 +157,12 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
             print(f"  model:  {model}")
             meta = asyncio.run(_run_and_record(runtime, task, rec, run_dir=run_dir))
             rec.record(AgentDone(
-                steps=meta["step"],
-                total_tokens=meta["tokens"],
+                steps=0,
+                total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
                 tool_calls=meta["tool_calls"],
             ))
+            # events count = recorder count (includes the AgentDone just recorded)
+            meta["events"] = rec.count
             _write_status(run_dir, "done", meta)
         finally:
             print()
@@ -313,7 +317,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
     tool_args: dict[str, str] = {}
     in_reasoning = False
     stream_started = False
-    meta = {"step": 0, "tokens": 0, "tool_calls": 0, "cost": 0}
+    meta = {"events": 0, "tool_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "cost": 0}
 
     async for event_type, data in runtime.astream_events(task, thread_id=thread_id):
         if _run_stop:
@@ -385,7 +389,15 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
             step_count += 1
             usage = d.get("usage", {}) or {}
             meta["step"] = step_count
-            meta["tokens"] += usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
+            u = d.get("usage", {}) or {}
+            pt = u.get("prompt_tokens", 0) or u.get("input_tokens", 0)
+            ct = u.get("completion_tokens", 0) or u.get("output_tokens", 0)
+            cr = u.get("cache_read_tokens", 0)
+            meta["prompt_tokens"] += pt
+            meta["completion_tokens"] += ct
+            meta["cache_read_tokens"] += cr
+            if run_dir:
+                _write_status(run_dir, "running", meta)
             if run_dir:
                 _write_status(run_dir, "running", meta)
 
