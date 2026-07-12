@@ -125,7 +125,21 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
         run_dir = _new_run_dir()
         events_path = run_dir / "events.jsonl"
         _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""),
-                               "events": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
+                               "events": 0, "prompt_tokens": 0, "completion_tokens": 0,
+                               "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
+
+    # Update model from the actual LLM (env var fallback is often empty)
+    llm = getattr(runtime, "llm", None)
+    real_model = getattr(llm, "model_name", "") if llm else ""
+    if real_model:
+        meta_path = run_dir / "meta.json"
+        if meta_path.exists():
+            try:
+                m = json.loads(meta_path.read_text())
+                m["model"] = real_model
+                meta_path.write_text(json.dumps(m, ensure_ascii=False))
+            except (json.JSONDecodeError, OSError):
+                pass
 
     tee = _Tee(run_dir / "run.log")
 
