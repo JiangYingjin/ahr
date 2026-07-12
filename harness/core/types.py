@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional, Protocol, get_type_hints
+from typing import Any, Callable, Optional, Protocol, Union, get_type_hints
 import inspect
 
 
@@ -99,6 +99,13 @@ def _infer_schema(func: Callable) -> dict:
 
 
 def _pytype_to_jsonschema(t: type) -> dict:
+    # Handle Optional[X] → Union[X, None]
+    origin = getattr(t, "__origin__", None)
+    if origin is Union:
+        args = getattr(t, "__args__", [])
+        non_none = [a for a in args if a is not type(None)]
+        if non_none:
+            return _pytype_to_jsonschema(non_none[0])
     if t is str:
         return {"type": "string"}
     if t is int:
@@ -107,7 +114,7 @@ def _pytype_to_jsonschema(t: type) -> dict:
         return {"type": "number"}
     if t is bool:
         return {"type": "boolean"}
-    if getattr(t, "__origin__", None) is list:
+    if origin is list:
         item_type = getattr(t, "__args__", [str])[0]
         return {"type": "array", "items": _pytype_to_jsonschema(item_type)}
     return {"type": "string"}
