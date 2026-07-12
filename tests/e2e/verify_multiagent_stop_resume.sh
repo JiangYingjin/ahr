@@ -55,7 +55,8 @@ print(f"  ✅ {oks}/{len(by_tid)} threads seq 正确")
 PYEOF
 
 echo -e "\n═══ Step 4: Resume ════════════════════════════════"
-ahr resume "$RUN" "继续收集剩余结果" 2>&1 | tail -1
+echo "  (等待 resume 完成，子 Agent 重跑需要约 15 秒...)"
+ahr resume "$RUN" 2>&1
 sleep 2
 N3=$(wc -l < "$LOGDIR/$RUN/events.jsonl" 2>/dev/null || echo 0)
 S2=$(cat "$LOGDIR/$RUN/status" 2>/dev/null || echo "?")

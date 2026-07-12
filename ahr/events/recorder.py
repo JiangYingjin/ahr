@@ -195,7 +195,9 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
             if tc.get("id") not in tool_ids_after:
                 pending_tool_calls.append(tc)
 
-    # Strip orphaned tool_calls so LLM state is clean for resume
+    # Strip orphaned tool_calls — run AFTER resume re-executes pending ones
+    # (resume.py appends ToolMessages first, then this stripping runs harmlessly
+    #  because the re-executed tools now have matching ToolMessages)
     for i, m in enumerate(messages):
         if not isinstance(m, AIMessage) or not m.tool_calls:
             continue
@@ -206,6 +208,11 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
                 break
             if isinstance(n, ToolMessage) and hasattr(n, "tool_call_id"):
                 tool_ids_after.add(n.tool_call_id)
+        # Don't strip if there are pending tool_calls to re-execute
+        # (they will add matching ToolMessages)
+        orphaned = [tc for tc in m.tool_calls if tc.get("id") not in tool_ids_after]
+        if orphaned and any(tc.get("id") in {p.get("id") for p in pending_tool_calls} for tc in orphaned):
+            continue  # keep them — resume will re-execute and add ToolMessages
         m.tool_calls = [tc for tc in m.tool_calls if tc.get("id") in tool_ids_after]
         if not m.tool_calls:
             m.tool_calls = None
