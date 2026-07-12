@@ -69,11 +69,11 @@ def main():
 
     # ── 1. 提交后台任务 ──────────────────────────────────────────
     print(f"\n═══ Step 1: 提交后台任务 (sleep 15) ════════════════════")
-    out, _, rc = sh(f"ahr run '输出hello' --bg", timeout=10)
+    out, _, rc = sh(f"ahr run '用bash运行: sleep 15 && TZ=Asia/Shanghai date' --bg", timeout=10)
     assert rc == 0, f"bg 提交失败: {out}"
     run_dir = latest_run()
     print(f"  run: {run_dir.name}  pid: {run_dir.name}")
-    time.sleep(2)
+    time.sleep(8)
 
     # ── 2. Stop ────────────────────────────────────────────────────
     print(f"\n═══ Step 2: Stop ════════════════════════════════════════")

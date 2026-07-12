@@ -11,8 +11,8 @@ ok() { PASS=$((PASS+1)); echo "  ✅ $1"; }
 ng() { FAIL=$((FAIL+1)); echo "  ❌ $1"; }
 
 echo "═══ Step 1: 提交后台任务 ═══════════════════════"
-ahr run "输出hello" --bg 2>&1 | head -1
-sleep 2
+ahr run "用bash运行：sleep 15 && TZ=Asia/Shanghai date" --bg 2>&1 | head -1
+sleep 8
 RUN=$(ls -t "$LOGDIR" | head -1)
 echo "  run: $RUN"
 

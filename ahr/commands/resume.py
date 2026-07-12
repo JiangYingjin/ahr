@@ -30,7 +30,7 @@ def cmd_resume(args):
 
     print(f"  resume {args.run_id}  step={state.get('step_count',0)}  msg=\"{args.task}\"")
 
-    with EventRecorder(str(events_path)) as rec:
+    with EventRecorder(str(events_path), flush_interval=5) as rec:
         rec.record(UserMessage(content=args.task), thread_id="main")
         tee = _Tee(run_dir / "run.log", append=True)
         old_stdout = sys.stdout
