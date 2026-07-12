@@ -27,14 +27,15 @@ def cmd_show(args):
         print()
     print(f"  Model:     {model}")
     print(f"  Created:   {created}")
-    print(f"  Steps:     {step}  |  Tokens: {tokens:,}  |  Tools: {tools}")
-
-    # Event count
+    # Event & token summary
     events_path = _find_events(run_dir)
-    if events_path and events_path.exists():
-        n = sum(1 for _ in open(events_path) if _.strip())
-        threads = _count_threads(events_path)
-        print(f"  Events:    {n}  ({threads})")
+    event_count = sum(1 for _ in open(events_path) if _.strip()) if events_path and events_path.exists() else 0
+    print(f"  Events:    {event_count}  |  Tokens: {tokens:,}  |  Tools: {tools}")
+
+    # Thread info
+    threads = _count_threads(events_path) if events_path and events_path.exists() else ""
+    if threads:
+        print(f"  Threads:   {threads}")
 
     # Pending approvals
     pending_dir = run_dir / "pending"

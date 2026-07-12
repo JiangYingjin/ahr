@@ -1,4 +1,4 @@
-"""ahr approve — approve/reject pending tool calls in a run."""
+"""ahr approve — approve pending tool calls in a run."""
 
 import json
 import os
@@ -24,18 +24,10 @@ def cmd_approve(args):
         print(f"  (no pending approvals)")
         return
 
-    # Parse --id into 1-based indices
-    if args.id:
-        target = set()
-        for p in args.id.split(","):
-            p = p.strip()
-            if p.isdigit():
-                target.add(int(p))
-    else:
-        target = set()
+    target = _parse_ids(args.id) if args.id else set()
 
-    # List pending if no --id and not --reject
-    if not args.id and not args.reject:
+    # List mode
+    if not args.id:
         print(f"  Run {args.run_id} ({len(pending)} pending):\n")
         for idx, f in enumerate(pending, 1):
             req = json.loads(f.read_text())
@@ -45,20 +37,21 @@ def cmd_approve(args):
             print(f"    [{idx}]  🔧  {tool}({args_s})  {reason}")
         print(f"  → ahr approve {args.run_id}              (approve all)")
         print(f"  → ahr approve {args.run_id} --id 2,3      (approve specific)")
-        print(f"  → ahr approve {args.run_id} --reject      (reject all)")
+        print(f"  → ahr reject  {args.run_id}              (reject all)")
         return
 
-    # Process approvals
     n = 0
     for idx, f in enumerate(pending, 1):
         if target and idx not in target:
             continue
-        decision = "reject" if args.reject else "once"
-        feedback = args.feedback or ("rejected" if args.reject else "approved (cli)")
         (f.parent / f"{f.stem}.decision").write_text(
-            json.dumps({"decision": decision, "feedback": feedback}, ensure_ascii=False))
+            json.dumps({"decision": "once", "feedback": args.feedback or "approved (cli)"},
+                       ensure_ascii=False))
         f.unlink()
         n += 1
 
-    verdict = "rejected" if args.reject else "approved"
-    print(f"  ✅ {n} pending tool(s) {verdict}")
+    print(f"  ✅ {n} pending tool(s) approved")
+
+
+def _parse_ids(s: str) -> set[int]:
+    return {int(p.strip()) for p in s.split(",") if p.strip().isdigit()}

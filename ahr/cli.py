@@ -8,6 +8,7 @@ from ahr.commands.tui import cmd_tui
 from ahr.commands.debug import cmd_debug
 from ahr.commands.ps import cmd_ps
 from ahr.commands.approve import cmd_approve
+from ahr.commands.reject import cmd_reject
 from ahr.commands.show import cmd_show
 
 
@@ -31,8 +32,12 @@ def main():
     approve_p = sub.add_parser("approve", help="Approve/reject pending tool calls")
     approve_p.add_argument("run_id", help="Run directory name")
     approve_p.add_argument("--id", help="Index or comma-separated indices (e.g. 1,3,5)")
-    approve_p.add_argument("--reject", action="store_true", help="Reject instead of approve")
     approve_p.add_argument("--feedback", help="Optional feedback message")
+
+    reject_p = sub.add_parser("reject", help="Reject pending tool calls")
+    reject_p.add_argument("run_id", help="Run directory name")
+    reject_p.add_argument("--id", help="Index or comma-separated indices")
+    reject_p.add_argument("--feedback", help="Optional feedback message")
 
     show_p = sub.add_parser("show", help="Detailed view of a single run")
     show_p.add_argument("run_id", help="Run directory name")
@@ -50,6 +55,8 @@ def main():
         cmd_ps(args)
     elif args.command == "approve":
         cmd_approve(args)
+    elif args.command == "reject":
+        cmd_reject(args)
     elif args.command == "show":
         cmd_show(args)
     elif args.command == "debug":
