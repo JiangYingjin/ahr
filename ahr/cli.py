@@ -28,11 +28,10 @@ def main():
     sub.add_parser("ps", help="List runs with live status")
 
     approve_p = sub.add_parser("approve", help="Approve/reject pending tool calls")
-    approve_p.add_argument("run_id", help="Run directory name to approve")
-    approve_p.add_argument("--all", action="store_true", help="Approve all pending")
+    approve_p.add_argument("run_id", help="Run directory name")
+    approve_p.add_argument("--id", help="Index or comma-separated indices (e.g. 1,3,5)")
     approve_p.add_argument("--reject", action="store_true", help="Reject instead of approve")
     approve_p.add_argument("--feedback", help="Optional feedback message")
-    approve_p.add_argument("--approve-id", help="Specific pending ID to approve")
 
     debug_p = sub.add_parser("debug", help="Inspect runtime internals")
     debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime"],

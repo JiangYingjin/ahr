@@ -24,31 +24,41 @@ def cmd_approve(args):
         print(f"  (no pending approvals)")
         return
 
-    if args.all:
-        for f in pending:
-            decision = {"decision": "once" if not args.reject else "reject",
-                        "feedback": args.feedback or "approved (batch)"}
-            (f.parent / f.name.replace(".json", ".decision")).write_text(
-                json.dumps(decision, ensure_ascii=False))
-            f.unlink()
-        print(f"  ✅ {len(pending)} pending tools {'approved' if not args.reject else 'rejected'}")
+    # Parse --id into 1-based indices
+    if args.id:
+        target = set()
+        for p in args.id.split(","):
+            p = p.strip()
+            if p.isdigit():
+                target.add(int(p))
+    else:
+        target = set()
+
+    # List pending if no --id and not --reject
+    if not args.id and not args.reject:
+        print(f"  Run {args.run_id} ({len(pending)} pending):\n")
+        for idx, f in enumerate(pending, 1):
+            req = json.loads(f.read_text())
+            tool = req.get("tool", "?")
+            reason = req.get("reason", "")
+            args_s = str(req.get("args", {}))[:80]
+            print(f"    [{idx}]  🔧  {tool}({args_s})  {reason}")
+        print(f"  → ahr approve {args.run_id}              (approve all)")
+        print(f"  → ahr approve {args.run_id} --id 2,3      (approve specific)")
+        print(f"  → ahr approve {args.run_id} --reject      (reject all)")
         return
 
-    # Show pending
-    print(f"  Pending approvals for {args.run_id}:")
-    for f in pending:
-        req = json.loads(f.read_text())
-        tool = req.get("tool", "?")
-        reason = req.get("reason", "")
-        args_preview = str(req.get("args", {}))[:80]
-        call_id = f.stem
-        print(f"    [{call_id[:8]}] {tool}({args_preview})  {reason}")
+    # Process approvals
+    n = 0
+    for idx, f in enumerate(pending, 1):
+        if target and idx not in target:
+            continue
+        decision = "reject" if args.reject else "once"
+        feedback = args.feedback or ("rejected" if args.reject else "approved (cli)")
+        (f.parent / f"{f.stem}.decision").write_text(
+            json.dumps({"decision": decision, "feedback": feedback}, ensure_ascii=False))
+        f.unlink()
+        n += 1
 
-    if args.approve_id:
-        f = pending_dir / f"{args.approve_id}.json"
-        if f.exists():
-            decision = {"decision": "once", "feedback": args.feedback or ""}
-            (f.parent / f"{args.approve_id}.decision").write_text(
-                json.dumps(decision, ensure_ascii=False))
-            f.unlink()
-            print(f"  ✅ approved {args.approve_id}")
+    verdict = "rejected" if args.reject else "approved"
+    print(f"  ✅ {n} pending tool(s) {verdict}")
