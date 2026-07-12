@@ -5,10 +5,10 @@ import os
 import sys
 from pathlib import Path
 
-from ahr.events.schema import UserMessage
+from ahr.events.schema import AgentDone, UserMessage
 from ahr.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
-from ahr.commands.run import _find_events, _run_and_record, _write_status
+from ahr.commands.run import _count_existing_lines, _find_events, _run_and_record, _write_status
 from harness.core.types import ToolMessage
 
 
@@ -59,13 +59,22 @@ def cmd_resume(args):
         old_stdout = sys.stdout
         sys.stdout = tee
         try:
-            meta = asyncio.run(_run_and_record(runtime, task, rec,
+            _, meta = asyncio.run(_run_and_record(runtime, task, rec,
                                                thread_id=tid, run_dir=run_dir))
+            extra = 1 if task else 0
+            rec.record(AgentDone(
+                events=meta["events"] + extra,
+                tool_calls=meta["tool_calls"],
+                total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
+            ))
         finally:
             print()
             sys.stdout = old_stdout
             tee.close()
-        _write_status(run_dir, "done", meta)
+        rec.flush()
+        actual = _count_existing_lines(events_path)
+        total_tc = meta.get("tool_calls", 0) + len(pending_tc) if pending_tc else meta.get("tool_calls", 0)
+        _write_status(run_dir, "done", {"events": actual, "tool_calls": total_tc})
 
 
 class _Tee:

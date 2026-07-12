@@ -58,7 +58,6 @@ def _write_status(run_dir: Path, status: str, meta: dict):
         current = json.loads(meta_path.read_text())
         current.update(meta)
         current["status"] = status
-        # Remove legacy fields
         current.pop("step", None)
         meta_path.write_text(json.dumps(current, ensure_ascii=False))
 
@@ -77,7 +76,8 @@ def _new_run_dir() -> Path:
 
 def _write_meta(run_dir: Path, info: dict):
     (run_dir / "meta.json").write_text(
-        json.dumps({**info, "created_at": datetime.now().astimezone().isoformat()},
+        json.dumps({**info, "event_version": 1,
+                    "created_at": datetime.now().astimezone().isoformat()},
                    ensure_ascii=False)
     )
 
@@ -181,9 +181,9 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
             rec.record(UserMessage(content=task))
             print(f"  task:   {task}")
             print(f"  model:  {model}")
-            meta = asyncio.run(_run_and_record(runtime, task, rec, run_dir=run_dir))
+            _, meta = asyncio.run(_run_and_record(runtime, task, rec, run_dir=run_dir))
             rec.record(AgentDone(
-                steps=0,
+                events=meta["events"],
                 total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
                 tool_calls=meta["tool_calls"],
             ))
@@ -218,16 +218,18 @@ def _cmd_resume(run_dir: Path, task: str):
         try:
             if task:
                 rec.record(UserMessage(content=task))
-            step_count = asyncio.run(_run_and_record(runtime, task or "continue", rec, thread_id))
+            _, meta = asyncio.run(_run_and_record(runtime, task or "continue", rec, thread_id, run_dir=run_dir))
             rec.record(AgentDone(
-                steps=step_count + state.get("step_count", 0),
-                tool_calls=_last_tool_calls(runtime) + state.get("tool_calls", 0),
-                total_tokens=_last_tokens(runtime) + state.get("total_tokens", 0),
+                events=meta["events"] + 1,  # +1 for UserMessage just recorded
+                tool_calls=meta["tool_calls"],
+                total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
             ))
         finally:
             print()
             sys.stdout = old_stdout
     print(f"  +{rec.count} events → {events_path}")
+    meta = {"events": _count_existing_lines(events_path)}
+    _write_status(run_dir, "done", meta)
 
 
 def _cmd_fork(source_path: Path, at: str, task: str):
@@ -270,16 +272,18 @@ def _cmd_fork(source_path: Path, at: str, task: str):
         sys.stdout = tee
         try:
             rec.record(UserMessage(content=task))
-            step_count = asyncio.run(_run_and_record(runtime, task, rec, "fork"))
+            _, meta = asyncio.run(_run_and_record(runtime, task, rec, "fork"))
             rec.record(AgentDone(
-                steps=step_count + state.get("step_count", 0),
-                tool_calls=_last_tool_calls(runtime) + state.get("tool_calls", 0),
-                total_tokens=_last_tokens(runtime) + state.get("total_tokens", 0),
+                events=meta["events"] + 1,
+                tool_calls=meta["tool_calls"],
+                total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
             ))
         finally:
             print()
             sys.stdout = old_stdout
     print(f"  {rec.count} events → {new_events}")
+    meta = {"events": _count_existing_lines(new_events)}
+    _write_status(new_dir, "done", meta)
 
 
 def _cmd_replay(replay_path: str):
@@ -320,33 +324,17 @@ class _Tee:
         self._f.close()
 
 
-def _last_tokens(runtime) -> int:
-    llm = getattr(runtime, "llm", None)
-    if llm and hasattr(llm, "_last_usage"):
-        u = llm._last_usage
-        return u.get("input_tokens", 0) + u.get("completion_tokens", 0)
-    return 0
-
-
-def _last_tool_calls(runtime) -> int:
-    s = getattr(runtime, "_sessions", None)
-    if s and "cli_run" in s:
-        return len(s["cli_run"]["state"].get("tool_results", []))
-    # fallback: count from astream events
-    return 0
-
-
 async def _run_and_record(runtime, task: str, rec: EventRecorder,
-                          thread_id: str = "cli_run", run_dir: Optional[Path] = None) -> dict:
+                          thread_id: str = "cli_run", run_dir: Optional[Path] = None) -> tuple[int, dict]:
     """Run astream_events and record tool calls + results."""
 
-    import time
     step_count = 0
     tool_count = 0
     tool_ids: dict[str, int] = {}
     tool_args: dict[str, str] = {}
     in_reasoning = False
     stream_started = False
+    event_count = 0
     meta = {"events": 0, "tool_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "cost": 0}
 
     async for event_type, data in runtime.astream_events(task, thread_id=thread_id):
@@ -399,8 +387,10 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
                     tool_call_id=call_id,
                     success=not str(content).startswith("Error"),
                 ))
+                event_count += 1
             meta["tool_calls"] += 1
             if run_dir:
+                meta["events"] = event_count
                 _write_status(run_dir, "running", meta)
 
         elif event_type == "llm_response":
@@ -412,6 +402,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
                     usage=d.get("usage", {}),
                     model=d.get("model", ""),
                 ))
+                event_count += 1
                 # Flush immediately so llm_response is on disk before any
                 # concurrent tool execution writes worker events
                 if d.get("tool_calls"):
@@ -431,8 +422,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
             cd = u.get("cost_details", {}) or {}
             meta["cost"] = meta.get("cost", 0) + cd.get("upstream_inference_cost", 0)
             if run_dir:
-                _write_status(run_dir, "running", meta)
-            if run_dir:
+                meta["events"] = event_count
                 _write_status(run_dir, "running", meta)
 
-    return meta
+    return step_count, meta
