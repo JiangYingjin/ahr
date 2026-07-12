@@ -1,6 +1,7 @@
 """Sub-agent manager — spawns child Agent instances for delegated tasks."""
 
 import os
+import random
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,7 +108,7 @@ class SubagentRuntime:
                     response = llm_with_tools.invoke(messages)
                 except Exception as e:
                     if retry < llm_retries:
-                        wait = 1.0 * (2 ** retry)
+                        wait = (1.0 * (2 ** retry)) + random.uniform(0, 0.5)
                         time.sleep(wait)
                         continue
                     return SubagentResult(
@@ -122,7 +123,7 @@ class SubagentRuntime:
                     if any(kw in c for kw in ["api error", "provider returned error",
                                                "error\":", "error message", "bad request"]):
                         if retry < llm_retries:
-                            wait = 1.0 * (2 ** retry)
+                            wait = (1.0 * (2 ** retry)) + random.uniform(0, 0.5)
                             time.sleep(wait)
                             continue
                         return SubagentResult(
