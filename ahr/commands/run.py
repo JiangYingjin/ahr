@@ -38,7 +38,7 @@ signal.signal(signal.SIGTERM, _request_stop)
 def _write_status(run_dir: Path, status: str, meta: dict):
     """Write live status line + update meta.json atomically."""
     parts = [status]
-    for k in ("events", "tool_calls", "prompt_tokens", "completion_tokens", "cache_read_tokens", "cost", "pending"):
+    for k in ("events", "tool_calls", "prompt_tokens", "completion_tokens", "cache_read_tokens", "input_tokens", "cache_rate", "cost", "pending"):
         v = meta.get(k)
         if v is not None:
             parts.append(f"{k}={v}")
@@ -100,7 +100,7 @@ def cmd_run(args: Namespace):
             stdin=subprocess.DEVNULL,
         )
         _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""), "pid": proc.pid,
-                               "events": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "tool_calls": 0})
+                               "events": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
         print(f"[background] PID: {proc.pid}")
         print(f"  run:   {run_dir}")
         print(f"  log:   {run_dir / 'run.log'}")
@@ -125,7 +125,7 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
         run_dir = _new_run_dir()
         events_path = run_dir / "events.jsonl"
         _write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""),
-                               "events": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "tool_calls": 0})
+                               "events": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
 
     tee = _Tee(run_dir / "run.log")
 
@@ -317,7 +317,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
     tool_args: dict[str, str] = {}
     in_reasoning = False
     stream_started = False
-    meta = {"events": 0, "tool_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "cost": 0}
+    meta = {"events": 0, "tool_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "cost": 0}
 
     async for event_type, data in runtime.astream_events(task, thread_id=thread_id):
         if _run_stop:
@@ -396,6 +396,8 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
             meta["prompt_tokens"] += pt
             meta["completion_tokens"] += ct
             meta["cache_read_tokens"] += cr
+            meta["input_tokens"] = meta["prompt_tokens"] - meta["cache_read_tokens"]
+            meta["cache_rate"] = round(meta["cache_read_tokens"] / meta["prompt_tokens"], 4) if meta["prompt_tokens"] else 0
             if run_dir:
                 _write_status(run_dir, "running", meta)
             if run_dir:
