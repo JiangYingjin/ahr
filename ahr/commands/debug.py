@@ -72,7 +72,7 @@ def _debug_model(runtime):
     print("── MODEL ──────────────────────────────────────")
     llm = getattr(runtime, "llm", None)
     if llm:
-        model = getattr(llm, "model", "?")
+        model = getattr(llm, "model_name", "?")
         base = getattr(llm, "base_url", None)
         key = os.environ.get("OPENAI_API_KEY", "")[:8] + "..." if os.environ.get("OPENAI_API_KEY") else "(not set)"
         print(f"  model:      {model}")
