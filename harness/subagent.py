@@ -2,6 +2,7 @@
 
 import os
 import random
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,6 +44,19 @@ class SubagentRuntime:
         self.context_manager = context_manager
         self.event_sink = event_sink
         self._worker_counter = 0
+        self._worker_lock = threading.Lock()
+
+    def _spawn(self, task: str, tools: list) -> str:
+        """Atomically assign worker_id and record session_init."""
+        with self._worker_lock:
+            self._worker_counter += 1
+            worker_id = f"worker_{self._worker_counter}"
+        if self.event_sink:
+            self.event_sink(worker_id, {
+                "type": "session_init", "system_prompt": task,
+                "tools": tools,
+            })
+        return worker_id
 
     def _next_worker_id(self) -> str:
         self._worker_counter += 1
@@ -84,15 +98,8 @@ class SubagentRuntime:
         output_tokens = 0
         cost = 0.0
         tool_log = []
-        worker_id = self._next_worker_id() if self.event_sink else ""
+        worker_id = self._spawn(task, list(self.tool_executor._tools.keys())) if self.event_sink else ""
         llm_retries = 3
-
-        # Record session_init
-        if self.event_sink:
-            self.event_sink(worker_id, {
-                "type": "session_init", "system_prompt": task,
-                "tools": [t.name for t in self.tool_executor._tools.values()],
-            })
 
         for _ in range(recursion_limit):
             step_count += 1

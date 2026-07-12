@@ -19,8 +19,16 @@ from ahr.factory import build_runtime
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
 
-# SIGTERM → SystemExit → with block __exit__ → EventRecorder flush
-signal.signal(signal.SIGTERM, lambda s, f: sys.exit(128 + s))
+_run_stop = False
+
+
+def _request_stop(signum, frame):
+    """Signal handler: set flag for clean shutdown instead of sys.exit."""
+    global _run_stop
+    _run_stop = True
+
+
+signal.signal(signal.SIGTERM, _request_stop)
 
 
 # ── Status / Meta helpers ──────────────────────────────────────
@@ -307,6 +315,8 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
     meta = {"step": 0, "tokens": 0, "tool_calls": 0, "cost": 0}
 
     async for event_type, data in runtime.astream_events(task, thread_id=thread_id):
+        if _run_stop:
+            break
         if event_type == "token":
             if in_reasoning:
                 print("", flush=True)
