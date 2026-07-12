@@ -66,7 +66,29 @@ class EventRecorder:
     def __enter__(self):
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.path, "a", encoding="utf-8")
+        # Scan existing file to initialize seq from existing events
+        self._seq = self._scan_existing()
         return self
+
+    def _scan_existing(self) -> dict[str, int]:
+        """Read existing file to find the max seq per thread for append."""
+        seq: dict[str, int] = defaultdict(int)
+        if not os.path.exists(self.path):
+            return seq
+        try:
+            with open(self.path) as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    e = json.loads(line)
+                    tid = e.get("thread_id", "main")
+                    s = e.get("seq", 0)
+                    if s > seq.get(tid, 0):
+                        seq[tid] = s
+        except (json.JSONDecodeError, OSError):
+            pass
+        return seq
 
     def __exit__(self, *args):
         self.flush()
