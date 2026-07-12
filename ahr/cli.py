@@ -6,6 +6,8 @@ import sys
 from ahr.commands.run import cmd_run
 from ahr.commands.tui import cmd_tui
 from ahr.commands.debug import cmd_debug
+from ahr.commands.ps import cmd_ps
+from ahr.commands.approve import cmd_approve
 
 
 def main():
@@ -23,6 +25,15 @@ def main():
 
     sub.add_parser("tui", help="Interactive TUI (experimental, feature-frozen)")
 
+    sub.add_parser("ps", help="List runs with live status")
+
+    approve_p = sub.add_parser("approve", help="Approve/reject pending tool calls")
+    approve_p.add_argument("run_id", help="Run directory name to approve")
+    approve_p.add_argument("--all", action="store_true", help="Approve all pending")
+    approve_p.add_argument("--reject", action="store_true", help="Reject instead of approve")
+    approve_p.add_argument("--feedback", help="Optional feedback message")
+    approve_p.add_argument("--approve-id", help="Specific pending ID to approve")
+
     debug_p = sub.add_parser("debug", help="Inspect runtime internals")
     debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime"],
                          help="What to inspect")
@@ -32,6 +43,10 @@ def main():
         cmd_run(args)
     elif args.command == "tui":
         cmd_tui()
+    elif args.command == "ps":
+        cmd_ps(args)
+    elif args.command == "approve":
+        cmd_approve(args)
     elif args.command == "debug":
         cmd_debug(args)
     else:

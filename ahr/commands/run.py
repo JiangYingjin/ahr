@@ -19,6 +19,25 @@ from ahr.factory import build_runtime
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
 
 
+# ── Status / Meta helpers ──────────────────────────────────────
+
+
+def _write_status(run_dir: Path, status: str, meta: dict):
+    """Write live status line + update meta.json atomically."""
+    parts = [status]
+    for k in ("step", "tokens", "tool_calls", "cost", "pending"):
+        v = meta.get(k)
+        if v is not None:
+            parts.append(f"{k}={v}")
+    (run_dir / "status").write_text("  ".join(parts))
+    meta_path = run_dir / "meta.json"
+    if meta_path.exists():
+        current = json.loads(meta_path.read_text())
+        current.update(meta)
+        current["status"] = status
+        meta_path.write_text(json.dumps(current, ensure_ascii=False))
+
+
 # ── Path helpers ──────────────────────────────────────────────
 
 
@@ -119,12 +138,13 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
             rec.record(UserMessage(content=task))
             print(f"  task:   {task}")
             print(f"  model:  {model}")
-            step_count = asyncio.run(_run_and_record(runtime, task, rec))
+            meta = asyncio.run(_run_and_record(runtime, task, rec, run_dir=run_dir))
             rec.record(AgentDone(
-                steps=step_count,
-                total_tokens=_last_tokens(runtime),
-                tool_calls=_last_tool_calls(runtime),
+                steps=meta["step"],
+                total_tokens=meta["tokens"],
+                tool_calls=meta["tool_calls"],
             ))
+            _write_status(run_dir, "done", meta)
         finally:
             print()
             sys.stdout = old_stdout
@@ -268,7 +288,7 @@ def _last_tool_calls(runtime) -> int:
 
 
 async def _run_and_record(runtime, task: str, rec: EventRecorder,
-                          thread_id: str = "cli_run") -> int:
+                          thread_id: str = "cli_run", run_dir: Optional[Path] = None) -> dict:
     """Run astream_events and record tool calls + results."""
 
     import time
@@ -278,6 +298,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
     tool_args: dict[str, str] = {}
     in_reasoning = False
     stream_started = False
+    meta = {"step": 0, "tokens": 0, "tool_calls": 0, "cost": 0}
 
     async for event_type, data in runtime.astream_events(task, thread_id=thread_id):
         if event_type == "token":
@@ -327,6 +348,9 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
                     tool_call_id=f"call_{time.time_ns()}",
                     success=not str(content).startswith("Error"),
                 ))
+            meta["tool_calls"] += 1
+            if run_dir:
+                _write_status(run_dir, "running", meta)
 
         elif event_type == "llm_response":
             d = data
@@ -338,5 +362,10 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
                     model=d.get("model", ""),
                 ))
             step_count += 1
+            usage = d.get("usage", {}) or {}
+            meta["step"] = step_count
+            meta["tokens"] += usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
+            if run_dir:
+                _write_status(run_dir, "running", meta)
 
-    return step_count
+    return meta
