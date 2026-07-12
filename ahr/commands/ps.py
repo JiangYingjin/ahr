@@ -20,8 +20,8 @@ def cmd_ps(args):
         return
 
     pid_file = Path("/proc/self")
-    print(f"  {'PID':>7}  {'RUN':32s}  {'STATUS':20s}  {'STEP':>4}  {'TOKENS':>7}  {'TOOLS':>4}")
-    print(f"  {'─'*7}  {'─'*32}  {'─'*20}  {'─'*4}  {'─'*7}  {'─'*4}")
+    print(f"  {'PID':>7}  {'RUN':32s}  {'STATUS':20s}  {'EVENTS':>6}  {'TOKENS':>9}  {'TOOLS':>4}")
+    print(f"  {'─'*7}  {'─'*32}  {'─'*20}  {'─'*6}  {'─'*9}  {'─'*4}")
 
     for d in dirs[:20]:
         if not d.is_dir():
@@ -29,7 +29,26 @@ def cmd_ps(args):
         meta = _read_meta(d)
         status, step, tokens, tools = _read_status(d)
         pid = meta.get("pid", "?")
-        print(f"  {str(pid):>7}  {d.name:32s}  {status:20s}  {step:>4}  {str(tokens):>7}  {str(tools):>4}")
+        events_count = _count_events(d)
+        print(f"  {str(pid):>7}  {d.name:32s}  {status:20s}  {events_count:>6}  {tokens:>9,}  {tools:>4}")
+
+    if len(dirs) > 20:
+        print(f"  ... ({len(dirs) - 20} more)")
+
+
+def _count_events(d: Path) -> int:
+    p = d / "events.jsonl"
+    if not p.exists():
+        return 0
+    try:
+        n = 0
+        with open(p) as f:
+            for line in f:
+                if line.strip():
+                    n += 1
+        return n
+    except OSError:
+        return 0
 
     if len(dirs) > 20:
         print(f"  ... ({len(dirs) - 20} more)")
