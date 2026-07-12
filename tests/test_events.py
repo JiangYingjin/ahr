@@ -159,7 +159,8 @@ class TestReconstruct:
         ]
 
     def test_basic_reconstruct(self):
-        messages, state = reconstruct_state(self._events())
+        messages, state, pending = reconstruct_state(self._events())
+        assert not pending, f"unexpected pending tool_calls"
         assert len(messages) == 5  # system + human + ai + tool + ai
         assert isinstance(messages[0], SystemMessage)
         assert messages[0].content == "助手"
@@ -173,19 +174,19 @@ class TestReconstruct:
         assert messages[4].content == "完成了"
 
     def test_reconstruct_state(self):
-        _, state = reconstruct_state(self._events())
+        _, state, _ = reconstruct_state(self._events())
         assert state["step_count"] == 2
         assert state["tool_calls"] == 1
         assert state["total_tokens"] == 165  # 150 + 15
         assert state["done"] is True
 
     def test_reconstruct_up_to_seq(self):
-        messages, state = reconstruct_state(self._events(), up_to_seq=5)
+        messages, state, _ = reconstruct_state(self._events(), up_to_seq=5)
         assert len(messages) == 4  # system + human + ai + tool (seq 1-4, no agent_done)
         assert state["step_count"] == 1  # only first llm_response
 
     def test_reconstruct_empty(self):
-        messages, state = reconstruct_state([])
+        messages, state, _ = reconstruct_state([])
         assert messages == []
         assert state["step_count"] == 0
 
@@ -195,8 +196,8 @@ class TestReconstruct:
             {"type": "session_init", "thread_id": "worker", "seq": 1, "system_prompt": "工"},
             {"type": "user_message", "thread_id": "main", "seq": 2, "content": "任务"},
         ]
-        main_m, main_s = reconstruct_state(events, "main")
-        worker_m, worker_s = reconstruct_state(events, "worker")
+        main_m, main_s, _ = reconstruct_state(events, "main")
+        worker_m, worker_s, _ = reconstruct_state(events, "worker")
         assert len(main_m) == 2  # system + human
         assert len(worker_m) == 1  # system only
 
@@ -207,7 +208,7 @@ class TestReconstruct:
              "tool": "bash", "tool_call_id": "c1", "success": False},
             {"type": "agent_done", "thread_id": "main", "seq": 3, "steps": 0, "errors": ["bash: permission denied"]},
         ]
-        _, state = reconstruct_state(events)
+        _, state, _ = reconstruct_state(events)
         assert len(state["errors"]) == 2  # tool failed + agent_done error
 
     def test_llm_response_no_usage(self):
@@ -215,7 +216,7 @@ class TestReconstruct:
             {"type": "session_init", "thread_id": "main", "seq": 1, "system_prompt": "助手"},
             {"type": "llm_response", "thread_id": "main", "seq": 2, "content": "hi"},
         ]
-        messages, state = reconstruct_state(events)
+        messages, state, _ = reconstruct_state(events)
         assert messages[1].content == "hi"
         assert state["total_tokens"] == 0
 
@@ -231,7 +232,7 @@ class TestReconstruct:
                 rec.record(AgentDone(steps=1, tool_calls=0, total_tokens=60))
 
             events = load_events(path)
-            messages, state = reconstruct_state(events)
+            messages, state, _ = reconstruct_state(events)
             assert len(messages) == 3  # system + human + ai
             assert state["step_count"] == 1
             assert state["total_tokens"] == 60

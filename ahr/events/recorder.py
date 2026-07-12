@@ -118,16 +118,13 @@ def thread_events(events: list[dict], thread_id: str = "main") -> list[dict]:
 
 
 def reconstruct_state(events: list[dict], thread_id: str = "main",
-                      up_to_seq: Optional[int] = None) -> tuple[list[BaseMessage], dict]:
+                      up_to_seq: Optional[int] = None) -> tuple[list[BaseMessage], dict, list[dict]]:
     """Rebuild (messages, state) from events for a given thread.
 
-    Args:
-        events: full event list (all threads)
-        thread_id: target thread
-        up_to_seq: stop at this seq (exclusive); None for all
-
     Returns:
-        (messages list, state dict) matching Agent's _sessions format
+        (messages list, state dict, pending_tool_calls list)
+        pending_tool_calls are tool_calls that were orphaned (stopped mid-execution)
+        and should be re-executed before resuming.
     """
     messages: list[BaseMessage] = []
     state = {"step_count": 0, "total_tokens": 0, "tool_calls": 0,
@@ -182,27 +179,35 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
             if e.get("errors"):
                 state["errors"].extend(e["errors"])
 
-    # Strip orphaned tool_calls from ALL AIMessages, not just the last
-    # An orphaned tool_call has no matching ToolMessage after it
+    # Collect pending (orphaned) tool_calls that need re-execution on resume
+    pending_tool_calls: list[dict] = []
     for i, m in enumerate(messages):
         if not isinstance(m, AIMessage) or not m.tool_calls:
             continue
-        # Collect ToolMessages between this AIMessage and the next HumanMessage or AIMessage
         tool_ids_after = set()
         for j in range(i + 1, len(messages)):
             n = messages[j]
             if isinstance(n, (HumanMessage, AIMessage)):
-                break  # next turn — tool calls from this turn are orphaned
+                break
             if isinstance(n, ToolMessage) and hasattr(n, "tool_call_id"):
                 tool_ids_after.add(n.tool_call_id)
-        call_ids = {tc.get("id") for tc in m.tool_calls if tc.get("id")}
-        if call_ids and not call_ids.issubset(tool_ids_after):
-            # Strip only the orphaned tool_calls (keep matched ones)
-            m.tool_calls = [tc for tc in m.tool_calls
-                            if tc.get("id") in tool_ids_after]
-            if not m.tool_calls:
-                m.tool_calls = None
-            state.setdefault("warnings", []).append(
-                f"orphaned tool_calls stripped from messages[{i}]")
+        for tc in m.tool_calls:
+            if tc.get("id") not in tool_ids_after:
+                pending_tool_calls.append(tc)
 
-    return messages, state
+    # Strip orphaned tool_calls so LLM state is clean for resume
+    for i, m in enumerate(messages):
+        if not isinstance(m, AIMessage) or not m.tool_calls:
+            continue
+        tool_ids_after = set()
+        for j in range(i + 1, len(messages)):
+            n = messages[j]
+            if isinstance(n, (HumanMessage, AIMessage)):
+                break
+            if isinstance(n, ToolMessage) and hasattr(n, "tool_call_id"):
+                tool_ids_after.add(n.tool_call_id)
+        m.tool_calls = [tc for tc in m.tool_calls if tc.get("id") in tool_ids_after]
+        if not m.tool_calls:
+            m.tool_calls = None
+
+    return messages, state, pending_tool_calls

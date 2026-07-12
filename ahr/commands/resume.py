@@ -22,10 +22,27 @@ def cmd_resume(args):
 
     events_path = _find_events(run_dir)
     events = load_events(str(events_path))
-    messages, state = reconstruct_state(events)
+    messages, state, pending_tc = reconstruct_state(events)
 
     runtime = build_runtime()
     tid = f"resume_{args.run_id[:12]}"
+
+    # Re-execute pending (stopped mid-execution) tool calls
+    if pending_tc:
+        print(f"  pending tool_calls: {len(pending_tc)}")
+        from harness.tools.executor import ToolCall
+        async def _replay_pending():
+            async def _run_one(tc):
+                c = ToolCall(name=tc["name"], args=tc.get("args", {}), id=tc.get("id", ""))
+                result = runtime.tool_executor.execute(c)
+                return tc, result
+            return await asyncio.gather(*[_run_one(tc) for tc in pending_tc])
+        results = asyncio.run(_replay_pending())
+        for tc, result in results:
+            messages.append(ToolMessage(content=result, tool_call_id=tc.get("id", ""), name=tc["name"]))
+            state["tool_calls"] += 1
+        print(f"  ✅ re-executed {len(pending_tc)} pending tool call(s)")
+
     runtime._sessions[tid] = {"messages": messages, "state": state}
 
     task = args.task or ""

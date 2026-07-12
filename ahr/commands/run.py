@@ -170,7 +170,7 @@ def _cmd_resume(run_dir: Path, task: str):
     """Resume execution in the same run directory."""
     events_path = _find_events(run_dir)
     all_events = load_events(str(events_path))
-    messages, state = reconstruct_state(all_events)
+    messages, state, _ = reconstruct_state(all_events)
     runtime = build_runtime()
     thread_id = "resume"
     runtime._sessions[thread_id] = {"messages": messages, "state": state}
@@ -202,7 +202,7 @@ def _cmd_fork(source_path: Path, at: str, task: str):
 
     thread_id, seq_str = at.split(":")
     fork_seq = int(seq_str)
-    messages, state = reconstruct_state(all_events, thread_id=thread_id, up_to_seq=fork_seq)
+    messages, state, _ = reconstruct_state(all_events, thread_id=thread_id, up_to_seq=fork_seq)
 
     new_dir = _new_run_dir()
     new_events = new_dir / "events.jsonl"
