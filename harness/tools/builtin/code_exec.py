@@ -13,7 +13,7 @@ def run_bash(command: str, timeout: Optional[int] = None, cwd: Optional[str] = N
     WARNING: dangerous commands are blocked by DenyListHook."""
     os.makedirs(WORKSPACE, exist_ok=True)
     try:
-        timeout_val = timeout or 30
+        timeout_val = int(timeout) if timeout is not None else 30
         result = subprocess.run(
             ["bash", "-c", command],
             capture_output=True, text=True,
