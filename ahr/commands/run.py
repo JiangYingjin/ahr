@@ -22,6 +22,16 @@ LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "
 _run_stop = False
 
 
+def _count_existing_lines(path: Path) -> int:
+    """Count non-empty lines in an existing file, or 0 if missing."""
+    if not path.exists():
+        return 0
+    try:
+        return sum(1 for line in open(path) if line.strip())
+    except OSError:
+        return 0
+
+
 def _request_stop(signum, frame):
     """Signal handler: set flag + sys.exit() to break through asyncio.gather."""
     global _run_stop
@@ -48,6 +58,8 @@ def _write_status(run_dir: Path, status: str, meta: dict):
         current = json.loads(meta_path.read_text())
         current.update(meta)
         current["status"] = status
+        # Remove legacy fields
+        current.pop("step", None)
         meta_path.write_text(json.dumps(current, ensure_ascii=False))
 
 
@@ -65,7 +77,7 @@ def _new_run_dir() -> Path:
 
 def _write_meta(run_dir: Path, info: dict):
     (run_dir / "meta.json").write_text(
-        json.dumps({**info, "created_at": datetime.now(timezone.utc).isoformat()},
+        json.dumps({**info, "created_at": datetime.now().astimezone().isoformat()},
                    ensure_ascii=False)
     )
 
@@ -175,12 +187,16 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
                 total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
                 tool_calls=meta["tool_calls"],
             ))
-            # events count = recorder count (includes the AgentDone just recorded)
-            meta["events"] = rec.count
-            _write_status(run_dir, "done", meta)
+            meta["cost"] = meta.get("cost", 0)
         finally:
             print()
             sys.stdout = old_stdout
+
+    # with block exited — file flushed, all events on disk
+    meta["events"] = _count_existing_lines(events_path)
+    for k in ("step",):
+        meta.pop(k, None)
+    _write_status(run_dir, "done", meta)
 
     print(f"  done:  {rec.count} events recorded", file=sys.__stdout__)
 
