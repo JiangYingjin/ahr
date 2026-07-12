@@ -23,9 +23,10 @@ _run_stop = False
 
 
 def _request_stop(signum, frame):
-    """Signal handler: set flag for clean shutdown instead of sys.exit."""
+    """Signal handler: set flag + sys.exit() to break through asyncio.gather."""
     global _run_stop
     _run_stop = True
+    sys.exit(128 + signum)
 
 
 signal.signal(signal.SIGTERM, _request_stop)
