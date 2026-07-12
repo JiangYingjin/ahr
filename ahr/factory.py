@@ -38,8 +38,8 @@ def _filter_tools(tools: list) -> list:
     return [t for t in tools if t.name not in disabled]
 
 
-@functools.lru_cache(maxsize=1)
-def _build_runtime_once(env_key: str = ""):
+@functools.lru_cache(maxsize=4)
+def _build_runtime_once(env_key: str = "", mode: str = "yolo"):
     from harness.llm import get_llm
     from harness.core.agent import Agent
     from harness.core.types import tool_from_info
@@ -53,9 +53,10 @@ def _build_runtime_once(env_key: str = ""):
     tools = _filter_tools([read_file, write_file, list_directory, run_bash])
 
     # Tool hooks — DenyList, SizeLimit, RateLimit
-    from harness.tools.hooks import HookPipeline, DenyListHook, RateLimitHook
+    from harness.tools.hooks import HookPipeline, DenyListHook, PlanModeHook, RateLimitHook
     hooks = HookPipeline()
     hooks.register(DenyListHook())
+    hooks.register(PlanModeHook(enabled=(mode == "plan")))
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
 
     _mcp_config_path = (
@@ -126,27 +127,29 @@ def _build_runtime_once(env_key: str = ""):
     )
 
 
-def build_runtime(llm_override=None):
-    """Build Agent runtime. Pass llm_override for replay (MockChatModel)."""
+def build_runtime(llm_override=None, mode: str = "yolo"):
+    """Build Agent runtime. mode: yolo | plan."""
     if llm_override is not None:
-        return _build_replay(llm_override)
+        return _build_replay(llm_override, mode=mode)
+    env_key = _env_key()
     if _modules_warmed():
-        return _build_runtime_once(_env_key())
-    return _build_runtime_once(_env_key())
+        return _build_runtime_once(env_key, mode)
+    return _build_runtime_once(env_key, mode)
 
 
-def _build_replay(mock_llm):
+def _build_replay(mock_llm, mode: str = "yolo"):
     """Build Agent with a mock LLM (no caching)."""
     from harness.core.agent import Agent
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_bash
     from harness.context.manager import ContextManager
     from harness.subagent import SubagentRuntime, make_task_tool
-    from harness.tools.hooks import HookPipeline, DenyListHook, RateLimitHook
+    from harness.tools.hooks import HookPipeline, DenyListHook, PlanModeHook, RateLimitHook
 
     tools = _filter_tools([read_file, write_file, list_directory, run_bash])
     hooks = HookPipeline()
     hooks.register(DenyListHook())
+    hooks.register(PlanModeHook(enabled=(mode == "plan")))
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
 
     ctx = ContextManager()

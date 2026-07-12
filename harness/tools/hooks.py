@@ -139,3 +139,27 @@ class RateLimitHook(ToolHook):
             )
         history.append(now)
         return HookResult(HookDecision.ALLOW)
+
+
+class PlanModeHook(ToolHook):
+    """Blocks write/execute tools in plan mode. Enable by passing to Agent.
+
+    Read-only tools allowed in plan mode: read_file, list_directory, web_search, web_fetch.
+    All other tools (write_file, run_bash, task, etc.) are denied.
+    """
+
+    READ_ONLY = {"read_file", "list_directory", "web_search", "web_fetch"}
+
+    def __init__(self, enabled: bool = False):
+        self.enabled = enabled
+
+    def before(self, tool_name: str, args: dict) -> HookResult:
+        if not self.enabled:
+            return HookResult(HookDecision.ALLOW)
+        if tool_name in self.READ_ONLY:
+            return HookResult(HookDecision.ALLOW)
+        return HookResult(
+            HookDecision.DENY,
+            reason="plan mode: read-only",
+            detail=f"Tool '{tool_name}' is blocked in plan mode. Only {sorted(self.READ_ONLY)} are allowed.",
+        )

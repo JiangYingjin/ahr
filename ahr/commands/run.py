@@ -78,10 +78,11 @@ def cmd_run(args: Namespace):
         return
 
     if args.bg:
+        mode = getattr(args, "mode", "yolo")
         run_dir = _new_run_dir()
         events_path = run_dir / "events.jsonl"
         proc = subprocess.Popen(
-            [sys.executable, "-m", "ahr", "run", args.task, "--record", str(events_path)],
+            [sys.executable, "-m", "ahr", "run", args.task, "--record", str(events_path), "--mode", mode],
             stdout=open(run_dir / "run.log", "w"), stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
         )
@@ -97,7 +98,8 @@ def cmd_run(args: Namespace):
 
 def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
     """Normal execution — create new run or continue in existing dir."""
-    runtime = build_runtime()
+    mode = getattr(args, "mode", "yolo")
+    runtime = build_runtime(mode=mode)
     task = args.task
 
     if args.record:
@@ -245,7 +247,7 @@ def _cmd_replay(replay_path: str):
     task = target_events[-1].get("content", "(replay)") if target_events else "(replay)"
 
     print(f"  replay {Path(replay_path).name}: {llm.replay_count} LLM calls (mocked)")
-    _cmd_run(Namespace(task=task, record="", replay="", resume="", fork="", at="", bg=False),
+    _cmd_run(Namespace(task=task, record="", replay="", resume="", fork="", at="", bg=False, mode="yolo"),
              run_dir=Path(replay_path).parent if Path(replay_path).is_file() else Path(replay_path))
 
 

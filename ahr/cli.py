@@ -24,6 +24,8 @@ def main():
     run_p.add_argument("--fork", help="Fork from a run directory")
     run_p.add_argument("--at", default="main:0", help="Fork point thread_id:seq (default main:0)")
     run_p.add_argument("--bg", action="store_true", help="Run in background")
+    run_p.add_argument("--mode", choices=["yolo", "plan"], default="yolo",
+                       help="yolo=full auto, plan=read-only")
 
     sub.add_parser("tui", help="Interactive TUI (experimental, feature-frozen)")
 
