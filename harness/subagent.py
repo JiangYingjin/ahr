@@ -84,6 +84,7 @@ class SubagentRuntime:
         cost = 0.0
         tool_log = []
         worker_id = self._next_worker_id() if self.event_sink else ""
+        llm_retries = 3
 
         # Record session_init
         if self.event_sink:
@@ -97,9 +98,41 @@ class SubagentRuntime:
             if self.context_manager:
                 messages = self.context_manager.trim_messages(messages)
 
-            t0 = time.perf_counter()
-            llm_with_tools = self.llm.bind_tools(self.tool_executor._tools.values())
-            response = llm_with_tools.invoke(messages)
+            # LLM call with retry and exponential backoff
+            response = None
+            for retry in range(1 + llm_retries):
+                t0 = time.perf_counter()
+                llm_with_tools = self.llm.bind_tools(self.tool_executor._tools.values())
+                try:
+                    response = llm_with_tools.invoke(messages)
+                except Exception as e:
+                    if retry < llm_retries:
+                        wait = 1.0 * (2 ** retry)
+                        time.sleep(wait)
+                        continue
+                    return SubagentResult(
+                        task=task, output=f"LLM error after {llm_retries + 1} retries: {e}",
+                        step_count=step_count, total_tokens=total_tokens,
+                        cost=cost, tool_log=tool_log, thread_id=worker_id,
+                        error=f"llm_retry_exhausted: {e}",
+                    )
+                # Check response content for API-level errors
+                if response and hasattr(response, "content"):
+                    c = (response.content or "").lower()
+                    if any(kw in c for kw in ["api error", "provider returned error",
+                                               "error\":", "error message", "bad request"]):
+                        if retry < llm_retries:
+                            wait = 1.0 * (2 ** retry)
+                            time.sleep(wait)
+                            continue
+                        return SubagentResult(
+                            task=task, output=(response.content or "")[:50000],
+                            step_count=step_count, total_tokens=total_tokens,
+                            cost=cost, tool_log=tool_log, thread_id=worker_id,
+                            error=f"llm_api_error: {(response.content or '')[:200]}",
+                        )
+                break
+
             messages.append(response)
             elapsed = (time.perf_counter() - t0) * 1000
 
