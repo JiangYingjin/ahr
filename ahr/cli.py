@@ -24,8 +24,8 @@ def main():
     run_p.add_argument("--fork", help="Fork from a run directory")
     run_p.add_argument("--at", default="main:0", help="Fork point thread_id:seq (default main:0)")
     run_p.add_argument("--bg", action="store_true", help="Run in background")
-    run_p.add_argument("--mode", choices=["yolo", "plan"], default="yolo",
-                       help="yolo=full auto, plan=read-only")
+    run_p.add_argument("--mode", choices=["yolo", "plan", "ask"], default="yolo",
+                       help="yolo=full auto, plan=read-only, ask=approve write/exec")
 
     sub.add_parser("tui", help="Interactive TUI (experimental, feature-frozen)")
 
@@ -33,6 +33,7 @@ def main():
 
     approve_p = sub.add_parser("approve", help="Approve/reject pending tool calls")
     approve_p.add_argument("run_id", help="Run directory name")
+    approve_p.add_argument("--list", action="store_true", help="List pending without approving")
     approve_p.add_argument("--id", help="Index or comma-separated indices (e.g. 1,3,5)")
     approve_p.add_argument("--feedback", help="Optional feedback message")
 

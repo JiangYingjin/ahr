@@ -53,10 +53,14 @@ def _build_runtime_once(env_key: str = "", mode: str = "yolo"):
     tools = _filter_tools([read_file, write_file, list_directory, run_bash])
 
     # Tool hooks — DenyList, SizeLimit, RateLimit
-    from harness.tools.hooks import HookPipeline, DenyListHook, PlanModeHook, RateLimitHook
+    from harness.tools.hooks import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
     hooks = HookPipeline()
     hooks.register(DenyListHook())
-    hooks.register(PlanModeHook(enabled=(mode == "plan")))
+    if mode == "plan":
+        hooks.register(PlanModeHook(enabled=True))
+    elif mode == "ask":
+        ask_hook = AskModeHook(enabled=True)
+        hooks.register(ask_hook)
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
 
     _mcp_config_path = (
@@ -144,12 +148,14 @@ def _build_replay(mock_llm, mode: str = "yolo"):
     from harness.tools.builtin.code_exec import run_bash
     from harness.context.manager import ContextManager
     from harness.subagent import SubagentRuntime, make_task_tool
-    from harness.tools.hooks import HookPipeline, DenyListHook, PlanModeHook, RateLimitHook
-
+    from harness.tools.hooks import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
     tools = _filter_tools([read_file, write_file, list_directory, run_bash])
     hooks = HookPipeline()
     hooks.register(DenyListHook())
-    hooks.register(PlanModeHook(enabled=(mode == "plan")))
+    if mode == "plan":
+        hooks.register(PlanModeHook(enabled=True))
+    elif mode == "ask":
+        hooks.register(AskModeHook(enabled=True))
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
 
     ctx = ContextManager()

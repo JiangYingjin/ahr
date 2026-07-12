@@ -1,17 +1,10 @@
-"""Custom Tool Executor — replaces LangGraph's built-in ToolNode.
+"""Custom Tool Executor — replaces LangGraph's built-in ToolNode."""
 
-Why custom: interviewers ask how ToolNode works internally.
-This implementation shows understanding of:
-   1. Parsing AIMessage.tool_calls
-   2. Dispatching to registered tools
-   3. Error handling with retry
-   4. Returning ToolMessage with proper id tracking
-
-Hooks: pre-execution HookPipeline for security/audit/rate-limit.
-"""
-
+import json
+import os
 import time
 import traceback
+from pathlib import Path
 from typing import Any, Optional
 
 from harness.core.types import AIMessage, ToolMessage
@@ -20,9 +13,7 @@ from harness.tools.hooks import HookDecision, HookPipeline, HookResult
 
 class ToolCall:
     def __init__(self, name: str, args: dict, id: str):
-        self.name = name
-        self.args = args
-        self.id = id
+        self.name = name; self.args = args; self.id = id
 
     def __repr__(self):
         return f"ToolCall({self.name}, args={self.args})"
@@ -37,53 +28,93 @@ class ToolExecutor:
     def parse_calls(self, message: AIMessage) -> list[ToolCall]:
         if not hasattr(message, "tool_calls") or not message.tool_calls:
             return []
-        return [
-            ToolCall(
-                name=tc.get("name", ""),
-                args=tc.get("args", {}),
-                id=tc.get("id", f"call_{i}"),
-            )
-            for i, tc in enumerate(message.tool_calls)
-        ]
+        return [ToolCall(name=tc["name"], args=tc.get("args", {}), id=tc.get("id", f"call_{i}"))
+                for i, tc in enumerate(message.tool_calls)]
 
     def execute(self, call: ToolCall) -> str:
         hook_result = self.hooks.run_before(call.name, call.args)
         if hook_result.decision == HookDecision.DENY:
             return f"[Denied] {hook_result.detail}"
+        if hook_result.decision == HookDecision.ASK:
+            return self._ask_and_wait(call, hook_result)
 
         tool = self._tools.get(call.name)
         if not tool:
-            error_msg = f"Tool '{call.name}' not found. Available: {list(self._tools.keys())}"
-            return error_msg
-
-        last_error = None
+            return f"Tool '{call.name}' not found. Available: {list(self._tools.keys())}"
         for attempt in range(1 + self.max_retries):
             try:
                 if attempt > 0:
-                    wait = 0.5 * (2 ** (attempt - 1))
-                    time.sleep(wait)
+                    time.sleep(0.5 * (2 ** (attempt - 1)))
                 result = tool.invoke(call.args)
-                if isinstance(result, str):
-                    return result
-                return str(result)
+                return str(result) if not isinstance(result, str) else result
             except Exception as e:
                 last_error = f"Attempt {attempt + 1}/{1 + self.max_retries} failed: {e}\n{traceback.format_exc()[:500]}"
-
         return f"Error: {last_error}"
 
+    def _ask_and_wait(self, call: ToolCall, hook_result: HookResult) -> str:
+        """Write pending file, wait for human decision (up to 300s), then execute or reject."""
+        run_dir = self._find_ask_run_dir()
+        pending_dir = Path(run_dir) / "pending"
+        pending_dir.mkdir(parents=True, exist_ok=True)
+        call_id = hook_result.call_id or "call_" + os.urandom(4).hex()
+        (pending_dir / f"{call_id}.json").write_text(
+            json.dumps({"call_id": call_id, "tool": call.name, "args": call.args,
+                        "reason": hook_result.reason, "ts": time.time()}, ensure_ascii=False))
+        _write_blocked_status(Path(run_dir), pending_dir, step=_extract_status_step(Path(run_dir)))
+
+        decision_file = pending_dir / f"{call_id}.decision"
+        deadline = time.time() + 300
+        while time.time() < deadline:
+            if decision_file.exists():
+                decision = json.loads(decision_file.read_text())
+                decision_file.unlink()
+                if decision.get("decision") == "reject":
+                    return f"[Rejected] {decision.get('feedback', 'rejected by user')}"
+                tool = self._tools.get(call.name)
+                if not tool:
+                    return f"Tool '{call.name}' not found"
+                try:
+                    result = tool.invoke(call.args)
+                    return str(result) if not isinstance(result, str) else result
+                except Exception as e:
+                    return f"Error: {e}"
+            time.sleep(1)
+        return "[Timeout] Approval timed out (300s)"
+
+    def _find_ask_run_dir(self) -> str:
+        for h in getattr(self.hooks, '_hooks', []):
+            if hasattr(h, 'run_dir') and h.run_dir:
+                return h.run_dir
+        default = os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs"))
+        try:
+            dirs = sorted(Path(default).iterdir(), reverse=True)
+            if dirs:
+                return str(dirs[0])
+        except Exception:
+            pass
+        return default
+
     def to_tool_messages(self, message: AIMessage) -> list[ToolMessage]:
-        calls = self.parse_calls(message)
-        messages = []
-        for call in calls:
-            content = self.execute(call)
-            messages.append(ToolMessage(
-                content=content,
-                tool_call_id=call.id,
-                name=call.name,
-            ))
-        return messages
+        return [ToolMessage(content=self.execute(c), tool_call_id=c.id, name=c.name)
+                for c in self.parse_calls(message)]
 
     def has_tool_calls(self, message: Any) -> bool:
-        return isinstance(message, AIMessage) and bool(
-            getattr(message, "tool_calls", None)
-        )
+        return isinstance(message, AIMessage) and bool(getattr(message, "tool_calls", None))
+
+
+def _write_blocked_status(run_dir: Path, pending_dir: Path, step: int = 0):
+    pending_count = len(list(pending_dir.glob("*.json"))) if pending_dir.exists() else 0
+    status_file = run_dir / "status"
+    status_file.parent.mkdir(parents=True, exist_ok=True)
+    status_file.write_text(f"blocked  step={step}  pending={pending_count}")
+
+
+def _extract_status_step(run_dir: Path) -> int:
+    try:
+        parts = (run_dir / "status").read_text().strip().split()
+        for p in parts:
+            if p.startswith("step="):
+                return int(p.split("=", 1)[1])
+    except Exception:
+        pass
+    return 0

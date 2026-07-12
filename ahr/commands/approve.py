@@ -27,7 +27,7 @@ def cmd_approve(args):
     target = _parse_ids(args.id) if args.id else set()
 
     # List mode
-    if not args.id:
+    if args.list:
         print(f"  Run {args.run_id} ({len(pending)} pending):\n")
         for idx, f in enumerate(pending, 1):
             req = json.loads(f.read_text())

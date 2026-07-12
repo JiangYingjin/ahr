@@ -18,13 +18,15 @@ from typing import Optional
 class HookDecision(Enum):
     ALLOW = "allow"
     DENY = "deny"
+    ASK = "ask"
 
 
 @dataclass
 class HookResult:
     decision: HookDecision
-    reason: str = ""          # machine-readable hook name
-    detail: str = ""          # human-readable explanation
+    reason: str = ""
+    detail: str = ""
+    call_id: str = ""
 
 
 class ToolHook:
@@ -59,6 +61,8 @@ class HookPipeline:
                 "ts": time.time(),
             })
             if result.decision == HookDecision.DENY:
+                return result
+            if result.decision == HookDecision.ASK:
                 return result
         return HookResult(HookDecision.ALLOW)
 
@@ -162,4 +166,34 @@ class PlanModeHook(ToolHook):
             HookDecision.DENY,
             reason="plan mode: read-only",
             detail=f"Tool '{tool_name}' is blocked in plan mode. Only {sorted(self.READ_ONLY)} are allowed.",
+        )
+
+
+class AskModeHook(ToolHook):
+    """Returns ASK for write/execute tools — pauses pending human approval.
+
+    Use --mode ask. Read-only tools pass through.
+    """
+
+    READ_ONLY = PlanModeHook.READ_ONLY
+
+    def __init__(self, enabled: bool = False, run_dir: str = ""):
+        self.enabled = enabled
+        self.run_dir = run_dir
+
+    def set_run_dir(self, run_dir: str):
+        self.run_dir = run_dir
+
+    def before(self, tool_name: str, args: dict) -> HookResult:
+        if not self.enabled:
+            return HookResult(HookDecision.ALLOW)
+        if tool_name in self.READ_ONLY:
+            return HookResult(HookDecision.ALLOW)
+        import secrets
+        call_id = secrets.token_hex(8)
+        return HookResult(
+            HookDecision.ASK,
+            reason=f"needs approval: {tool_name}",
+            detail=f"Tool '{tool_name}' requires human approval in ask mode",
+            call_id=call_id,
         )
