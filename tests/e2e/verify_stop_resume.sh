@@ -38,7 +38,7 @@ print(f'  ✅ seq 1..{len(seqs)} 严格递增')
 " 2>&1
 
 echo -e "\n═══ Step 3: Resume ════════════════════════════════"
-ahr resume "$RUN" "再输出world" 2>&1 | tail -3
+ahr resume "$RUN" 2>&1 | tail -3
 sleep 1
 N2=$(wc -l < "$LOGDIR/$RUN/events.jsonl" 2>/dev/null || echo 0)
 S2=$(cat "$LOGDIR/$RUN/status" 2>/dev/null || echo "?")
