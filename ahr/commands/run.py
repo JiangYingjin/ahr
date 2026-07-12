@@ -428,6 +428,8 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
             meta["cache_read_tokens"] += cr
             meta["input_tokens"] = meta["prompt_tokens"] - meta["cache_read_tokens"]
             meta["cache_rate"] = round(meta["cache_read_tokens"] / meta["prompt_tokens"], 4) if meta["prompt_tokens"] else 0
+            cd = u.get("cost_details", {}) or {}
+            meta["cost"] = meta.get("cost", 0) + cd.get("upstream_inference_cost", 0)
             if run_dir:
                 _write_status(run_dir, "running", meta)
             if run_dir:
