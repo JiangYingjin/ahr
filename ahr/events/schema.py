@@ -11,14 +11,16 @@ Each event carries (thread_id, seq) for per-thread identity
 and event_version for forward compatibility.
 """
 
-from dataclasses import dataclass, field, asdict
-from datetime import datetime, timezone
-from typing import Optional
 import secrets
+from dataclasses import dataclass, field, asdict
+from datetime import datetime
+
+
+_LOCAL_TZ = datetime.now().astimezone().tzinfo
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(_LOCAL_TZ).isoformat()
 
 
 def _run_id() -> str:

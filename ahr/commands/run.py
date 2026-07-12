@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import time
@@ -17,6 +18,9 @@ from ahr.events.recorder import load_events, reconstruct_state, EventRecorder
 from ahr.factory import build_runtime
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
+
+# SIGTERM → SystemExit → with block __exit__ → EventRecorder flush
+signal.signal(signal.SIGTERM, lambda s, f: sys.exit(128 + s))
 
 
 # ── Status / Meta helpers ──────────────────────────────────────

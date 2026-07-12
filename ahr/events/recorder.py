@@ -179,4 +179,12 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
             if e.get("errors"):
                 state["errors"].extend(e["errors"])
 
+    # Strip orphaned tool_calls from the last AIMessage if no matching ToolMessage follows
+    if messages and isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
+        orphan_ids = {tc.get("id") for tc in messages[-1].tool_calls if tc.get("id")}
+        last_tool_ids = {m.tool_call_id for m in messages if isinstance(m, ToolMessage) and hasattr(m, "tool_call_id")}
+        if orphan_ids and not orphan_ids & last_tool_ids:
+            messages[-1].tool_calls = None
+            state.setdefault("warnings", []).append(f"orphaned tool_calls stripped from seq {messages[-1]}")
+
     return messages, state
