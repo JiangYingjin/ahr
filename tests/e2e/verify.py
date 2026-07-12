@@ -98,23 +98,32 @@ def check_l2_tools(events: list[dict], scenario: dict, errors: list[str]):
 
 
 def check_l3_result(events: list[dict], scenario: dict, errors: list[str]):
-    """L3: 任务结果评估（调用 LLM-as-Judge）。"""
+    """L3: LLM-as-Judge 语义评估。"""
     if not scenario.get("judge"):
         return
 
-    final_content = ""
-    for e in events:
-        if e.get("type") == "llm_response":
-            final_content = e.get("content", "")
+    # 拼接所有 LLM 响应
+    responses = [e["content"] for e in events if e.get("type") == "llm_response" and e.get("content")]
+    final_content = "\n".join(responses)
 
     if not final_content.strip():
-        errors.append("[L3] 无 LLM 最终回复")
+        errors.append("[L3] 无 LLM 回复")
         return
+
+    # 工具调用摘要
+    tool_lines = [f"  {e['tool']}: {str(e.get('content', ''))[:150]}"
+                  for e in events if e.get("type") == "tool_result"]
+    tool_summary = "\n".join(tool_lines)
 
     from harness.llm import get_llm
     llm = get_llm()
     prompt = f"""Task: {scenario['prompt']}
-Agent reply: {final_content}
+
+Tool calls:
+{tool_summary}
+
+Final response ({len(final_content)} chars):
+{final_content[:4000]}
 
 Did the agent successfully complete the user's request?
 Answer YES with a brief reason, or NO with what's missing.
@@ -123,9 +132,9 @@ Output format: YES/NO: reason"""
         msg = llm.invoke([("human", prompt)])
         reply = msg.content.strip()
         if reply.startswith("NO"):
-            errors.append(f"[L3] LLM-as-Judge: {reply[:100]}")
+            errors.append(f"[L3] Judge: {reply[:100]}")
     except Exception as e:
-        errors.append(f"[L3] Judge 调用失败: {e}")
+        errors.append(f"[L3] Judge error: {e}")
 
 
 def check_l4_replay(events: list[dict], jsonl_path: str, errors: list[str]):
