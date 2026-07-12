@@ -8,12 +8,21 @@ import sys
 from pathlib import Path
 
 
-CACHE_DIR = Path("/tmp/agent-harness-cache")
+CACHE_DIR = Path("/tmp/ahr-cache")
 
 
 def _modules_warmed() -> bool:
     required = {"httpx", "harness"}
     return all(m in sys.modules for m in required)
+
+
+def _filter_tools(tools: list) -> list:
+    """Filter tools by AHR_DISABLE_TOOLS env var (comma-separated)."""
+    disabled = os.environ.get("AHR_DISABLE_TOOLS", "").split(",")
+    disabled = [d.strip() for d in disabled if d.strip()]
+    if not disabled:
+        return tools
+    return [t for t in tools if t.name not in disabled]
 
 
 @functools.lru_cache(maxsize=1)
@@ -28,7 +37,7 @@ def _build_runtime_once(env_key: str = ""):
     from harness.subagent import SubagentRuntime, make_task_tool
     from harness.tools.mcp_client import MCPClientManager
 
-    tools = [read_file, write_file, list_directory, run_python, run_bash]
+    tools = _filter_tools([read_file, write_file, list_directory, run_python, run_bash])
 
     # Tool hooks — DenyList, SizeLimit, RateLimit
     from harness.tools.hooks import HookPipeline, DenyListHook, SizeLimitHook, RateLimitHook
@@ -38,7 +47,7 @@ def _build_runtime_once(env_key: str = ""):
 
     _mcp_config_path = (
         os.environ.get("MCP_CONFIG_PATH")
-        or next((p for p in [os.path.expanduser("~/.config/agent-harness/mcp.json"), "mcp-config.json"] if os.path.exists(p)), None)
+        or next((p for p in [os.path.expanduser("~/.config/ahr/mcp.json"), "mcp-config.json"] if os.path.exists(p)), None)
     )
     if _mcp_config_path and os.path.exists(_mcp_config_path):
         _mcp_cfg = json.loads(open(_mcp_config_path).read())
@@ -122,7 +131,7 @@ def _build_replay(mock_llm):
     from harness.subagent import SubagentRuntime, make_task_tool
     from harness.tools.hooks import HookPipeline, DenyListHook, RateLimitHook
 
-    tools = [read_file, write_file, list_directory, run_python, run_bash]
+    tools = _filter_tools([read_file, write_file, list_directory, run_python, run_bash])
     hooks = HookPipeline()
     hooks.register(DenyListHook())
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
