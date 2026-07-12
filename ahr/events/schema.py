@@ -8,7 +8,7 @@
   agent_done    → mark completion with aggregated stats
 
 Each event carries (thread_id, seq) for per-thread identity
-and event_version for forward compatibility.
+and event_version in run meta for forward compatibility.
 """
 
 from dataclasses import dataclass, field, asdict
@@ -28,17 +28,13 @@ class Event:
     thread_id: str = "main"
     seq: int = 0
     ts: str = ""
-    event_version: int = 1
 
     def __post_init__(self):
         if not self.ts:
             self.ts = _now()
 
     def to_dict(self) -> dict:
-        d = {k: v for k, v in asdict(self).items() if v is not None}
-        if "event_version" in d:
-            d["event_version"] = d.pop("event_version")
-        return d
+        return {k: v for k, v in asdict(self).items() if v is not None}
 
     def to_jsonl(self) -> str:
         import json
@@ -82,7 +78,7 @@ class ToolResult(Event):
 @dataclass
 class AgentDone(Event):
     type: str = "agent_done"
-    steps: int = 0
+    events: int = 0
     tool_calls: int = 0
     total_tokens: int = 0
     errors: list[str] = field(default_factory=list)

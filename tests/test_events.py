@@ -20,7 +20,6 @@ class TestEventSchema:
         assert d["system_prompt"] == "你是一个助手"
         assert d["tools"] == ["read_file", "write_file"]
         assert d["model"] == "gpt-4"
-        assert d["event_version"] == 1
         assert d["seq"] == 0  # default before recorder assigns
 
     def test_user_message_fields(self):
@@ -45,9 +44,9 @@ class TestEventSchema:
         assert d["success"] is True
 
     def test_agent_done_fields(self):
-        e = AgentDone(steps=5, tool_calls=3, total_tokens=1000)
+        e = AgentDone(events=5, tool_calls=3, total_tokens=1000)
         d = e.to_dict()
-        assert d["steps"] == 5
+        assert d["events"] == 5
         assert d["tool_calls"] == 3
         assert d["total_tokens"] == 1000
 
@@ -57,10 +56,6 @@ class TestEventSchema:
         d = json.loads(line)
         assert d["type"] == "session_init"
         assert d["system_prompt"] == "助手"
-
-    def test_event_version_default(self):
-        e = UserMessage(content="hi")
-        assert e.event_version == 1
 
     def test_run_id_not_in_event(self):
         """run_id is stored per directory, not per event (no longer in schema)."""
@@ -216,7 +211,7 @@ class TestReconstruct:
                 rec.record(SessionInit(system_prompt="助手"))
                 rec.record(UserMessage(content="任务"))
                 rec.record(LLMResponse(content="完成", tool_calls=[], usage={"input_tokens": 50, "output_tokens": 10}))
-                rec.record(AgentDone(steps=1, tool_calls=0, total_tokens=60))
+                rec.record(AgentDone(events=1, tool_calls=0, total_tokens=60))
 
             events = load_events(path)
             messages, state, _ = reconstruct_state(events)
