@@ -25,21 +25,6 @@ def cmd_approve(args):
         return
 
     target = _parse_ids(args.id) if args.id else set()
-
-    # List mode
-    if args.list:
-        print(f"  Run {args.run_id} ({len(pending)} pending):\n")
-        for idx, f in enumerate(pending, 1):
-            req = json.loads(f.read_text())
-            tool = req.get("tool", "?")
-            reason = req.get("reason", "")
-            args_s = str(req.get("args", {}))[:80]
-            print(f"    [{idx}]  🔧  {tool}({args_s})  {reason}")
-        print(f"  → ahr approve {args.run_id}              (approve all)")
-        print(f"  → ahr approve {args.run_id} --id 2,3      (approve specific)")
-        print(f"  → ahr reject  {args.run_id}              (reject all)")
-        return
-
     n = 0
     for idx, f in enumerate(pending, 1):
         if target and idx not in target:

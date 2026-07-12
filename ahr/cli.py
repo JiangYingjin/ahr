@@ -4,9 +4,11 @@ import argparse
 import sys
 
 from ahr.commands.run import cmd_run
+from ahr.commands.ps import cmd_ps
 from ahr.commands.tui import cmd_tui
 from ahr.commands.debug import cmd_debug
-from ahr.commands.ps import cmd_ps
+from ahr.commands.stop import cmd_stop
+from ahr.commands.resume import cmd_resume
 from ahr.commands.approve import cmd_approve
 from ahr.commands.reject import cmd_reject
 from ahr.commands.show import cmd_show
@@ -33,7 +35,6 @@ def main():
 
     approve_p = sub.add_parser("approve", help="Approve/reject pending tool calls")
     approve_p.add_argument("run_id", help="Run directory name")
-    approve_p.add_argument("--list", action="store_true", help="List pending without approving")
     approve_p.add_argument("--id", help="Index or comma-separated indices (e.g. 1,3,5)")
     approve_p.add_argument("--feedback", help="Optional feedback message")
 
@@ -44,6 +45,13 @@ def main():
 
     show_p = sub.add_parser("show", help="Detailed view of a single run")
     show_p.add_argument("run_id", help="Run directory name")
+
+    stop_p = sub.add_parser("stop", help="Stop a running run")
+    stop_p.add_argument("run_id", help="Run directory name")
+
+    resume_p = sub.add_parser("resume", help="Inject a message and continue a run")
+    resume_p.add_argument("run_id", help="Run directory name")
+    resume_p.add_argument("task", help="User message to inject")
 
     debug_p = sub.add_parser("debug", help="Inspect runtime internals")
     debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime"],
@@ -62,6 +70,10 @@ def main():
         cmd_reject(args)
     elif args.command == "show":
         cmd_show(args)
+    elif args.command == "stop":
+        cmd_stop(args)
+    elif args.command == "resume":
+        cmd_resume(args)
     elif args.command == "debug":
         cmd_debug(args)
     else:
