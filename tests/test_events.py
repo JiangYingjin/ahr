@@ -22,8 +22,6 @@ class TestEventSchema:
         assert d["model"] == "gpt-4"
         assert d["event_version"] == 1
         assert d["seq"] == 0  # default before recorder assigns
-        assert "ts" in d
-        assert "run_id" in d
 
     def test_user_message_fields(self):
         e = UserMessage(content="写排序算法")
@@ -64,10 +62,10 @@ class TestEventSchema:
         e = UserMessage(content="hi")
         assert e.event_version == 1
 
-    def test_default_run_id_generated(self):
-        e1, e2 = SessionInit(), SessionInit()
-        assert e1.run_id
-        assert e1.run_id != e2.run_id
+    def test_run_id_not_in_event(self):
+        """run_id is stored per directory, not per event (no longer in schema)."""
+        e = SessionInit()
+        assert "run_id" not in e.to_dict()
 
 
 # ── Recorder ────────────────────────────────────────────────────
@@ -124,20 +122,9 @@ class TestEventRecorder:
         finally:
             os.unlink(path)
 
-    def test_run_id_consistent(self):
-        with tempfile.NamedTemporaryFile(mode="w", suffix=".jsonl", delete=False) as f:
-            path = f.name
-
-        try:
-            with EventRecorder(path) as rec:
-                rec.record(SessionInit())
-                rec.record(UserMessage(content="a"))
-                rec.record(LLMResponse(content="b"))
-            events = load_events(path)
-            run_ids = {e["run_id"] for e in events}
-            assert len(run_ids) == 1, f"run_id 不一致: {run_ids}"
-        finally:
-            os.unlink(path)
+    def test_run_id_not_in_event(self):
+        e = SessionInit()
+        assert "run_id" not in e.to_dict()
 
 
 # ── Reconstruct ─────────────────────────────────────────────────

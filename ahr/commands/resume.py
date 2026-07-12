@@ -53,7 +53,6 @@ def cmd_resume(args):
         print(f"  resume {args.run_id}  step={state.get('step_count',0)}  (continue)")
 
     with EventRecorder(str(events_path), flush_interval=5) as rec:
-        rec._run_id = run_dir.name
         if task:
             rec.record(UserMessage(content=task), thread_id="main")
         tee = _Tee(run_dir / "run.log", append=True)

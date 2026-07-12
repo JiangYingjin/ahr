@@ -11,7 +11,6 @@ Each event carries (thread_id, seq) for per-thread identity
 and event_version for forward compatibility.
 """
 
-import secrets
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 
@@ -23,24 +22,17 @@ def _now() -> str:
     return datetime.now(_LOCAL_TZ).isoformat()
 
 
-def _run_id() -> str:
-    return secrets.token_hex(6)
-
-
 @dataclass
 class Event:
     type: str = ""
     thread_id: str = "main"
     seq: int = 0
     ts: str = ""
-    run_id: str = ""
     event_version: int = 1
 
     def __post_init__(self):
         if not self.ts:
             self.ts = _now()
-        if not self.run_id:
-            self.run_id = _run_id()
 
     def to_dict(self) -> dict:
         return {k: v for k, v in asdict(self).items() if v is not None}

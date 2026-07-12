@@ -135,7 +135,6 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
     print(file=sys.__stdout__)
 
     with EventRecorder(str(events_path), flush_interval=5) as rec:
-        rec._run_id = run_dir.name
         # Wire EventRecorder to SubagentRuntime for per-thread subagent events
         sub = getattr(runtime, "subagent_runtime", None)
         if sub:
@@ -180,7 +179,6 @@ def _cmd_resume(run_dir: Path, task: str):
     print(f"  resume {run_dir.name} at step {state['step_count']}")
     tee = _Tee(run_dir / "run.log", append=True)
     with EventRecorder(str(events_path), flush_interval=5) as rec:
-        rec._run_id = run_dir.name
         old_stdout = sys.stdout
         sys.stdout = tee
         try:

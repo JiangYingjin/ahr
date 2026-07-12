@@ -11,7 +11,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Optional
 
-from ahr.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone, _run_id
+from ahr.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from harness.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
 
 
@@ -24,7 +24,6 @@ class EventRecorder:
         self._seq: dict[str, int] = defaultdict(int)
         self._count = 0
         self._buf: list[str] = []
-        self._run_id = _run_id()
         self._lock = threading.Lock()
 
     def record(self, event: Event, thread_id: str = "main"):
@@ -32,7 +31,6 @@ class EventRecorder:
             self._seq[thread_id] += 1
             event.seq = self._seq[thread_id]
             event.thread_id = thread_id
-            event.run_id = self._run_id
             self._buf.append(event.to_jsonl())
             self._count += 1
             if self._count % self._flush_interval == 0:
@@ -47,7 +45,7 @@ class EventRecorder:
             record = {
                 "type": event_type, "thread_id": thread_id,
                 "seq": self._seq[thread_id], "ts": datetime.now().astimezone().isoformat(),
-                "run_id": self._run_id, "event_version": 1,
+                "event_version": 1,
                 **{k: v for k, v in data.items() if k != "type"},
             }
             self._buf.append(json.dumps(record, ensure_ascii=False, default=str))
@@ -69,19 +67,14 @@ class EventRecorder:
     def __enter__(self):
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.path, "a", encoding="utf-8")
-        # Scan existing file to initialize seq + inherit existing run_id
-        seq, existing_run_id = self._scan_existing()
-        self._seq = seq
-        if existing_run_id:
-            self._run_id = existing_run_id
+        self._seq = self._scan_existing()
         return self
 
-    def _scan_existing(self) -> tuple[dict[str, int], str]:
-        """Read existing file to find max seq per thread + existing run_id."""
+    def _scan_existing(self) -> dict[str, int]:
+        """Read existing file to find the max seq per thread."""
         seq: dict[str, int] = defaultdict(int)
-        run_id: str = ""
         if not os.path.exists(self.path):
-            return seq, run_id
+            return seq
         try:
             with open(self.path) as f:
                 for line in f:
@@ -93,11 +86,9 @@ class EventRecorder:
                     s = e.get("seq", 0)
                     if s > seq.get(tid, 0):
                         seq[tid] = s
-                    if not run_id:
-                        run_id = e.get("run_id", "")
         except (json.JSONDecodeError, OSError):
             pass
-        return seq, run_id
+        return seq
 
     def __exit__(self, *args):
         self.flush()
