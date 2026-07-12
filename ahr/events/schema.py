@@ -35,7 +35,10 @@ class Event:
             self.ts = _now()
 
     def to_dict(self) -> dict:
-        return {k: v for k, v in asdict(self).items() if v is not None}
+        d = {k: v for k, v in asdict(self).items() if v is not None}
+        if "event_version" in d:
+            d["event_version"] = d.pop("event_version")
+        return d
 
     def to_jsonl(self) -> str:
         import json
