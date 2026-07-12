@@ -44,16 +44,16 @@ def _build_runtime_once(env_key: str = ""):
     from harness.core.agent import Agent
     from harness.core.types import tool_from_info
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
-    from harness.tools.builtin.code_exec import run_python, run_bash
+    from harness.tools.builtin.code_exec import run_bash
     from harness.tools.builtin.web_search import _exa_api_search, _ddg_search
     from harness.context.manager import ContextManager
     from harness.subagent import SubagentRuntime, make_task_tool
     from harness.tools.mcp_client import MCPClientManager
 
-    tools = _filter_tools([read_file, write_file, list_directory, run_python, run_bash])
+    tools = _filter_tools([read_file, write_file, list_directory, run_bash])
 
     # Tool hooks — DenyList, SizeLimit, RateLimit
-    from harness.tools.hooks import HookPipeline, DenyListHook, SizeLimitHook, RateLimitHook
+    from harness.tools.hooks import HookPipeline, DenyListHook, RateLimitHook
     hooks = HookPipeline()
     hooks.register(DenyListHook())
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
@@ -139,12 +139,12 @@ def _build_replay(mock_llm):
     """Build Agent with a mock LLM (no caching)."""
     from harness.core.agent import Agent
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
-    from harness.tools.builtin.code_exec import run_python, run_bash
+    from harness.tools.builtin.code_exec import run_bash
     from harness.context.manager import ContextManager
     from harness.subagent import SubagentRuntime, make_task_tool
     from harness.tools.hooks import HookPipeline, DenyListHook, RateLimitHook
 
-    tools = _filter_tools([read_file, write_file, list_directory, run_python, run_bash])
+    tools = _filter_tools([read_file, write_file, list_directory, run_bash])
     hooks = HookPipeline()
     hooks.register(DenyListHook())
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
