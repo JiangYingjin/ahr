@@ -30,7 +30,7 @@ class EvalRunner:
             try:
                 final_state = await self.agent.ainvoke(
                     task,
-                    recursion_limit=case.get("max_steps", 30),
+                    recursion_limit=case.get("max_steps", 5),
                 )
                 latency = time.time() - start
                 passed = self._check_pass(final_state, case)

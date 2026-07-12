@@ -42,10 +42,10 @@ class Agent:
 
     # ── public invoke / ainvoke (consume from astream_events) ──────────
 
-    def invoke(self, task: str, thread_id: str = "default", recursion_limit: int = 30) -> dict:
+    def invoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> dict:
         return asyncio.run(self.ainvoke(task, thread_id, recursion_limit))
 
-    async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 30) -> dict:
+    async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> dict:
         async for event_type, data in self.astream_events(task, thread_id, recursion_limit):
             if event_type in ("agent_done", "done"):
                 return data[1] if event_type == "agent_done" else data
@@ -56,7 +56,7 @@ class Agent:
         self,
         task: str,
         thread_id: str = "default",
-        recursion_limit: int = 30,
+        recursion_limit: int = 5,
     ):
         messages, state = self._init_session(task, thread_id)
         current_text = ""

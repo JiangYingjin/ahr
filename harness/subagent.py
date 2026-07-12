@@ -62,10 +62,10 @@ class SubagentRuntime:
         self._worker_counter += 1
         return f"worker_{self._worker_counter}"
 
-    def invoke(self, task: str, recursion_limit: int = 20) -> SubagentResult:
+    def invoke(self, task: str, recursion_limit: int = 5) -> SubagentResult:
         return self._run(task, recursion_limit)
 
-    async def astream(self, task: str, recursion_limit: int = 20):
+    async def astream(self, task: str, recursion_limit: int = 5):
         """Async generator that yields events for TUI visibility."""
         result = None
         try:
@@ -78,7 +78,7 @@ class SubagentRuntime:
             yield "sub_tool_result", (entry["tool"], entry.get("result", "(done)"))
         yield "sub_done", result
 
-    def _run(self, task: str, recursion_limit: int = 20,
+    def _run(self, task: str, recursion_limit: int = 5,
              event_callback=None) -> SubagentResult:
         workspace = os.environ.get("AHR_WORKSPACE",
                                     str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
