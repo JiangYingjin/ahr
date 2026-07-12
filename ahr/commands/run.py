@@ -347,7 +347,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
                 rec.record(ToolResult(
                     content=str(content),
                     tool=tool_name,
-                    tool_call_id=f"call_{time.time_ns()}",
+                    tool_call_id=call_id,
                     success=not str(content).startswith("Error"),
                 ))
             meta["tool_calls"] += 1
