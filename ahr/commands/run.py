@@ -377,6 +377,10 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
                     usage=d.get("usage", {}),
                     model=d.get("model", ""),
                 ))
+                # Flush immediately so llm_response is on disk before any
+                # concurrent tool execution writes worker events
+                if d.get("tool_calls"):
+                    rec.flush()
             step_count += 1
             usage = d.get("usage", {}) or {}
             meta["step"] = step_count

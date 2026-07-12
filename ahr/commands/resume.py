@@ -9,6 +9,7 @@ from ahr.events.schema import UserMessage
 from ahr.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
 from ahr.commands.run import _find_events, _run_and_record, _write_status
+from harness.core.types import ToolMessage
 
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
@@ -31,13 +32,13 @@ def cmd_resume(args):
     if pending_tc:
         print(f"  pending tool_calls: {len(pending_tc)}")
         from harness.tools.executor import ToolCall
-        async def _replay_pending():
-            async def _run_one(tc):
-                c = ToolCall(name=tc["name"], args=tc.get("args", {}), id=tc.get("id", ""))
-                result = runtime.tool_executor.execute(c)
-                return tc, result
-            return await asyncio.gather(*[_run_one(tc) for tc in pending_tc])
-        results = asyncio.run(_replay_pending())
+        async def _rerun(tc):
+            c = ToolCall(name=tc["name"], args=tc.get("args", {}), id=tc.get("id", ""))
+            result = await asyncio.to_thread(runtime.tool_executor.execute, c)
+            return tc, result
+        async def _replay_all():
+            return await asyncio.gather(*[_rerun(tc) for tc in pending_tc])
+        results = asyncio.run(_replay_all())
         for tc, result in results:
             messages.append(ToolMessage(content=result, tool_call_id=tc.get("id", ""), name=tc["name"]))
             state["tool_calls"] += 1
