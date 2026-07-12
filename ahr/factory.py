@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 
-CACHE_DIR = Path("/tmp/ahr-cache")
+CACHE_DIR = Path(os.environ.get("AHR_CACHE_DIR", str(Path.home() / ".cache" / "ahr")))
 
 
 def _modules_warmed() -> bool:
@@ -16,10 +16,23 @@ def _modules_warmed() -> bool:
     return all(m in sys.modules for m in required)
 
 
+def _load_config() -> dict:
+    """Load ~/.config/ahr/config.json. Returns empty dict on missing/invalid."""
+    path = Path.home() / ".config" / "ahr" / "config.json"
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text())
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
 def _filter_tools(tools: list) -> list:
-    """Filter tools by AHR_DISABLE_TOOLS env var (comma-separated)."""
-    disabled = os.environ.get("AHR_DISABLE_TOOLS", "").split(",")
-    disabled = [d.strip() for d in disabled if d.strip()]
+    """Filter tools by config file or AHR_DISABLE_TOOLS env var override."""
+    disabled = _load_config().get("disabled_tools", [])
+    env_disabled = os.environ.get("AHR_DISABLE_TOOLS", "").split(",")
+    env_disabled = [d.strip() for d in env_disabled if d.strip()]
+    disabled.extend(env_disabled)
     if not disabled:
         return tools
     return [t for t in tools if t.name not in disabled]

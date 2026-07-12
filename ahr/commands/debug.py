@@ -37,11 +37,11 @@ def _debug_tools(runtime):
         print("  (no tools registered)")
         return
     for name, tool in sorted(tools.items()):
-        desc = getattr(tool, "description", "")[:80]
+        desc = (getattr(tool, "description", "") or "").split("\n")[0][:120]
         schema = _get_tool_schema(tool)
         print(f"\n  {name}")
         if desc:
-            print(f"    description: {desc}")
+            print(f"    {desc}")
         if schema:
             _print_schema(schema, indent=4)
 
@@ -52,7 +52,7 @@ def _debug_mcp(runtime):
     if mcp_config:
         print(f"  config: {mcp_config}")
     else:
-        default = os.path.expanduser("~/.config/agent-harness/mcp.json")
+        default = os.path.expanduser("~/.config/ahr/mcp.json")
         local = "mcp-config.json"
         found = next((p for p in [default, local] if os.path.exists(p)), None)
         print(f"  config: {found or '(not found)'}" if found else "  config: (not set)")
@@ -72,8 +72,8 @@ def _debug_model(runtime):
     print("── MODEL ──────────────────────────────────────")
     llm = getattr(runtime, "llm", None)
     if llm:
-        model = getattr(llm, "model", "") or getattr(llm, "model_name", "?")
-        base = getattr(llm, "base_url", "") or os.environ.get("OPENAI_API_BASE", "?")
+        model = getattr(llm, "model", "?")
+        base = getattr(llm, "base_url", None)
         key = os.environ.get("OPENAI_API_KEY", "")[:8] + "..." if os.environ.get("OPENAI_API_KEY") else "(not set)"
         print(f"  model:      {model}")
         print(f"  base_url:   {base}")
@@ -111,11 +111,9 @@ def _print_schema(schema: dict, indent: int = 2):
     props = schema.get("properties", {})
     required = schema.get("required", [])
     if props:
-        print(f"{prefix}parameters:")
         for name, info in props.items():
             t = info.get("type", "any")
-            req = " (required)" if name in required else ""
+            req = "✓" if name in required else " "
             desc = info.get("description", "")
-            print(f"{prefix}  - {name}: {t}{req}")
-            if desc:
-                print(f"{prefix}    {desc[:100]}")
+            extra = f"  · {desc[:80]}" if desc else ""
+            print(f"{prefix}  {name}: {t}{'  (required)' if name in required else ''}{extra}")
