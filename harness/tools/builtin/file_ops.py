@@ -63,12 +63,12 @@ def write_file(path: str, content: str) -> str:
 
 
 @tool
-def list_directory(path: str = "/") -> list[str]:
-    """List files and directories in a given path."""
-    abs_path, err = _safe_path(path)
+def list_directory(path: str = "") -> list[str]:
+    """List files and directories in the workspace root."""
+    abs_path, err = _safe_path(path or ".")
     if err:
         return [err]
     if not os.path.exists(abs_path):
-        return [f"Error: directory not found: {path}"]
+        return [f"Error: directory not found: {path or '.'}"]
     return os.listdir(abs_path)
 

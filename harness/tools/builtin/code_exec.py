@@ -13,10 +13,11 @@ def run_bash(command: str, timeout: Optional[int] = None, cwd: Optional[str] = N
     WARNING: dangerous commands are blocked by DenyListHook."""
     os.makedirs(WORKSPACE, exist_ok=True)
     try:
+        timeout_val = timeout or 30
         result = subprocess.run(
             ["bash", "-c", command],
             capture_output=True, text=True,
-            timeout=timeout or 30,
+            timeout=timeout_val,
             cwd=cwd or WORKSPACE,
         )
         output = ""
@@ -26,6 +27,6 @@ def run_bash(command: str, timeout: Optional[int] = None, cwd: Optional[str] = N
             output += f"\nstderr:\n{result.stderr}"
         return output or f"(exit code {result.returncode})"
     except subprocess.TimeoutExpired:
-        return "Error: execution timed out"
+        return f"Error: execution timed out after {timeout_val}s"
     except Exception as e:
         return f"Error: {e}"
