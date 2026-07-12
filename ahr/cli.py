@@ -8,6 +8,7 @@ from ahr.commands.tui import cmd_tui
 from ahr.commands.debug import cmd_debug
 from ahr.commands.ps import cmd_ps
 from ahr.commands.approve import cmd_approve
+from ahr.commands.show import cmd_show
 
 
 def main():
@@ -33,6 +34,9 @@ def main():
     approve_p.add_argument("--reject", action="store_true", help="Reject instead of approve")
     approve_p.add_argument("--feedback", help="Optional feedback message")
 
+    show_p = sub.add_parser("show", help="Detailed view of a single run")
+    show_p.add_argument("run_id", help="Run directory name")
+
     debug_p = sub.add_parser("debug", help="Inspect runtime internals")
     debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime"],
                          help="What to inspect")
@@ -46,6 +50,8 @@ def main():
         cmd_ps(args)
     elif args.command == "approve":
         cmd_approve(args)
+    elif args.command == "show":
+        cmd_show(args)
     elif args.command == "debug":
         cmd_debug(args)
     else:
