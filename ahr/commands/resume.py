@@ -28,15 +28,20 @@ def cmd_resume(args):
     tid = f"resume_{args.run_id[:12]}"
     runtime._sessions[tid] = {"messages": messages, "state": state}
 
-    print(f"  resume {args.run_id}  step={state.get('step_count',0)}  msg=\"{args.task}\"")
+    task = args.task or ""
+    if task:
+        print(f"  resume {args.run_id}  step={state.get('step_count',0)}  msg=\"{task}\"")
+    else:
+        print(f"  resume {args.run_id}  step={state.get('step_count',0)}  (continue)")
 
     with EventRecorder(str(events_path), flush_interval=5) as rec:
-        rec.record(UserMessage(content=args.task), thread_id="main")
+        if task:
+            rec.record(UserMessage(content=task), thread_id="main")
         tee = _Tee(run_dir / "run.log", append=True)
         old_stdout = sys.stdout
         sys.stdout = tee
         try:
-            meta = asyncio.run(_run_and_record(runtime, args.task, rec,
+            meta = asyncio.run(_run_and_record(runtime, task, rec,
                                                thread_id=tid, run_dir=run_dir))
         finally:
             print()

@@ -200,7 +200,8 @@ class Agent:
         existing = self._sessions.get(thread_id)
         if existing:
             messages = list(existing["messages"])
-            messages.append(HumanMessage(content=task))
+            if task:
+                messages.append(HumanMessage(content=task))
             state = dict(existing["state"])
             state["step_count"] = 0
             return messages, state

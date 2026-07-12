@@ -49,9 +49,9 @@ def main():
     stop_p = sub.add_parser("stop", help="Stop a running run")
     stop_p.add_argument("run_id", help="Run directory name")
 
-    resume_p = sub.add_parser("resume", help="Inject a message and continue a run")
+    resume_p = sub.add_parser("resume", help="Continue a run (optionally with a new instruction)")
     resume_p.add_argument("run_id", help="Run directory name")
-    resume_p.add_argument("task", help="User message to inject")
+    resume_p.add_argument("task", nargs="?", default="", help="Optional user message")
 
     debug_p = sub.add_parser("debug", help="Inspect runtime internals")
     debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime"],

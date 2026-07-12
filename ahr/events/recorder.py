@@ -6,6 +6,7 @@ reconstruct_state:  rebuilds (messages, state) from events for any thread
 
 import json
 import os
+import threading
 from collections import defaultdict
 from pathlib import Path
 from typing import Optional
@@ -24,33 +25,35 @@ class EventRecorder:
         self._count = 0
         self._buf: list[str] = []
         self._run_id = _run_id()
+        self._lock = threading.Lock()
 
     def record(self, event: Event, thread_id: str = "main"):
-        self._seq[thread_id] += 1
-        event.seq = self._seq[thread_id]
-        event.thread_id = thread_id
-        event.run_id = self._run_id
-        self._buf.append(event.to_jsonl())
-        self._count += 1
-        if self._count % self._flush_interval == 0:
-            self.flush()
+        with self._lock:
+            self._seq[thread_id] += 1
+            event.seq = self._seq[thread_id]
+            event.thread_id = thread_id
+            event.run_id = self._run_id
+            self._buf.append(event.to_jsonl())
+            self._count += 1
+            if self._count % self._flush_interval == 0:
+                self.flush()
 
     def record_raw(self, event_type: str, data: dict, thread_id: str = "main"):
         """Record an event from a raw dict (no typed Event).
-        Used by subagent event_sink to avoid cross-package imports."""
-        self._seq[thread_id] += 1
-        import time
-        from datetime import datetime, timezone
-        record = {
-            "type": event_type, "thread_id": thread_id,
-            "seq": self._seq[thread_id], "ts": datetime.now(timezone.utc).isoformat(),
-            "run_id": self._run_id, "event_version": 1,
-            **{k: v for k, v in data.items() if k != "type"},
-        }
-        self._buf.append(json.dumps(record, ensure_ascii=False, default=str))
-        self._count += 1
-        if self._count % self._flush_interval == 0:
-            self.flush()
+        Used by subagent event_sink to avoid cross-package imports. Thread-safe."""
+        with self._lock:
+            self._seq[thread_id] += 1
+            from datetime import datetime
+            record = {
+                "type": event_type, "thread_id": thread_id,
+                "seq": self._seq[thread_id], "ts": datetime.now().astimezone().isoformat(),
+                "run_id": self._run_id, "event_version": 1,
+                **{k: v for k, v in data.items() if k != "type"},
+            }
+            self._buf.append(json.dumps(record, ensure_ascii=False, default=str))
+            self._count += 1
+            if self._count % self._flush_interval == 0:
+                self.flush()
 
     def flush(self):
         if self._buf and self._f:
@@ -179,12 +182,27 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
             if e.get("errors"):
                 state["errors"].extend(e["errors"])
 
-    # Strip orphaned tool_calls from the last AIMessage if no matching ToolMessage follows
-    if messages and isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
-        orphan_ids = {tc.get("id") for tc in messages[-1].tool_calls if tc.get("id")}
-        last_tool_ids = {m.tool_call_id for m in messages if isinstance(m, ToolMessage) and hasattr(m, "tool_call_id")}
-        if orphan_ids and not orphan_ids & last_tool_ids:
-            messages[-1].tool_calls = None
-            state.setdefault("warnings", []).append(f"orphaned tool_calls stripped from seq {messages[-1]}")
+    # Strip orphaned tool_calls from ALL AIMessages, not just the last
+    # An orphaned tool_call has no matching ToolMessage after it
+    for i, m in enumerate(messages):
+        if not isinstance(m, AIMessage) or not m.tool_calls:
+            continue
+        # Collect ToolMessages between this AIMessage and the next HumanMessage or AIMessage
+        tool_ids_after = set()
+        for j in range(i + 1, len(messages)):
+            n = messages[j]
+            if isinstance(n, (HumanMessage, AIMessage)):
+                break  # next turn — tool calls from this turn are orphaned
+            if isinstance(n, ToolMessage) and hasattr(n, "tool_call_id"):
+                tool_ids_after.add(n.tool_call_id)
+        call_ids = {tc.get("id") for tc in m.tool_calls if tc.get("id")}
+        if call_ids and not call_ids.issubset(tool_ids_after):
+            # Strip only the orphaned tool_calls (keep matched ones)
+            m.tool_calls = [tc for tc in m.tool_calls
+                            if tc.get("id") in tool_ids_after]
+            if not m.tool_calls:
+                m.tool_calls = None
+            state.setdefault("warnings", []).append(
+                f"orphaned tool_calls stripped from messages[{i}]")
 
     return messages, state
