@@ -1,4 +1,4 @@
-"""ahr approve — approve pending tool calls in a run."""
+"""ahr approve — 批准运行中待处理的工具调用。"""
 
 import json
 import os
@@ -6,9 +6,11 @@ from pathlib import Path
 
 
 RUNS_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
+"""运行日志目录，可通过 AHR_LOG_DIR 环境变量覆盖。"""
 
 
 def cmd_approve(args):
+    """批准指定运行中待处理的工具调用。"""
     run_dir = RUNS_DIR / args.run_id
     if not run_dir.exists():
         print(f"  Error: run '{args.run_id}' not found")
@@ -29,14 +31,16 @@ def cmd_approve(args):
     for idx, f in enumerate(pending, 1):
         if target and idx not in target:
             continue
+        # 写入决策文件标记为批准
         (f.parent / f"{f.stem}.decision").write_text(
             json.dumps({"decision": "once", "feedback": args.feedback or "approved (cli)"},
                        ensure_ascii=False))
-        f.unlink()
+        f.unlink()  # 删除待处理请求文件
         n += 1
 
     print(f"  ✅ {n} pending tool(s) approved")
 
 
 def _parse_ids(s: str) -> set[int]:
+    """解析逗号分隔的索引字符串为整数集合。"""
     return {int(p.strip()) for p in s.split(",") if p.strip().isdigit()}

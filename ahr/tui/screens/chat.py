@@ -1,4 +1,4 @@
-"""Chat screen — KiloCode-inspired terminal UI for Agent Harness Runtime."""
+"""聊天屏幕 — 受 KiloCode 启发的 Agent Harness Runtime 终端界面。"""
 
 import asyncio
 import time
@@ -13,7 +13,7 @@ from rich.markdown import Markdown
 from ahr.tui.modes import AgentMode
 
 
-# ── Theme colors (KiloCode-inspired) ─────────────────────────────────
+# ── 主题色（受 KiloCode 启发）─────────────────────────────────
 HIGHLIGHT = "#38bdf8"
 WARNING = "#f59e0b"
 SUCCESS = "#22c55e"
@@ -36,12 +36,14 @@ class MessageLog(VerticalScroll):
         self._reasoning_buf = ""
 
     def _is_at_bottom(self) -> bool:
+        """检查滚动是否在底部。"""
         try:
             return self.scroll_y >= self.max_scroll_y - 1
         except Exception:
             return True
 
     def _flush_stream(self):
+        """将流缓冲区刷入显示的 Panel 控件。"""
         if self._stream_dirty and hasattr(self, "_stream_widget"):
             w = self._stream_widget
             w.update(Panel(Text(self._stream_buf, style=TEXT), title="Agent", border_style="none"))
@@ -50,15 +52,18 @@ class MessageLog(VerticalScroll):
                 self.scroll_end(animate=False)
 
     def add_user_message(self, content: str):
+        """添加用户消息到消息列表。"""
         ta = TextArea(content, read_only=True, show_line_numbers=False, language=None)
         ta.can_focus = True
         self.mount(ta)
 
     def add_agent_message(self, content: str):
+        """添加完整的 Agent 消息（非流式）。"""
         w = Static(Panel(Markdown(content), title="", border_style="none"))
         self.mount(w)
 
     def start_agent_stream(self, initial: str = ""):
+        """开始流式输出 Agent 消息。"""
         self._stream_buf = initial
         w = Static(Panel(Text(initial or "", style=TEXT), title="Agent", border_style="none"))
         self.mount(w)
@@ -67,10 +72,12 @@ class MessageLog(VerticalScroll):
             self.scroll_end(animate=False)
 
     def update_agent_stream(self, text: str):
+        """更新流式输出的文本内容。"""
         self._stream_buf = text
         self._stream_dirty = True
 
     def finalize_agent_stream(self):
+        """完成流式输出，刷入最终内容。"""
         self._flush_stream()
         self._stream_dirty = False
         self._stream_buf = ""
@@ -78,6 +85,7 @@ class MessageLog(VerticalScroll):
             del self._stream_widget
 
     def _reasoning_widget_refresh(self):
+        """创建或刷新推理过程显示控件。"""
         if not hasattr(self, "_reasoning_widget"):
             w = Static(Panel(Text("", style=MUTED), title="reasoning", border_style="dim"))
             self.mount(w)
@@ -89,32 +97,39 @@ class MessageLog(VerticalScroll):
             self.scroll_end(animate=False)
 
     def add_reasoning(self, token: str):
+        """添加推理过程的文本片段。"""
         self._reasoning_buf += token
         self._reasoning_widget_refresh()
 
     def finalize_reasoning(self):
+        """完成推理显示，移除推理控件。"""
         self._reasoning_buf = ""
         if hasattr(self, "_reasoning_widget"):
             del self._reasoning_widget
 
     def add_tool_call(self, tool_name: str, args: dict = None, indent: bool = False):
+        """在消息列表中显示工具调用。"""
         import json
         prefix = "    ⤷ " if indent else "  🔧 "
         args_str = json.dumps(args, ensure_ascii=False)[:300] if args else "{}"
         self.mount(Static(Text(f"{prefix}{tool_name}({args_str})", style=MUTED if indent else WARNING)))
 
     def add_tool_result(self, content: str, success: bool = True, indent: bool = False):
+        """在消息列表中显示工具执行结果。"""
         style = SUCCESS if success else ERROR
         prefix = "      " if indent else "  "
         self.mount(Static(Text(f"{prefix}{'✓' if success else '✗'} {content[:2000]}", style=style)))
 
     def add_system_message(self, content: str):
+        """在消息列表中显示系统消息。"""
         self.mount(Static(Text(f"  ⚙ {content}", style=MUTED)))
 
     def add_error(self, content: str):
+        """在消息列表中显示错误消息。"""
         self.mount(Static(Panel(content, title="Error", border_style="red")))
 
     def clear_all(self):
+        """清空所有消息。"""
         self.remove_children()
 
 
@@ -162,11 +177,14 @@ class AgentComposer(Container):
 
 
 class TopBar(Static):
+    """顶部栏：显示模式、模型名和上下文百分比。"""
+
     def __init__(self):
         super().__init__("")
         self.id = "top-bar"
 
     def update_status(self, mode: AgentMode = AgentMode.AGENT, model: str = "—", ctx_pct: int = 0, phase: str = "idle"):
+        """更新顶部栏显示的状态信息。"""
         lbl = mode.label()
         color = mode.color()
         phase_text = ""
@@ -192,10 +210,11 @@ class StatusBar(Static):
     def update_status(self, mode: AgentMode = AgentMode.AGENT, tokens: int = 0, steps: int = 0, elapsed: float = 0.0,
                        input_tokens: int = 0, output_tokens: int = 0, cost: float = 0.0,
                         cache_read: int = 0, subagent_count: int = 0, phase: str = "idle"):
+        """更新底部状态栏显示的所有状态信息。"""
         lbl = mode.label()
         color = mode.color()
 
-        # Left: mode symbol + duration
+        # 左侧：模式符号+耗时
         if phase == "running":
             left = f"[{color}]●[/] [dim]{elapsed:.1f}s[/]"
         else:
@@ -207,7 +226,7 @@ class StatusBar(Static):
         if steps > 0:
             left += f" [dim]· {steps:,} steps[/]"
 
-        # Right: usage info
+        # 右侧：用量信息
         right_parts = []
         if tokens > 0:
             right_parts.append(f"[dim]{tokens:,} tok[/]")
@@ -231,11 +250,14 @@ class StatusBar(Static):
 
 
 class SidePanel(Static):
+    """侧边栏：显示会话摘要和工具调用记录。"""
+
     def __init__(self):
         super().__init__("")
         self.id = "sidebar"
 
     def update_trace(self, step_count: int = 0, token_count: int = 0, tool_calls: list = None):
+        """更新侧边栏的跟踪信息。"""
         lines = ["[bold]📋 Session[/]"]
         lines.append(f"  Steps: {step_count:,}")
         lines.append(f"  Tokens: {token_count:,}")
@@ -250,6 +272,7 @@ class SidePanel(Static):
 
 
 class ChatScreen(Screen):
+    """主聊天屏幕：管理输入、消息流和运行时交互。"""
 
     BINDINGS = [
         Binding("tab", "cycle_mode", "Mode"),
@@ -286,6 +309,7 @@ class ChatScreen(Screen):
         yield StatusBar()
 
     def on_mount(self):
+        """应用挂载：初始化各控件引用并预加载运行时。"""
         self.top_bar = self.query_one(TopBar)
         self.message_log = self.query_one(MessageLog)
         self.side_panel = self.query_one(SidePanel)
@@ -297,6 +321,7 @@ class ChatScreen(Screen):
         asyncio.create_task(self._preload_runtime())
 
     async def _preload_runtime(self):
+        """后台预加载 LLM 运行时。"""
         self.message_log.add_system_message("Connecting to LLM...")
         await self._ensure_runtime()
         if not self.composer.disabled:
@@ -304,13 +329,13 @@ class ChatScreen(Screen):
             self.message_log.add_system_message("Agent Harness Runtime ready.")
             self.top_bar.update_status(mode=self.mode, model="—", ctx_pct=0)
 
-    # ── events ────────────────────────────────────────────────────────
+    # ── 事件处理 ────────────────────────────────────────────────────────
 
     def on_input_submitted(self, event: Input.Submitted):
+        """处理输入框的 Enter 提交事件。"""
         text = event.value.strip()
         if not text:
             return
-        # Clear input immediately
         self.composer.clear()
         if text.startswith("/"):
             self._handle_slash(text)
@@ -318,10 +343,11 @@ class ChatScreen(Screen):
             self._run_agent(text)
 
     def on_text_area_changed(self, event):
-        """Handle TextArea changes - entered text or shortcuts."""
-        pass  # future: @ autocomplete, history
+        """处理 TextArea 变化事件 — 预留未来功能（@ 自动补全、历史记录）。"""
+        pass
 
     def _handle_slash(self, text: str):
+        """处理斜杠命令（如 /new、/mode、/clear 等）。"""
         parts = text.split(maxsplit=1)
         cmd = parts[0].lower()
         if cmd == "/new":
@@ -342,14 +368,17 @@ class ChatScreen(Screen):
             self.message_log.add_system_message(f"Unknown: {cmd}")
 
     def action_cycle_mode(self):
+        """快捷键操作：循环切换模式。"""
         self._cycle_mode()
 
     def _cycle_mode(self):
+        """循环切换到下一个 Agent 模式。"""
         self.mode = self.mode.next()
         self._refresh_ui()
         self.message_log.add_system_message(f"Mode → {self.mode.label()}")
 
     def action_new_session(self):
+        """快捷键操作：重置会话状态。"""
         self.message_log.clear_all()
         self.total_tokens = 0; self.input_tokens = 0; self.output_tokens = 0
         self.cost = 0.0; self.cache_read = 0
@@ -359,13 +388,16 @@ class ChatScreen(Screen):
         self.message_log.add_system_message("Session cleared.")
 
     def toggle_sidebar(self):
+        """切换侧边栏的显示/隐藏。"""
         sp = self.query_one("#sidebar")
         sp.display = not sp.display
 
     def action_focus_input(self):
+        """快捷键操作：聚焦到输入框。"""
         self.composer.focus()
 
     def _refresh_ui(self):
+        """刷新所有 UI 组件的状态显示。"""
         self.top_bar.update_status(mode=self.mode, ctx_pct=self._calc_context_pct(), phase=self.phase)
         self.status_bar.update_status(
             mode=self.mode, tokens=self.total_tokens, steps=self.step_count,
@@ -379,16 +411,19 @@ class ChatScreen(Screen):
         )
 
     def _calc_context_pct(self) -> int:
+        """计算上下文窗口使用百分比（基于 128K 窗口）。"""
         if self.total_tokens == 0:
             return 0
         return min(100, int(self.total_tokens / 128000 * 100))
 
     def _estimate_cost(self, usage: dict) -> float:
+        """从用量数据估算费用。"""
         return usage.get("cost", 0.0)
 
-    # ── runtime ─────────────────────────────────────────────────────
+    # ── 运行时交互 ─────────────────────────────────────────────────────
 
     async def _ensure_runtime(self):
+        """确保运行时已加载（带双重检查的单次初始化）。"""
         if self._runtime_ready:
             return
         async with self._runtime_lock:
@@ -404,6 +439,7 @@ class ChatScreen(Screen):
         return self._runtime
 
     def _run_agent(self, task: str):
+        """启动 Agent 运行。"""
         self.phase = "sending"
         self._refresh_ui()
         if self._runtime is None and not self._runtime_ready:
@@ -411,6 +447,7 @@ class ChatScreen(Screen):
         asyncio.create_task(self._run_agent_async(task))
 
     async def _run_agent_async(self, task: str):
+        """异步执行 Agent 任务，处理状态切换和异常。"""
         try:
             await self._ensure_runtime()
             self.phase = "waiting"
@@ -427,6 +464,7 @@ class ChatScreen(Screen):
             self._refresh_ui()
 
     async def _execute(self, task: str):
+        """核心执行循环：处理 astream_events 事件流并更新 UI。"""
         thread_id = f"chat_{id(self)}"
         try:
             stream_started = False

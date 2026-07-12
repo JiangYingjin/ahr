@@ -1,4 +1,4 @@
-"""ahr ps — list active and completed runs with live status."""
+"""ahr ps — 列出活跃和已完成的运行，显示实时状态。"""
 
 import json
 import os
@@ -6,10 +6,11 @@ from pathlib import Path
 
 
 RUNS_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
+"""运行日志目录，可通过 AHR_LOG_DIR 环境变量覆盖。"""
 
 
 def cmd_ps(args):
-    """Print all run directories with status."""
+    """打印所有运行目录及其状态信息。"""
     if not RUNS_DIR.exists():
         print("  (no runs)")
         return
@@ -37,6 +38,7 @@ def cmd_ps(args):
 
 
 def _count_events(d: Path) -> int:
+    """统计 events.jsonl 中的事件行数。"""
     p = d / "events.jsonl"
     if not p.exists():
         return 0
@@ -50,11 +52,13 @@ def _count_events(d: Path) -> int:
     except OSError:
         return 0
 
+    # 注意：下方代码为死代码（重复检查），保留以维护兼容
     if len(dirs) > 20:
         print(f"  ... ({len(dirs) - 20} more)")
 
 
 def _read_meta(d: Path) -> dict:
+    """读取运行目录的 meta.json 文件。"""
     meta_path = d / "meta.json"
     if not meta_path.exists():
         return {}
@@ -65,6 +69,7 @@ def _read_meta(d: Path) -> dict:
 
 
 def _read_status(d: Path) -> tuple[str, int, int, int]:
+    """读取状态文件，返回 (status, events, tokens, tool_calls)。"""
     status_path = d / "status"
     if not status_path.exists():
         return "?", 0, 0, 0
@@ -82,6 +87,7 @@ def _read_status(d: Path) -> tuple[str, int, int, int]:
 
 
 def _extract(parts: list, key: str, typ=type):
+    """从状态文本的键值对片段中提取指定字段的值。"""
     for p in parts:
         if p.startswith(key + "="):
             return typ(p.split("=", 1)[1])

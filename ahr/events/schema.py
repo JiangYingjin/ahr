@@ -1,14 +1,14 @@
-"""Event type definitions for Event Sourcing.
+"""事件溯源的事件类型定义。
 
-5 event types that fully capture Agent state transitions:
-  session_init  → set system_prompt, tools, model
-  user_message  → append HumanMessage
-  llm_response  → append AIMessage (content + tool_calls + usage)
-  tool_result   → append ToolMessage (content + name + tool_call_id)
-  agent_done    → mark completion with aggregated stats
+5 种事件类型，完整捕获 Agent 状态转移：
+  session_init  → 设置 system_prompt、tools、model
+  user_message  → 追加 HumanMessage
+  llm_response  → 追加 AIMessage（content + tool_calls + usage）
+  tool_result   → 追加 ToolMessage（content + name + tool_call_id）
+  agent_done    → 用聚合统计标记完成
 
-Each event carries (thread_id, seq) for per-thread identity
-and event_version in run meta for forward compatibility.
+每个事件携带 (thread_id, seq) 用于每线程的身份标识，
+以及 run meta 中的 event_version 用于前向兼容。
 """
 
 from dataclasses import dataclass, field, asdict
@@ -19,11 +19,13 @@ _LOCAL_TZ = datetime.now().astimezone().tzinfo
 
 
 def _now() -> str:
+    """返回当前时间的 ISO 格式字符串，包含时区信息。"""
     return datetime.now(_LOCAL_TZ).isoformat()
 
 
 @dataclass
 class Event:
+    """事件基类，包含类型、线程 ID、序号和时间戳。"""
     type: str = ""
     thread_id: str = "main"
     seq: int = 0
@@ -34,15 +36,18 @@ class Event:
             self.ts = _now()
 
     def to_dict(self) -> dict:
+        """将事件转为字典，排除 None 值字段。"""
         return {k: v for k, v in asdict(self).items() if v is not None}
 
     def to_jsonl(self) -> str:
+        """将事件序列化为 JSONL 格式字符串。"""
         import json
         return json.dumps(self.to_dict(), ensure_ascii=False, default=str)
 
 
 @dataclass
 class SessionInit(Event):
+    """会话初始化事件：记录 system_prompt、工具列表和模型名。"""
     type: str = "session_init"
     system_prompt: str = ""
     tools: list[str] = field(default_factory=list)
@@ -51,12 +56,14 @@ class SessionInit(Event):
 
 @dataclass
 class UserMessage(Event):
+    """用户消息事件：记录用户输入内容。"""
     type: str = "user_message"
     content: str = ""
 
 
 @dataclass
 class LLMResponse(Event):
+    """LLM 响应事件：记录生成内容、工具调用、用量和耗时。"""
     type: str = "llm_response"
     content: str = ""
     tool_calls: list[dict] = field(default_factory=list)
@@ -67,6 +74,7 @@ class LLMResponse(Event):
 
 @dataclass
 class ToolResult(Event):
+    """工具执行结果事件：记录工具输出、名称、调用 ID 和成功状态。"""
     type: str = "tool_result"
     content: str = ""
     tool: str = ""
@@ -77,6 +85,7 @@ class ToolResult(Event):
 
 @dataclass
 class AgentDone(Event):
+    """Agent 完成事件：记录事件数、工具调用数和 token 总数等聚合统计。"""
     type: str = "agent_done"
     events: int = 0
     tool_calls: int = 0

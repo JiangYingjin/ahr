@@ -1,4 +1,4 @@
-"""ahr show — detailed view of a single run."""
+"""ahr show — 单个运行的详细信息。"""
 
 import json
 import os
@@ -6,9 +6,11 @@ from pathlib import Path
 
 
 RUNS_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
+"""运行日志目录，可通过 AHR_LOG_DIR 环境变量覆盖。"""
 
 
 def cmd_show(args):
+    """显示指定运行的详细信息。"""
     run_dir = RUNS_DIR / args.run_id
     if not run_dir.exists():
         print(f"  Error: run '{args.run_id}' not found")
@@ -27,17 +29,17 @@ def cmd_show(args):
         print()
     print(f"  Model:     {model}")
     print(f"  Created:   {created}")
-    # Event & token summary
+    # 事件和 token 摘要
     events_path = _find_events(run_dir)
     event_count = sum(1 for _ in open(events_path) if _.strip()) if events_path and events_path.exists() else 0
     print(f"  Events:    {event_count}  |  Tokens: {tokens:,}  |  Tools: {tools}")
 
-    # Thread info
+    # 线程信息
     threads = _count_threads(events_path) if events_path and events_path.exists() else ""
     if threads:
         print(f"  Threads:   {threads}")
 
-    # Pending approvals
+    # 待批准的工具调用
     pending_dir = run_dir / "pending"
     if pending_dir.exists():
         pendings = sorted(pending_dir.glob("*.json"))
@@ -50,7 +52,7 @@ def cmd_show(args):
                 args_s = str(req.get("args", {}))[:80]
                 print(f"    [{idx}]  🔧  {tool}({args_s})  {reason}")
 
-    # Recent events preview
+    # 最近事件预览
     if events_path and events_path.exists():
         print(f"\n  Recent events:")
         with open(events_path) as f:
@@ -78,6 +80,7 @@ def cmd_show(args):
 
 
 def _read_meta(d: Path) -> dict:
+    """读取运行目录的 meta.json 文件。"""
     p = d / "meta.json"
     if not p.exists():
         return {}
@@ -88,6 +91,7 @@ def _read_meta(d: Path) -> dict:
 
 
 def _read_status(d: Path) -> tuple:
+    """读取状态文件，返回 (status, step, tokens, tool_calls, pending)。"""
     p = d / "status"
     if not p.exists():
         return "?", 0, 0, 0, 0
@@ -105,11 +109,13 @@ def _read_status(d: Path) -> tuple:
 
 
 def _find_events(d: Path) -> Path:
+    """获取事件文件路径。"""
     p = d / "events.jsonl"
     return p if p.exists() else d
 
 
 def _count_threads(events_path: Path) -> str:
+    """统计事件文件中的线程 ID 并返回去重后的线程列表。"""
     try:
         threads = set()
         with open(events_path) as f:
@@ -124,6 +130,7 @@ def _count_threads(events_path: Path) -> str:
 
 
 def _extract(parts: list, key: str, typ=type):
+    """从状态文本的键值对片段中提取指定字段的值。"""
     for p in parts:
         if p.startswith(key + "="):
             return typ(p.split("=", 1)[1])

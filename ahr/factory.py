@@ -1,4 +1,4 @@
-"""Runtime builder — cached Agent construction with lazy imports."""
+"""运行时构建器 — 带缓存和延迟导入的 Agent 构造。"""
 
 import functools
 import hashlib
@@ -9,15 +9,17 @@ from pathlib import Path
 
 
 CACHE_DIR = Path(os.environ.get("AHR_CACHE_DIR", str(Path.home() / ".cache" / "ahr")))
+"""缓存目录，默认 ~/.cache/ahr，可通过 AHR_CACHE_DIR 环境变量覆盖。"""
 
 
 def _modules_warmed() -> bool:
+    """检查必需的模块是否已导入（预热检测）。"""
     required = {"httpx", "harness"}
     return all(m in sys.modules for m in required)
 
 
 def _load_config() -> dict:
-    """Load ~/.config/ahr/config.json. Returns empty dict on missing/invalid."""
+    """加载 ~/.config/ahr/config.json。文件缺失或无效时返回空字典。"""
     path = Path.home() / ".config" / "ahr" / "config.json"
     if not path.exists():
         return {}
@@ -28,7 +30,7 @@ def _load_config() -> dict:
 
 
 def _filter_tools(tools: list) -> list:
-    """Filter tools by config file or AHR_DISABLE_TOOLS env var override."""
+    """根据配置文件或 AHR_DISABLE_TOOLS 环境变量过滤工具列表。"""
     disabled = _load_config().get("disabled_tools", [])
     env_disabled = os.environ.get("AHR_DISABLE_TOOLS", "").split(",")
     env_disabled = [d.strip() for d in env_disabled if d.strip()]
@@ -40,6 +42,7 @@ def _filter_tools(tools: list) -> list:
 
 @functools.lru_cache(maxsize=4)
 def _build_runtime_once(env_key: str = "", mode: str = "yolo"):
+    """构建并缓存 Agent 运行时。结果会被 lru_cache 缓存（最多 4 份）。"""
     from harness.llm import get_llm
     from harness.core.agent import Agent
     from harness.core.types import tool_from_info
@@ -52,7 +55,7 @@ def _build_runtime_once(env_key: str = "", mode: str = "yolo"):
 
     tools = _filter_tools([read_file, write_file, list_directory, run_bash])
 
-    # Tool hooks — DenyList, SizeLimit, RateLimit
+    # 工具钩子 — DenyList、SizeLimit、RateLimit
     from harness.tools.hooks import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
     hooks = HookPipeline()
     hooks.register(DenyListHook())
@@ -132,7 +135,7 @@ def _build_runtime_once(env_key: str = "", mode: str = "yolo"):
 
 
 def build_runtime(llm_override=None, mode: str = "yolo"):
-    """Build Agent runtime. mode: yolo | plan."""
+    """构建 Agent 运行时。mode: yolo | plan | ask。"""
     if llm_override is not None:
         return _build_replay(llm_override, mode=mode)
     env_key = _env_key()
@@ -142,7 +145,7 @@ def build_runtime(llm_override=None, mode: str = "yolo"):
 
 
 def _build_replay(mock_llm, mode: str = "yolo"):
-    """Build Agent with a mock LLM (no caching)."""
+    """用模拟 LLM 构建 Agent（无缓存）。"""
     from harness.core.agent import Agent
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_bash
@@ -169,6 +172,7 @@ def _build_replay(mock_llm, mode: str = "yolo"):
 
 
 def _env_key() -> str:
+    """生成 .env 文件的缓存键（MD5 前 12 位），用于区分不同环境配置。"""
     env_path = Path.cwd() / ".env"
     if env_path.exists():
         return hashlib.md5(env_path.read_bytes()).hexdigest()[:12]

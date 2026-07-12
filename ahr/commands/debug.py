@@ -1,4 +1,4 @@
-"""ahr debug — runtime inspection commands."""
+"""ahr debug — 运行时检查命令。"""
 
 import os
 import sys
@@ -9,6 +9,7 @@ from ahr.factory import build_runtime
 
 
 def cmd_debug(args: Namespace):
+    """调试入口：根据子命令分派到对应的检查函数。"""
     runtime = build_runtime()
 
     if args.sub == "tools":
@@ -27,6 +28,7 @@ def cmd_debug(args: Namespace):
 
 
 def _debug_tools(runtime):
+    """打印已注册的工具及其描述和参数模式。"""
     print("── TOOLS ──────────────────────────────────────")
     executor = getattr(runtime, "tool_executor", None)
     if not executor or not hasattr(executor, "_tools"):
@@ -47,6 +49,7 @@ def _debug_tools(runtime):
 
 
 def _debug_mcp(runtime):
+    """打印 MCP 配置和已发现的 MCP 工具。"""
     print("\n── MCP ───────────────────────────────────────")
     mcp_config = os.environ.get("MCP_CONFIG_PATH", "")
     if mcp_config:
@@ -69,6 +72,7 @@ def _debug_mcp(runtime):
 
 
 def _debug_model(runtime):
+    """打印 LLM 模型配置（model、base_url、api_key）。"""
     print("── MODEL ──────────────────────────────────────")
     llm = getattr(runtime, "llm", None)
     if llm:
@@ -83,6 +87,7 @@ def _debug_model(runtime):
 
 
 def _debug_versions():
+    """打印 Python 及关键库的版本号。"""
     print("── VERSIONS ───────────────────────────────────")
     try:
         import platform; print(f"  python:     {platform.python_version()}")
@@ -96,6 +101,7 @@ def _debug_versions():
 
 
 def _get_tool_schema(tool) -> dict | None:
+    """从工具对象提取 JSON Schema 参数定义。"""
     if hasattr(tool, "to_openai_spec"):
         return tool.to_openai_spec().get("function", {}).get("parameters")
     if hasattr(tool, "args_schema"):
@@ -107,6 +113,7 @@ def _get_tool_schema(tool) -> dict | None:
 
 
 def _print_schema(schema: dict, indent: int = 2):
+    """格式化打印 JSON Schema 的属性列表。"""
     prefix = " " * indent
     props = schema.get("properties", {})
     required = schema.get("required", [])

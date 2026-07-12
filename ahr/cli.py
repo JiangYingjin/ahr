@@ -1,4 +1,4 @@
-"""CLI entry point for ahr."""
+"""ahr 的 CLI 入口点。"""
 
 import argparse
 import sys
@@ -15,47 +15,48 @@ from ahr.commands.show import cmd_show
 
 
 def main():
+    """主入口：解析命令行参数并分派到对应子命令。"""
     parser = argparse.ArgumentParser(description="Agent Harness Runtime")
     sub = parser.add_subparsers(dest="command")
 
-    run_p = sub.add_parser("run", help="One-shot task execution")
-    run_p.add_argument("task", nargs="?", default="", help="Task description")
-    run_p.add_argument("--record", help="Custom events.jsonl path")
-    run_p.add_argument("--replay", help="Replay from a run directory or JSONL")
-    run_p.add_argument("--resume", help="Resume from a run directory")
-    run_p.add_argument("--fork", help="Fork from a run directory")
-    run_p.add_argument("--at", default="main:0", help="Fork point thread_id:seq (default main:0)")
-    run_p.add_argument("--bg", action="store_true", help="Run in background")
+    run_p = sub.add_parser("run", help="一次性任务执行")
+    run_p.add_argument("task", nargs="?", default="", help="任务描述")
+    run_p.add_argument("--record", help="自定义 events.jsonl 路径")
+    run_p.add_argument("--replay", help="从运行目录或 JSONL 重放")
+    run_p.add_argument("--resume", help="从运行目录恢复")
+    run_p.add_argument("--fork", help="从运行目录分支")
+    run_p.add_argument("--at", default="main:0", help="分支点 thread_id:seq（默认 main:0）")
+    run_p.add_argument("--bg", action="store_true", help="后台运行")
     run_p.add_argument("--mode", choices=["yolo", "plan", "ask"], default="yolo",
-                       help="yolo=full auto, plan=read-only, ask=approve write/exec")
+                       help="yolo=全自动, plan=只读, ask=写/执行需确认")
 
-    sub.add_parser("tui", help="Interactive TUI (experimental, feature-frozen)")
+    sub.add_parser("tui", help="交互式 TUI（实验性，功能已冻结）")
 
-    sub.add_parser("ps", help="List runs with live status")
+    sub.add_parser("ps", help="列出运行中的运行并显示实时状态")
 
-    approve_p = sub.add_parser("approve", help="Approve/reject pending tool calls")
-    approve_p.add_argument("run_id", help="Run directory name")
-    approve_p.add_argument("--id", help="Index or comma-separated indices (e.g. 1,3,5)")
-    approve_p.add_argument("--feedback", help="Optional feedback message")
+    approve_p = sub.add_parser("approve", help="批准/拒绝待处理的工具调用")
+    approve_p.add_argument("run_id", help="运行目录名称")
+    approve_p.add_argument("--id", help="索引或逗号分隔的索引（如 1,3,5）")
+    approve_p.add_argument("--feedback", help="可选的反馈消息")
 
-    reject_p = sub.add_parser("reject", help="Reject pending tool calls")
-    reject_p.add_argument("run_id", help="Run directory name")
-    reject_p.add_argument("--id", help="Index or comma-separated indices")
-    reject_p.add_argument("--feedback", help="Optional feedback message")
+    reject_p = sub.add_parser("reject", help="拒绝待处理的工具调用")
+    reject_p.add_argument("run_id", help="运行目录名称")
+    reject_p.add_argument("--id", help="索引或逗号分隔的索引")
+    reject_p.add_argument("--feedback", help="可选的反馈消息")
 
-    show_p = sub.add_parser("show", help="Detailed view of a single run")
-    show_p.add_argument("run_id", help="Run directory name")
+    show_p = sub.add_parser("show", help="单个运行的详细信息")
+    show_p.add_argument("run_id", help="运行目录名称")
 
-    stop_p = sub.add_parser("stop", help="Stop a running run")
-    stop_p.add_argument("run_id", help="Run directory name")
+    stop_p = sub.add_parser("stop", help="停止正在运行的运行")
+    stop_p.add_argument("run_id", help="运行目录名称")
 
-    resume_p = sub.add_parser("resume", help="Continue a run (optionally with a new instruction)")
-    resume_p.add_argument("run_id", help="Run directory name")
-    resume_p.add_argument("task", nargs="?", default="", help="Optional user message")
+    resume_p = sub.add_parser("resume", help="继续运行（可选带上新的指令）")
+    resume_p.add_argument("run_id", help="运行目录名称")
+    resume_p.add_argument("task", nargs="?", default="", help="可选的用户消息")
 
-    debug_p = sub.add_parser("debug", help="Inspect runtime internals")
+    debug_p = sub.add_parser("debug", help="检查运行时内部状态")
     debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime"],
-                         help="What to inspect")
+                         help="要检查的内容")
 
     args = parser.parse_args()
     if args.command == "run":

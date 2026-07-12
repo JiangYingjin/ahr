@@ -1,4 +1,4 @@
-"""ahr run — Event Sourcing execution: record, resume, fork, replay."""
+"""ahr run — 事件溯源的执行：记录、恢复、分支、重放。"""
 
 import asyncio
 import json
@@ -18,12 +18,14 @@ from ahr.events.recorder import load_events, reconstruct_state, EventRecorder
 from ahr.factory import build_runtime
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
+"""运行日志目录，可通过 AHR_LOG_DIR 环境变量覆盖。"""
 
 _run_stop = False
+"""全局停止标志，收到 SIGTERM 时设为 True。"""
 
 
 def _count_existing_lines(path: Path) -> int:
-    """Count non-empty lines in an existing file, or 0 if missing."""
+    """统计已有文件的非空行数，文件不存在时返回 0。"""
     if not path.exists():
         return 0
     try:
@@ -33,7 +35,7 @@ def _count_existing_lines(path: Path) -> int:
 
 
 def _request_stop(signum, frame):
-    """Signal handler: set flag + sys.exit() to break through asyncio.gather."""
+    """信号处理函数：设置停止标志并通过 sys.exit() 跳出 asyncio.gather。"""
     global _run_stop
     _run_stop = True
     sys.exit(128 + signum)
@@ -42,11 +44,11 @@ def _request_stop(signum, frame):
 signal.signal(signal.SIGTERM, _request_stop)
 
 
-# ── Status / Meta helpers ──────────────────────────────────────
+# ── 状态/元数据辅助函数 ──────────────────────────────────────
 
 
 def _write_status(run_dir: Path, status: str, meta: dict):
-    """Write live status line + update meta.json atomically."""
+    """写入实时状态行并原子地更新 meta.json。"""
     parts = [status]
     for k in ("events", "tool_calls", "prompt_tokens", "completion_tokens", "cache_read_tokens", "input_tokens", "cache_rate", "cost", "pending"):
         v = meta.get(k)
@@ -62,10 +64,11 @@ def _write_status(run_dir: Path, status: str, meta: dict):
         meta_path.write_text(json.dumps(current, ensure_ascii=False))
 
 
-# ── Path helpers ──────────────────────────────────────────────
+# ── 路径辅助函数 ──────────────────────────────────────────────
 
 
 def _new_run_dir() -> Path:
+    """创建新的运行目录（格式：run_YYYYMMDD_HHMMSS_xxx）。"""
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     suffix = secrets.token_hex(3)
@@ -75,6 +78,7 @@ def _new_run_dir() -> Path:
 
 
 def _write_meta(run_dir: Path, info: dict):
+    """将运行元数据写入 meta.json。"""
     (run_dir / "meta.json").write_text(
         json.dumps({**info, "event_version": 1,
                     "created_at": datetime.now().astimezone().isoformat()},
@@ -83,6 +87,7 @@ def _write_meta(run_dir: Path, info: dict):
 
 
 def _find_events(run_dir: Path) -> Path:
+    """获取事件文件路径：如果是目录则返回 events.jsonl，否则直接返回。"""
     return run_dir / "events.jsonl" if run_dir.is_dir() else run_dir
 
 
@@ -90,6 +95,7 @@ def _find_events(run_dir: Path) -> Path:
 
 
 def cmd_run(args: Namespace):
+    """运行命令主入口：根据参数分派到重放、恢复、分支、后台或普通执行。"""
     if args.replay:
         _cmd_replay(args.replay)
         return
@@ -123,7 +129,7 @@ def cmd_run(args: Namespace):
 
 
 def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
-    """Normal execution — create new run or continue in existing dir."""
+    """正常执行 — 创建新运行或在已有目录中继续。"""
     mode = getattr(args, "mode", "yolo")
     runtime = build_runtime(mode=mode)
     task = args.task
@@ -140,7 +146,7 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
                                "events": 0, "prompt_tokens": 0, "completion_tokens": 0,
                                "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
 
-    # Update model from the actual LLM (env var fallback is often empty)
+    # 从实际 LLM 更新模型名称（环境变量兜底通常为空）
     llm = getattr(runtime, "llm", None)
     real_model = getattr(llm, "model_name", "") if llm else ""
     if real_model:
@@ -155,7 +161,7 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
 
     tee = _Tee(run_dir / "run.log")
 
-    # Print paths before tee redirect so they always reach terminal
+    # 在 tee 重定向前打印路径，确保它们总是到达终端
     print(f"  run:   {run_dir.name}", file=sys.__stdout__)
     print(f"  pid:   {os.getpid()}", file=sys.__stdout__)
     print(f"  jsonl: {events_path}", file=sys.__stdout__)
@@ -163,7 +169,7 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
     print(file=sys.__stdout__)
 
     with EventRecorder(str(events_path), flush_interval=5) as rec:
-        # Wire EventRecorder to SubagentRuntime for per-thread subagent events
+        # 将 EventRecorder 连接到 SubagentRuntime，用于每线程的子 agent 事件
         sub = getattr(runtime, "subagent_runtime", None)
         if sub:
             sub.event_sink = lambda tid, d: rec.record_raw(d.get("type", "?"), d, thread_id=tid)
@@ -192,7 +198,7 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
             print()
             sys.stdout = old_stdout
 
-    # with block exited — file flushed, all events on disk
+    # with 块退出 — 文件已刷盘，所有事件已写入磁盘
     meta["events"] = _count_existing_lines(events_path)
     for k in ("step",):
         meta.pop(k, None)
@@ -202,7 +208,7 @@ def _cmd_run(args: Namespace, run_dir: Optional[Path] = None):
 
 
 def _cmd_resume(run_dir: Path, task: str):
-    """Resume execution in the same run directory."""
+    """在同一运行目录中恢复执行。"""
     events_path = _find_events(run_dir)
     all_events = load_events(str(events_path))
     messages, state, _ = reconstruct_state(all_events)
@@ -220,7 +226,7 @@ def _cmd_resume(run_dir: Path, task: str):
                 rec.record(UserMessage(content=task))
             _, meta = asyncio.run(_run_and_record(runtime, task or "continue", rec, thread_id, run_dir=run_dir))
             rec.record(AgentDone(
-                events=meta["events"] + 1,  # +1 for UserMessage just recorded
+                events=meta["events"] + 1,  # +1 表示刚记录的 UserMessage
                 tool_calls=meta["tool_calls"],
                 total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
             ))
@@ -233,7 +239,7 @@ def _cmd_resume(run_dir: Path, task: str):
 
 
 def _cmd_fork(source_path: Path, at: str, task: str):
-    """Fork from a specific (thread_id, seq) into a new run."""
+    """从特定的 (thread_id, seq) 分支创建一个新运行。"""
     events_path = _find_events(source_path)
     all_events = load_events(str(events_path))
 
@@ -250,7 +256,7 @@ def _cmd_fork(source_path: Path, at: str, task: str):
         "fork_at": {thread_id: fork_seq},
     })
 
-    # Copy events up to fork point
+    # 复制分支点之前的事件
     copied = 0
     with open(new_events, "w") as f:
         for e in all_events:
@@ -287,6 +293,7 @@ def _cmd_fork(source_path: Path, at: str, task: str):
 
 
 def _cmd_replay(replay_path: str):
+    """重放已记录的事件，使用 MockChatModel 代替真实 LLM。"""
     from ahr.events.checkpoint import MockChatModel
     from ahr.events.recorder import load_events
     from ahr.factory import build_runtime
@@ -302,10 +309,12 @@ def _cmd_replay(replay_path: str):
              run_dir=Path(replay_path).parent if Path(replay_path).is_file() else Path(replay_path))
 
 
-# ── Execution ──────────────────────────────────────────────────
+# ── 执行 ──────────────────────────────────────────────────
 
 
 class _Tee:
+    """将 stdout 同时输出到终端和日志文件的 tee 实现。"""
+
     def __init__(self, log_path: Path, append: bool = False):
         self._orig = sys.stdout
         self._f = open(log_path, "a" if append else "w", encoding="utf-8")
@@ -326,7 +335,7 @@ class _Tee:
 
 async def _run_and_record(runtime, task: str, rec: EventRecorder,
                           thread_id: str = "cli_run", run_dir: Optional[Path] = None) -> tuple[int, dict]:
-    """Run astream_events and record tool calls + results."""
+    """运行 astream_events 并记录工具调用及其结果。"""
 
     step_count = 0
     tool_count = 0
@@ -403,8 +412,7 @@ async def _run_and_record(runtime, task: str, rec: EventRecorder,
                     model=d.get("model", ""),
                 ))
                 event_count += 1
-                # Flush immediately so llm_response is on disk before any
-                # concurrent tool execution writes worker events
+                # 立即刷盘，确保 llm_response 在并发工具执行写入工作事件之前已持久化
                 if d.get("tool_calls"):
                     rec.flush()
             step_count += 1

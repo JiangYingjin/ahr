@@ -1,7 +1,7 @@
-"""Event recorder with auto-seq and state reconstruction.
+"""事件记录器，带自动序号和状态重建。
 
-EventRecorder:  writes events with auto-incrementing (thread_id, seq)
-reconstruct_state:  rebuilds (messages, state) from events for any thread
+EventRecorder：写入具有自动递增 (thread_id, seq) 的事件
+reconstruct_state：从事件中为任意线程重建 (messages, state)
 """
 
 import json
@@ -16,7 +16,7 @@ from harness.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage
 
 
 class EventRecorder:
-    """Writes events with auto-incrementing seq per thread_id."""
+    """写入具有每个线程自动递增序号的事件。"""
 
     def __init__(self, path: str, flush_interval: int = 50):
         self.path = path
@@ -27,6 +27,7 @@ class EventRecorder:
         self._lock = threading.Lock()
 
     def record(self, event: Event, thread_id: str = "main"):
+        """记录一个类型化事件，自动添加线程 ID 和序号。"""
         with self._lock:
             self._seq[thread_id] += 1
             event.seq = self._seq[thread_id]
@@ -37,8 +38,8 @@ class EventRecorder:
                 self.flush()
 
     def record_raw(self, event_type: str, data: dict, thread_id: str = "main"):
-        """Record an event from a raw dict (no typed Event).
-        Used by subagent event_sink to avoid cross-package imports. Thread-safe."""
+        """从原始字典记录事件（无类型化 Event）。
+        由子 agent 的 event_sink 使用，避免跨包导入。线程安全。"""
         with self._lock:
             self._seq[thread_id] += 1
             from datetime import datetime
@@ -53,6 +54,7 @@ class EventRecorder:
                 self.flush()
 
     def flush(self):
+        """将缓冲区事件写入磁盘并同步。"""
         if self._buf and self._f:
             self._f.write("\n".join(self._buf) + "\n")
             self._f.flush()
@@ -61,6 +63,7 @@ class EventRecorder:
 
     @property
     def count(self) -> int:
+        """已记录的事件总数。"""
         return self._count
 
     def __enter__(self):
@@ -70,7 +73,7 @@ class EventRecorder:
         return self
 
     def _scan_existing(self) -> dict[str, int]:
-        """Read existing file to find the max seq per thread."""
+        """读取已有文件，找出每个线程的最大序号。"""
         seq: dict[str, int] = defaultdict(int)
         if not os.path.exists(self.path):
             return seq
@@ -96,7 +99,7 @@ class EventRecorder:
 
 
 def load_events(path: str) -> list[dict]:
-    """Read all events from a JSONL file."""
+    """从 JSONL 文件读取所有事件。"""
     events = []
     with open(path) as f:
         for line in f:
@@ -107,7 +110,7 @@ def load_events(path: str) -> list[dict]:
 
 
 def thread_events(events: list[dict], thread_id: str = "main") -> list[dict]:
-    """Filter events for a specific thread, sorted by seq."""
+    """筛选特定线程的事件，按序号排序。"""
     es = [e for e in events if e.get("thread_id", "main") == thread_id]
     es.sort(key=lambda e: e.get("seq", 0))
     return es
@@ -115,12 +118,12 @@ def thread_events(events: list[dict], thread_id: str = "main") -> list[dict]:
 
 def reconstruct_state(events: list[dict], thread_id: str = "main",
                       up_to_seq: Optional[int] = None) -> tuple[list[BaseMessage], dict, list[dict]]:
-    """Rebuild (messages, state) from events for a given thread.
+    """从事件为给定线程重建 (messages, state)。
 
-    Returns:
-        (messages list, state dict, pending_tool_calls list)
-        pending_tool_calls are tool_calls that were orphaned (stopped mid-execution)
-        and should be re-executed before resuming.
+    返回：
+        (messages 列表, state 字典, pending_tool_calls 列表)
+        pending_tool_calls 是中断未完成（中途停止）的 tool_calls，
+        恢复执行前应重新执行。
     """
     messages: list[BaseMessage] = []
     state = {"step_count": 0, "total_tokens": 0, "tool_calls": 0,
@@ -146,7 +149,7 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
             tc = e.get("tool_calls", [])
             usage = e.get("usage", {})
             if ev == 1:
-                pass  # same fields
+                pass  # 字段相同
             msg = AIMessage(content=content, tool_calls=tc or None)
             if usage:
                 msg.usage_metadata = {
@@ -175,7 +178,7 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
             if e.get("errors"):
                 state["errors"].extend(e["errors"])
 
-    # Collect pending (orphaned) tool_calls that need re-execution on resume
+    # 收集待处理（孤立）的 tool_calls，恢复时需要重新执行
     pending_tool_calls: list[dict] = []
     for i, m in enumerate(messages):
         if not isinstance(m, AIMessage) or not m.tool_calls:
@@ -191,9 +194,9 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
             if tc.get("id") not in tool_ids_after:
                 pending_tool_calls.append(tc)
 
-    # Strip orphaned tool_calls — run AFTER resume re-executes pending ones
-    # (resume.py appends ToolMessages first, then this stripping runs harmlessly
-    #  because the re-executed tools now have matching ToolMessages)
+    # 去除孤立的 tool_calls — 在恢复重新执行之后运行
+    # （resume.py 先追加 ToolMessages，然后这个剥离操作无害地运行，
+    #   因为重新执行的工具现在有匹配的 ToolMessages）
     for i, m in enumerate(messages):
         if not isinstance(m, AIMessage) or not m.tool_calls:
             continue
@@ -204,11 +207,11 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
                 break
             if isinstance(n, ToolMessage) and hasattr(n, "tool_call_id"):
                 tool_ids_after.add(n.tool_call_id)
-        # Don't strip if there are pending tool_calls to re-execute
-        # (they will add matching ToolMessages)
+        # 如果有待重新执行的 tool_calls，则不剥离
+        # （它们会添加匹配的 ToolMessages）
         orphaned = [tc for tc in m.tool_calls if tc.get("id") not in tool_ids_after]
         if orphaned and any(tc.get("id") in {p.get("id") for p in pending_tool_calls} for tc in orphaned):
-            continue  # keep them — resume will re-execute and add ToolMessages
+            continue  # 保留 — 恢复将重新执行并添加 ToolMessages
         m.tool_calls = [tc for tc in m.tool_calls if tc.get("id") in tool_ids_after]
         if not m.tool_calls:
             m.tool_calls = None

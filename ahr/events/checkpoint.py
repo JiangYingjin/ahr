@@ -1,7 +1,7 @@
-"""MockChatModel for deterministic replay.
+"""MockChatModel：用于确定性重放。
 
-Reads llm_response events from a JSONL file and replays them
-via the same Agent astream_events interface — no actual LLM calls.
+从 JSONL 文件读取 llm_response 事件并通过相同的 Agent astream_events
+接口重放 — 不需要实际的 LLM 调用。
 """
 
 import json
@@ -12,10 +12,10 @@ from harness.core.types import AIMessageChunk
 
 
 class MockChatModel:
-    """Emulates ChatModel.astream() from recorded JSONL responses.
+    """从记录的 JSONL 响应模拟 ChatModel.astream()。
 
-    Agent calls llm.astream(messages) → yields AIMessageChunk(s)
-    with recorded content, tool_call_chunks, and usage_metadata.
+    Agent 调用 llm.astream(messages) → 生成 AIMessageChunk，
+    包含记录的 content、tool_call_chunks 和 usage_metadata。
     """
 
     def __init__(self, responses: list[dict]):
@@ -25,6 +25,7 @@ class MockChatModel:
 
     @classmethod
     def from_events(cls, events: list[dict], thread_id: str = "main") -> "MockChatModel":
+        """从事件列表构建 MockChatModel，筛选指定 thread_id 的 llm_response 事件。"""
         return cls([
             e for e in events
             if e.get("type") == "llm_response" and e.get("thread_id", "main") == thread_id
@@ -32,14 +33,17 @@ class MockChatModel:
 
     @classmethod
     def from_jsonl(cls, path: str, thread_id: str = "main") -> "MockChatModel":
+        """从 JSONL 文件直接加载事件并构建 MockChatModel。"""
         from ahr.events.recorder import load_events
         return cls.from_events(load_events(path), thread_id)
 
     def bind_tools(self, tools: list) -> "MockChatModel":
+        """绑定工具列表（兼容 ChatModel 接口）。"""
         self._tools = tools
         return self
 
     async def astream(self, messages: list) -> AsyncIterator[AIMessageChunk]:
+        """模拟流式响应：按索引从记录中依次返回 AIMessageChunk。"""
         if self._idx >= len(self._responses):
             yield AIMessageChunk(content="[replay exhausted]")
             return
@@ -65,8 +69,10 @@ class MockChatModel:
 
     @property
     def replay_index(self) -> int:
+        """当前重放索引位置。"""
         return self._idx
 
     @property
     def replay_count(self) -> int:
+        """可重放的响应总数。"""
         return len(self._responses)

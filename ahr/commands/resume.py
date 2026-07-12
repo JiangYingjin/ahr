@@ -1,4 +1,4 @@
-"""ahr resume — inject a user message into a run and continue."""
+"""ahr resume — 向运行中注入用户消息并继续执行。"""
 
 import asyncio
 import os
@@ -13,9 +13,11 @@ from harness.core.types import ToolMessage
 
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
+"""运行日志目录，可通过 AHR_LOG_DIR 环境变量覆盖。"""
 
 
 def cmd_resume(args):
+    """恢复执行：加载已有事件、重建状态、继续运行。"""
     run_dir = LOG_DIR / args.run_id if not args.run_id.startswith("/") else Path(args.run_id)
     if not run_dir.exists():
         print(f"  Error: run '{args.run_id}' not found")
@@ -28,7 +30,7 @@ def cmd_resume(args):
     runtime = build_runtime()
     tid = f"resume_{args.run_id[:12]}"
 
-    # Re-execute pending (stopped mid-execution) tool calls
+    # 重放待处理的工具调用（之前中断未完成的）
     if pending_tc:
         print(f"  pending tool_calls: {len(pending_tc)}")
         from harness.tools.executor import ToolCall
@@ -78,6 +80,8 @@ def cmd_resume(args):
 
 
 class _Tee:
+    """将 stdout 同时输出到终端和日志文件的 tee 实现。"""
+
     def __init__(self, path: Path, append: bool = False):
         self._orig = sys.stdout
         self._f = open(path, "a" if append else "w", encoding="utf-8")

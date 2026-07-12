@@ -1,9 +1,12 @@
+"""HarnessTUI — Agent Harness Runtime 的终端界面入口。"""
+
 from textual.app import App
 from textual.binding import Binding
 from ahr.tui.screens.chat import ChatScreen
 
 
 class HarnessTUI(App):
+    """Agent Harness Runtime 的 Textual 终端主应用。"""
     TITLE = "Agent Harness Runtime"
     CSS = """
     Screen {
@@ -86,13 +89,16 @@ class HarnessTUI(App):
     ]
 
     def __init__(self, runtime=None):
+        """初始化应用，可选传入已有的 Runtime 实例。"""
         super().__init__()
         self.runtime = runtime
 
     def on_mount(self):
+        """应用挂载时立即推入聊天屏幕。"""
         self.push_screen(ChatScreen(runtime=self.runtime))
 
     def action_toggle_sidebar(self):
+        """切换侧边栏显示/隐藏。"""
         screen = self.screen
         if hasattr(screen, "toggle_sidebar"):
             screen.toggle_sidebar()
