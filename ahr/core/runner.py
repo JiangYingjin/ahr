@@ -373,7 +373,8 @@ class AgentRunner:
         messages, state = session.messages, session.state
         pending_tc = session.pending_tool_calls
 
-        # Strip pending tool_calls from the last AIMessage and inject a note
+        # Strip pending tool_calls from the last AIMessage
+        # The LLM can infer from context what happened and re-evaluate naturally.
         if pending_tc:
             pending_summary = "; ".join(
                 f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
@@ -381,7 +382,6 @@ class AgentRunner:
             )
             print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded (user stopped): {pending_summary}")
 
-            # Remove the last AIMessage's tool_calls that are pending
             for msg in reversed(messages):
                 if hasattr(msg, "tool_calls") and msg.tool_calls:
                     msg.tool_calls = [
@@ -389,13 +389,6 @@ class AgentRunner:
                         if not any(ptc["id"] == tc.get("id") for ptc in pending_tc)
                     ]
                     break
-
-            # Inject system note so LLM knows what happened
-            from harness.core.types import SystemMessage
-            messages.append(SystemMessage(
-                content=f"[Resume] The previous run was stopped with {len(pending_tc)} pending tool call(s): {pending_summary}. "
-                        f"These were NOT executed. Re-evaluate whether they are still needed, then proceed."
-            ))
 
         runtime = self.build_runtime()
         thread_id = f"resume_{run_dir.name[:12]}"
