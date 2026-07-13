@@ -75,8 +75,7 @@ def _aggregate_usage(events_path: Path) -> dict:
             cost += u.get("cost", 0) or 0
 
         elif e.get("type") == "tool_result":
-            if e.get("success") is not False:
-                tool_calls += 1
+            tool_calls += 1
 
     return {
         "prompt_tokens": prompt,

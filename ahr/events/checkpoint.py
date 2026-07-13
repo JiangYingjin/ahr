@@ -60,11 +60,22 @@ class MockChatModel:
             ]
         usage = resp.get("usage", {})
         if usage:
+            pt = usage.get("prompt_tokens", usage.get("input_tokens", 0)) or 0
+            ct = usage.get("completion_tokens", usage.get("output_tokens", 0)) or 0
+            crt = usage.get("cache_read_tokens", 0) or 0
+            it = usage.get("input_tokens", usage.get("prompt_tokens", 0)) or 0
             chunk.usage_metadata = {
-                "input_tokens": usage.get("input_tokens", 0),
-                "output_tokens": usage.get("output_tokens", 0),
-                "total_tokens": usage.get("input_tokens", 0) + usage.get("output_tokens", 0),
+                "input_tokens": it,
+                "output_tokens": ct,
+                "total_tokens": pt + ct,
+                "prompt_tokens": pt,
+                "completion_tokens": ct,
+                "cache_read_tokens": crt,
+                "cost": usage.get("cost", 0),
             }
+            cr = usage.get("cache_rate")
+            if cr is not None:
+                chunk.usage_metadata["cache_rate"] = cr
         yield chunk
 
     @property

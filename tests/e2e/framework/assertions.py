@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 
 
@@ -109,3 +110,107 @@ def assert_events_jsonl_integrity(path):
     assert_seq_monotonic(events)
     assert_no_orphan_tool_results(events)
     return events
+
+# ── Meta.json consistency assertions ──────────────────────────────
+
+
+def assert_meta_matches_events(events_path, meta_path):
+    """Verify meta.json aggregated fields match a fresh scan of events.jsonl.
+
+    Catches bugs where _aggregate_usage or _write_status produce
+    stale/incomplete data (e.g., subagent tokens omitted, cache_rate 0).
+    """
+    with open(meta_path) as f:
+        meta = json.load(f)
+
+    events = [
+        json.loads(line) for line in open(events_path) if line.strip()
+    ]
+
+    # Manual aggregation from all events
+    actual = {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": 0,
+              "cache_read_tokens": 0, "input_tokens": 0, "cost": 0.0}
+    cache_rate_sum = 0.0
+    cache_count = 0
+
+    for e in events:
+        if e.get("type") == "llm_response":
+            u = e.get("usage", {}) or {}
+            actual["prompt_tokens"] += u.get("prompt_tokens", 0) or 0
+            actual["completion_tokens"] += u.get("completion_tokens", 0) or 0
+            actual["cache_read_tokens"] += u.get("cache_read_tokens", 0) or 0
+            actual["input_tokens"] += u.get("input_tokens", 0) or 0
+            actual["cost"] += u.get("cost", 0) or 0
+            cr = u.get("cache_rate")
+            if cr is not None and isinstance(cr, (int, float)):
+                cache_rate_sum += float(cr)
+                cache_count += 1
+            elif u.get("cache_read_tokens", 0) or 0 > 0 and u.get("input_tokens", 0) or 0 > 0:
+                crt = u.get("cache_read_tokens", 0) or 0
+                it = u.get("input_tokens", 0) or 0
+                cache_rate_sum += crt / (crt + it)
+                cache_count += 1
+
+        elif e.get("type") == "tool_result":
+            actual["tool_calls"] += 1
+
+    actual["cache_rate"] = round(cache_rate_sum / cache_count, 4) if cache_count else 0
+    actual["cost"] = round(actual["cost"], 6)
+
+    total_events = len(events)
+
+    errors = []
+
+    # Events count
+    if meta.get("events", 0) != total_events:
+        errors.append(f"events: meta={meta.get('events')} actual={total_events}")
+
+    # Tool calls
+    if meta.get("tool_calls", 0) != actual["tool_calls"]:
+        errors.append(f"tool_calls: meta={meta.get('tool_calls')} actual={actual['tool_calls']}")
+
+    # Token counts
+    for k in ("prompt_tokens", "completion_tokens", "cache_read_tokens", "input_tokens"):
+        mv = meta.get(k, 0) or 0
+        av = actual.get(k, 0) or 0
+        if mv != av:
+            errors.append(f"{k}: meta={mv} actual={av}")
+
+    # Cost (tolerance: float rounding)
+    mc = meta.get("cost", 0) or 0
+    ac = actual["cost"]
+    if abs(mc - ac) > 1e-6:
+        errors.append(f"cost: meta={mc} actual={ac}")
+
+    # Cache rate (tolerance: 0.01)
+    mcr = meta.get("cache_rate", 0) or 0
+    acr = actual["cache_rate"]
+    if abs(mcr - acr) > 0.01:
+        errors.append(f"cache_rate: meta={mcr} actual={acr}")
+
+    if errors:
+        raise AssertionError("\n".join(errors))
+
+
+def assert_meta_present(meta_path):
+    """Verify meta.json has all required fields."""
+    with open(meta_path) as f:
+        meta = json.load(f)
+    required = ["events", "tool_calls", "prompt_tokens", "completion_tokens",
+                "cache_read_tokens", "input_tokens", "cache_rate", "cost",
+                "status", "run_id", "created_at"]
+    missing = [k for k in required if k not in meta]
+    if missing:
+        raise AssertionError(f"[meta] missing fields: {missing}")
+
+
+def assert_meta_matches_resume_run(events_path, meta_path):
+    """Specialized check for resume: events count MUST equal jsonl line count."""
+    assert_meta_matches_events(events_path, meta_path)
+    with open(meta_path) as f:
+        meta = json.load(f)
+    total = sum(1 for _ in open(events_path) if _.strip())
+    if meta.get("events", 0) != total:
+        raise AssertionError(
+            f"[meta] resume events mismatch: meta={meta.get('events')} jsonl={total}"
+        )
