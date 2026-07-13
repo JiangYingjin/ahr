@@ -1,11 +1,11 @@
-"""Tool Hook Pipeline — pre-execution hooks for security, audit, and rate limiting.
+"""工具钩子管道 — 安全、审计和限流的执行前钩子。
 
-Design:
-  Each hook implements `before(tool_name, args) → HookResult`.
-  The HookPipeline runs all registered hooks in order.
-  Any DENY result short-circuits and prevents execution.
+设计：
+  每个钩子实现 `before(tool_name, args) → HookResult`。
+  HookPipeline 按顺序运行所有已注册钩子。
+  任何 DENY 结果都会短路并阻止执行。
 
-Inspired by Claude Code's PreToolUse hook system (learn-claude-code s04).
+灵感来自 Claude Code 的 PreToolUse 钩子系统 (learn-claude-code s04)。
 """
 
 import re
@@ -16,6 +16,7 @@ from typing import Optional
 
 
 class HookDecision(Enum):
+    """钩子决策枚举：允许/拒绝/询问。"""
     ALLOW = "allow"
     DENY = "deny"
     ASK = "ask"
@@ -23,6 +24,7 @@ class HookDecision(Enum):
 
 @dataclass
 class HookResult:
+    """钩子执行结果。"""
     decision: HookDecision
     reason: str = ""
     detail: str = ""
@@ -30,27 +32,31 @@ class HookResult:
 
 
 class ToolHook:
-    """Base class for tool execution hooks. Override `before()`."""
+    """工具执行钩子基类。重写 `before()`。"""
 
     def before(self, tool_name: str, args: dict) -> HookResult:
+        """执行前检查，默认允许。"""
         return HookResult(HookDecision.ALLOW)
 
     @property
     def name(self) -> str:
+        """返回钩子类名。"""
         return self.__class__.__name__
 
 
 class HookPipeline:
-    """Orchestrates a chain of ToolHook instances."""
+    """编排 ToolHook 实例的链式调用。"""
 
     def __init__(self):
         self._hooks: list[ToolHook] = []
         self._audit: list[dict] = []
 
     def register(self, hook: ToolHook):
+        """注册一个钩子到管道。"""
         self._hooks.append(hook)
 
     def run_before(self, tool_name: str, args: dict) -> HookResult:
+        """依次运行所有已注册钩子，遇 DENY/ASK 则短路返回。"""
         for hook in self._hooks:
             result = hook.before(tool_name, args)
             self._audit.append({
@@ -68,17 +74,18 @@ class HookPipeline:
 
     @property
     def audit_log(self) -> list[dict]:
+        """返回审计日志快照。"""
         return list(self._audit)
 
 
-# ── Built-in Hooks ──────────────────────────────────────────────
+# ── 内置钩子 ──────────────────────────────────────────────
 
 
 class DenyListHook(ToolHook):
-    """Blocks dangerous shell commands before execution.
+    """阻止危险 shell 命令的执行。
 
-    Matches tool name + command text against a hard-coded deny list.
-    Analogous to Claude Code's hard deny rules (learn-claude-code s03).
+    将工具名 + 命令文本与硬编码的拒绝列表匹配。
+    类似于 Claude Code 的硬拒绝规则 (learn-claude-code s03)。
     """
 
     DENY_PATTERNS: list[tuple[str, str]] = [
@@ -97,6 +104,7 @@ class DenyListHook(ToolHook):
     ]
 
     def before(self, tool_name: str, args: dict) -> HookResult:
+        """检查命令是否匹配拒绝列表。"""
         if tool_name not in ("run_bash", "run_python"):
             return HookResult(HookDecision.ALLOW)
         command = str(args.get("command", args.get("code", "")))
@@ -107,11 +115,12 @@ class DenyListHook(ToolHook):
 
 
 class SizeLimitHook(ToolHook):
-    """Limits output size for file write operations."""
+    """限制文件写入操作的输出大小。"""
 
     MAX_WRITE_BYTES = 1_000_000  # 1MB
 
     def before(self, tool_name: str, args: dict) -> HookResult:
+        """检查写入内容是否超过大小限制。"""
         if tool_name == "write_file":
             content = args.get("content", "")
             if len(content) > self.MAX_WRITE_BYTES:
@@ -124,7 +133,7 @@ class SizeLimitHook(ToolHook):
 
 
 class RateLimitHook(ToolHook):
-    """Rate-limits tool calls per tool name within a time window."""
+    """在时间窗口内按工具名限流。"""
 
     def __init__(self, max_calls: int = 20, window_sec: float = 60.0):
         self.max_calls = max_calls
@@ -132,6 +141,7 @@ class RateLimitHook(ToolHook):
         self._history: dict[str, list[float]] = {}
 
     def before(self, tool_name: str, args: dict) -> HookResult:
+        """检查是否超出速率限制。"""
         now = time.time()
         history = self._history.setdefault(tool_name, [])
         history[:] = [t for t in history if now - t < self.window_sec]
@@ -146,10 +156,10 @@ class RateLimitHook(ToolHook):
 
 
 class PlanModeHook(ToolHook):
-    """Blocks write/execute tools in plan mode. Enable by passing to Agent.
+    """在规划模式下阻止写入/执行工具。通过传递给 Agent 启用。
 
-    Read-only tools allowed in plan mode: read_file, list_directory, web_search, web_fetch.
-    All other tools (write_file, run_bash, task, etc.) are denied.
+    规划模式下允许的只读工具：read_file, list_directory, web_search, web_fetch。
+    所有其他工具（write_file, run_bash, task 等）均被拒绝。
     """
 
     READ_ONLY = {"read_file", "list_directory", "web_search", "web_fetch"}
@@ -158,6 +168,7 @@ class PlanModeHook(ToolHook):
         self.enabled = enabled
 
     def before(self, tool_name: str, args: dict) -> HookResult:
+        """规划模式下只允许只读工具。"""
         if not self.enabled:
             return HookResult(HookDecision.ALLOW)
         if tool_name in self.READ_ONLY:
@@ -170,9 +181,9 @@ class PlanModeHook(ToolHook):
 
 
 class AskModeHook(ToolHook):
-    """Returns ASK for write/execute tools — pauses pending human approval.
+    """对写入/执行工具返回 ASK — 暂停等待人工审批。
 
-    Use --mode ask. Read-only tools pass through.
+    使用 --mode ask。只读工具允许通过。
     """
 
     READ_ONLY = PlanModeHook.READ_ONLY
@@ -182,9 +193,11 @@ class AskModeHook(ToolHook):
         self.run_dir = run_dir
 
     def set_run_dir(self, run_dir: str):
+        """设置 ASK 模式的运行目录。"""
         self.run_dir = run_dir
 
     def before(self, tool_name: str, args: dict) -> HookResult:
+        """对写/执行工具返回 ASK，等待人工审批。"""
         if not self.enabled:
             return HookResult(HookDecision.ALLOW)
         if tool_name in self.READ_ONLY:

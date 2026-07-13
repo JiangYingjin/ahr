@@ -1,3 +1,5 @@
+"""文件操作工具：在沙箱工作区中读/写/列出文件。"""
+
 import os
 from pathlib import Path
 from harness.core.types import tool
@@ -14,11 +16,13 @@ PROTECTED_PATTERNS = [
 
 
 def _safe_workspace() -> str:
+    """确保工作区目录存在并返回绝对路径。"""
     os.makedirs(WORKSPACE, exist_ok=True)
     return os.path.abspath(WORKSPACE)
 
 
 def _check_protected(path: str) -> str | None:
+    """检查路径是否在受保护列表内。"""
     abs_path = os.path.abspath(path)
     for pat in PROTECTED_PATTERNS:
         if pat in abs_path or path.endswith(pat.strip("*")):
@@ -27,7 +31,7 @@ def _check_protected(path: str) -> str | None:
 
 
 def _safe_path(path: str) -> tuple[str, str | None]:
-    """Return (absolute_path, error_message)."""
+    """返回 (绝对路径, 错误信息)。"""
     workspace = _safe_workspace()
     abs_path = os.path.abspath(os.path.join(workspace, path))
     if not abs_path.startswith(workspace):
@@ -37,7 +41,7 @@ def _safe_path(path: str) -> tuple[str, str | None]:
 
 @tool
 def read_file(path: str) -> str:
-    """Read the contents of a file from the sandbox workspace."""
+    """从沙箱工作区读取文件内容。"""
     abs_path, err = _safe_path(path)
     if err:
         return err
@@ -49,7 +53,7 @@ def read_file(path: str) -> str:
 
 @tool
 def write_file(path: str, content: str) -> str:
-    """Write content to a file in the sandbox workspace."""
+    """将内容写入沙箱工作区中的文件。"""
     abs_path, err = _safe_path(path)
     if err:
         return err
@@ -64,11 +68,10 @@ def write_file(path: str, content: str) -> str:
 
 @tool
 def list_directory(path: str = "") -> list[str]:
-    """List files and directories in the workspace root."""
+    """列出工作区根目录中的文件和目录。"""
     abs_path, err = _safe_path(path or ".")
     if err:
         return [err]
     if not os.path.exists(abs_path):
         return [f"Error: directory not found: {path or '.'}"]
     return os.listdir(abs_path)
-

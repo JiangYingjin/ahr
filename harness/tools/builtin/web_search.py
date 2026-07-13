@@ -1,4 +1,4 @@
-"""Web search and fetch: Exa MCP (free) → Exa API → DuckDuckGo fallback."""
+"""网页搜索与抓取：Exa MCP（免费）→ Exa API → DuckDuckGo 降级。"""
 
 import os
 import re
@@ -11,7 +11,7 @@ EXA_MCP_URL = "https://mcp.exa.ai/mcp"
 
 
 def _mcp_call(name: str, args: dict) -> str | None:
-    """Call an Exa MCP tool. Returns text content or None on failure."""
+    """调用 Exa MCP 工具。返回文本内容，失败返回 None。"""
     try:
         resp = httpx.post(
             EXA_MCP_URL,
@@ -35,6 +35,7 @@ def _mcp_call(name: str, args: dict) -> str | None:
 # ── web_search ──────────────────────────────────────────────────────
 
 def _exa_api_search(query: str, num_results: int = 8) -> str | None:
+    """通过 Exa REST API 搜索。"""
     api_key = os.environ.get("EXA_API_KEY")
     if not api_key:
         return None
@@ -65,6 +66,7 @@ def _exa_api_search(query: str, num_results: int = 8) -> str | None:
 
 
 def _ddg_search(query: str) -> str:
+    """通过 DuckDuckGo HTML 接口搜索（降级方案）。"""
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Language": "en-US,en;q=0.9"}
     try:
         with httpx.Client(timeout=15.0, follow_redirects=True) as client:
@@ -96,9 +98,9 @@ def _ddg_search(query: str) -> str:
 
 @tool
 def web_search(query: str) -> str:
-    """Search the web for current information. Use this for real-time queries.
+    """搜索网页获取最新信息。用于实时查询。
 
-    Tiers: Exa MCP (free, no key) → Exa API (EXA_API_KEY) → DuckDuckGo.
+    层级：Exa MCP（免费，无需密钥）→ Exa API（EXA_API_KEY）→ DuckDuckGo。
     """
     result = _mcp_call("web_search_exa", {"query": query, "numResults": 8})
     if result:
@@ -113,9 +115,9 @@ def web_search(query: str) -> str:
 
 @tool
 def web_fetch(url: str, max_chars: int = 10000) -> str:
-    """Fetch and read a webpage's full content as clean text. Use this after web_search to read full articles.
+    """抓取网页内容为纯文本。在 web_search 之后用于阅读完整文章。
 
-    Tiers: Exa MCP (free, no key) → direct HTTP fetch.
+    层级：Exa MCP（免费，无需密钥）→ 直接 HTTP 抓取。
     """
     result = _mcp_call("web_fetch_exa", {"urls": [url], "maxCharacters": max_chars})
     if result:
