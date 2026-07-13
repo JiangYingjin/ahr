@@ -1,7 +1,7 @@
-"""ChatModel — standalone OpenAI-compatible LLM client.
+"""ChatModel — 独立 OpenAI 兼容的 LLM 客户端。
 
-Direct httpx implementation, zero LangChain/LangGraph dependencies.
-Supports streaming, tool calling, reasoning token extraction.
+基于 httpx 直接实现，零 LangChain/LangGraph 依赖。
+支持流式、工具调用、推理 token 提取。
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ ROLE_MAP = {
 
 
 def _to_openai_schema(tool) -> dict:
-    """Convert a tool (ToolInfo or BaseTool-like) to OpenAI tool format."""
+    """将工具（ToolInfo 或 BaseTool 类）转换为 OpenAI 工具格式。"""
     if hasattr(tool, "to_openai_spec"):
         return tool.to_openai_spec()
     schema = getattr(tool, "args_schema", None)
@@ -67,10 +67,10 @@ def _msgs_to_openai(messages: list) -> list[dict]:
 
 
 class ChatModel:
-    """OpenAI-compatible chat model using raw httpx.
+    """基于原始 httpx 的 OpenAI 兼容聊天模型。
 
-    No LangChain/LangGraph dependencies. Supports streaming, tool calling,
-    reasoning token extraction, and usage tracking.
+    无 LangChain/LangGraph 依赖。支持流式、工具调用、
+    推理 token 提取和用量追踪。
     """
 
     def __init__(self, model_name: str = "", api_key: str = "", base_url: str = "", temperature: float = 0):
@@ -82,13 +82,15 @@ class ChatModel:
         self._last_usage: dict = {}
 
     def bind_tools(self, tools: list) -> "ChatModel":
+        """绑定工具列表到模型，供后续对话使用。"""
         schemas = [_to_openai_schema(t) for t in tools]
         object.__setattr__(self, "_tools", schemas)
         return self
 
-    # ── non-streaming ──────────────────────────────────────────────────
+    # ── 非流式 ────────────────────────────────────────────────────
 
     def invoke(self, messages: list) -> AIMessage:
+        """同步调用 LLM，返回完整响应。"""
         resp = self._request(messages, stream=False)
         usage = resp.get("usage", {})
         self._last_usage = usage
@@ -108,6 +110,7 @@ class ChatModel:
         return msg
 
     async def ainvoke(self, messages: list) -> AIMessage:
+        """异步调用 LLM，返回完整响应。"""
         resp = await self._arequest(messages, stream=False)
         usage = resp.get("usage", {})
         self._last_usage = usage
@@ -126,9 +129,10 @@ class ChatModel:
             ]
         return msg
 
-    # ── streaming ──────────────────────────────────────────────────────
+    # ── 流式 ──────────────────────────────────────────────────────────
 
     def stream(self, messages: list) -> Iterator[AIMessageChunk]:
+        """同步流式调用 LLM，逐 chunk 产出。"""
         body = self._build_body(messages, stream=True)
         with httpx.Client(timeout=120) as client:
             with client.stream(
@@ -139,6 +143,7 @@ class ChatModel:
                 yield from self._parse_sse(resp.iter_lines())
 
     async def astream(self, messages: list) -> AsyncIterator[AIMessageChunk]:
+        """异步流式调用 LLM，逐 chunk 产出。"""
         body = self._build_body(messages, stream=True)
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream(
@@ -149,9 +154,10 @@ class ChatModel:
                 async for chunk in self._parse_sse_async(resp.aiter_lines()):
                     yield chunk
 
-    # ── SSE parsing ────────────────────────────────────────────────────
+    # ── SSE 解析 ──────────────────────────────────────────────────────
 
     def _parse_sse(self, lines) -> Iterator[AIMessageChunk]:
+        """解析 SSE 行流，产出消息块并记录用量。"""
         usage = {}
         usage_final = {}
         yielded = False
@@ -180,6 +186,7 @@ class ChatModel:
         self._last_usage = usage_final if usage_final else usage
 
     async def _parse_sse_async(self, lines) -> AsyncIterator[AIMessageChunk]:
+        """异步解析 SSE 行流，产出消息块并记录用量。"""
         usage = {}
         usage_final = {}
         yielded = False
@@ -208,6 +215,7 @@ class ChatModel:
         self._last_usage = usage_final if usage_final else usage
 
     def _delta_to_chunk(self, delta: dict) -> Optional[AIMessageChunk]:
+        """将 SSE delta 转为 AIMessageChunk。"""
         content = delta.get("content", "") or ""
         reasoning = delta.get("reasoning", "") or ""
         tool_call_chunks = []
@@ -225,9 +233,10 @@ class ChatModel:
             kw.setdefault("additional_kwargs", {})["reasoning"] = reasoning
         return AIMessageChunk(**kw)
 
-    # ── HTTP core ──────────────────────────────────────────────────────
+    # ── HTTP 核心 ──────────────────────────────────────────────────────
 
     def _build_body(self, messages: list, stream: bool) -> dict:
+        """构建 OpenAI API 请求体。"""
         body = {
             "model": self.model_name,
             "messages": _msgs_to_openai(messages),
@@ -239,6 +248,7 @@ class ChatModel:
         return body
 
     def _request(self, messages: list, stream: bool) -> dict:
+        """同步发送 HTTP 请求到 OpenAI 兼容 API。"""
         body = self._build_body(messages, stream)
         resp = httpx.post(
             f"{self.base_url}/chat/completions",
@@ -250,6 +260,7 @@ class ChatModel:
         return resp.json()
 
     async def _arequest(self, messages: list, stream: bool) -> dict:
+        """异步发送 HTTP 请求到 OpenAI 兼容 API。"""
         body = self._build_body(messages, stream)
         async with httpx.AsyncClient(timeout=120) as client:
             resp = await client.post(
@@ -261,7 +272,7 @@ class ChatModel:
         return resp.json()
 
 
-# ── factory ──────────────────────────────────────────────────────────────
+# ── 工厂函数 ──────────────────────────────────────────────────────────────
 
 ENV_KEYS = {
     "OPENAI_API_KEY": "API key",
@@ -271,6 +282,7 @@ ENV_KEYS = {
 
 
 def get_llm(model: str | None = None, temperature: float = 0) -> ChatModel:
+    """从环境变量构建 ChatModel 实例。自动加载 .env 文件。"""
     import os
     from pathlib import Path
     env_path = Path(__file__).resolve().parent.parent / ".env"

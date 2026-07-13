@@ -1,4 +1,4 @@
-"""Sub-agent manager — spawns child Agent instances for delegated tasks."""
+"""子 Agent 管理器 — 为委派任务创建子 Agent 实例。"""
 
 import asyncio
 import json
@@ -17,6 +17,7 @@ from harness.context.manager import ContextManager
 
 @dataclass
 class SubagentResult:
+    """子 Agent 执行结果，包含输出、步数、token 用量和错误信息。"""
     task: str
     output: str
     step_count: int
@@ -30,17 +31,18 @@ class SubagentResult:
 
 
 class SubagentRuntime:
-    """Lightweight Agent for sub-agent execution.
+    """用于子 Agent 执行的轻量运行时。
 
-    If event_sink is provided, it's called during _run() to emit
-    events with an independent thread_id for full traceability.
-    event_sink signature: (thread_id, event_dict) → None
+    若提供 event_sink，在 _run() 期间会以独立 thread_id
+    发送事件以实现完整可追溯性。
+    event_sink 签名: (thread_id, event_dict) → None
     """
 
     def __init__(self, llm: ChatModel, tools: list,
                  context_manager: Optional[ContextManager] = None,
                  hooks: Optional[Any] = None,
                  event_sink: Optional[Callable] = None):
+        """初始化子 Agent 运行时。"""
         self.llm = llm
         self.tool_executor = ToolExecutor(tools, hooks=hooks)
         self.context_manager = context_manager
@@ -49,7 +51,7 @@ class SubagentRuntime:
         self._worker_lock = threading.Lock()
 
     def _spawn(self, task: str, tools: list) -> str:
-        """Atomically assign worker_id and record session_init."""
+        """原子分配 worker_id 并记录 session_init 事件。"""
         with self._worker_lock:
             self._worker_counter += 1
             worker_id = f"worker_{self._worker_counter}"
@@ -61,14 +63,16 @@ class SubagentRuntime:
         return worker_id
 
     def _next_worker_id(self) -> str:
+        """生成下一个 worker ID。"""
         self._worker_counter += 1
         return f"worker_{self._worker_counter}"
 
     def invoke(self, task: str, recursion_limit: int = 5) -> SubagentResult:
+        """同步调用子 Agent 执行任务。"""
         return asyncio.run(self._arun(task, recursion_limit))
 
     async def astream(self, task: str, recursion_limit: int = 5):
-        """Async generator that yields events for TUI visibility."""
+        """异步生成器，产出事件供 TUI 界面展示。"""
         result = None
         try:
             result = await self._arun(task, recursion_limit)
@@ -81,6 +85,7 @@ class SubagentRuntime:
         yield "sub_done", result
 
     async def _arun(self, task: str, recursion_limit: int = 5) -> SubagentResult:
+        """子 Agent 核心循环：LLM 调用 → 工具执行 → 循环直到完成或达到递归上限。"""
         workspace = os.environ.get("AHR_WORKSPACE",
                                     str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
         wall = os.path.join(workspace, "wall")
@@ -237,11 +242,11 @@ class SubagentRuntime:
 
 
 def make_task_tool(subagent_runtime: SubagentRuntime):
-    """Create a sync `task` tool for event stream registration."""
+    """创建一个同步 `task` 工具，用于注册事件流。"""
 
     @tool
     def task(prompt: str) -> str:
-        """Delegate a complex subtask to a sub-agent."""
+        """委派复杂子任务给子 Agent 执行。"""
         result = subagent_runtime.invoke(prompt)
         lines = [f"<task state=\"{'completed' if not result.error else 'failed'}\">"]
         lines.append(f"  <task_result>")
