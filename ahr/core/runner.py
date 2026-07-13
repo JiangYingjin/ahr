@@ -171,7 +171,8 @@ class AgentRunner:
 
     def run(self, task: str, bg: bool = False,
             run_dir: Optional[Path] = None,
-            events_path: Optional[Path] = None) -> RunResult:
+            events_path: Optional[Path] = None,
+            runtime=None) -> RunResult:
         """Normal execution — create new run dir, record, finish."""
         if bg:
             return self._run_background(task)
@@ -188,7 +189,7 @@ class AgentRunner:
                                   "events": 0, "prompt_tokens": 0, "completion_tokens": 0,
                                   "cache_read_tokens": 0, "input_tokens": 0,
                                   "cache_rate": 0, "tool_calls": 0})
-        runtime = self.build_runtime()
+        runtime = runtime or self.build_runtime()
 
         # Update model name from real LLM
         llm = getattr(runtime, "llm", None)

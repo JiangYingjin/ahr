@@ -63,7 +63,7 @@ def run_with_mock(runner: AgentRunner, task: str,
     setattr(runtime, "subagent_runtime", sub_runtime)
     setattr(runtime, "tools", tools)
 
-    runner.run(task, run_dir=run_dir, events_path=events_path)
+    runner.run(task, run_dir=run_dir, events_path=events_path, runtime=runtime)
 
     loaded = [
         json.loads(line) for line in open(events_path) if line.strip()
