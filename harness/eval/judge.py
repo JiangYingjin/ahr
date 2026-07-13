@@ -1,3 +1,5 @@
+"""基于 LLM 的评测裁判：使用大模型对 Agent 轨迹打分。"""
+
 import json
 from typing import Any
 
@@ -5,7 +7,10 @@ from harness.core.types import HumanMessage
 
 
 class LLMAsJudge:
+    """使用大模型作为裁判，对 Agent 执行轨迹进行评分。"""
+
     def __init__(self, llm: Any):
+        """初始化裁判。"""
         self.judge = llm
 
     async def score_trajectory(
@@ -14,6 +19,7 @@ class LLMAsJudge:
         trajectory: list[dict],
         expected: str,
     ) -> dict:
+        """异步评分：完成度、工具效率、推理质量。"""
         prompt = f"""You are an expert agent evaluator. Score the agent's performance.
 
 TASK: {task}
@@ -50,6 +56,7 @@ Output ONLY valid JSON:
         trajectory: list[dict],
         expected: str,
     ) -> dict:
+        """同步评分：完成度、工具效率、推理质量。"""
         prompt = f"""You are an expert agent evaluator. Score the agent's performance.
 
 TASK: {task}

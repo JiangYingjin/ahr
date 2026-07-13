@@ -1,3 +1,5 @@
+"""评测运行器：执行测试用例并聚合评测指标。"""
+
 from dataclasses import dataclass, field
 import time
 import json
@@ -6,6 +8,7 @@ from typing import Any
 
 @dataclass
 class EvalMetrics:
+    """评测指标数据结构。"""
     task_completion_rate: float = 0.0
     tool_call_accuracy: float = 0.0
     avg_latency_ms: float = 0.0
@@ -18,11 +21,15 @@ class EvalMetrics:
 
 
 class EvalRunner:
+    """执行测试用例并收集评测指标。"""
+
     def __init__(self, agent, test_suite: list[dict]):
+        """初始化评测运行器。"""
         self.agent = agent
         self.test_suite = test_suite
 
     async def run_suite(self) -> dict:
+        """异步运行整个测试套件。"""
         results = []
         for case in self.test_suite:
             start = time.time()
@@ -56,6 +63,7 @@ class EvalRunner:
         return self._aggregate(results)
 
     def _check_pass(self, state: dict, case: dict) -> bool:
+        """检查 Agent 输出是否与预期匹配。"""
         expected = case.get("expected", "")
         if not expected:
             return True
@@ -64,6 +72,7 @@ class EvalRunner:
         return expected.lower() in content.lower()
 
     def _aggregate(self, results: list[dict]) -> dict:
+        """聚合所有测试结果为汇总指标。"""
         passed = [r for r in results if r["passed"]]
         failed = [r for r in results if not r["passed"]]
         latencies = [r["latency_ms"] for r in results if r["latency_ms"] > 0]

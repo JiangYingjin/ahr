@@ -1,4 +1,8 @@
+"""测试套件定义：预置的 Agent 功能测试用例集合。"""
+
+
 def create_full_test_suite() -> list[dict]:
+    """创建包含所有测试用例的完整测试套件。"""
     return [
         {"name": "file_write_simple", "input": "Write a file called test.txt with content 'hello world'", "expected": "written", "max_steps": 10},
         {"name": "file_read", "input": "Write a file called data.txt with content 'test data', then read it", "expected": "data.txt", "max_steps": 10},

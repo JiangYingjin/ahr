@@ -1,3 +1,5 @@
+"""评测报告生成：Markdown 和 JSON 格式。"""
+
 import json
 from datetime import datetime
 from pathlib import Path
@@ -9,6 +11,7 @@ def generate_report(
     baseline: Optional[dict] = None,
     output_path: Optional[str] = None,
 ) -> str:
+    """生成 Markdown 格式的评测报告。"""
     lines = []
     lines.append("# Agent Harness Runtime — 评测报告")
     lines.append(f"\n> 生成时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
@@ -70,6 +73,7 @@ def generate_json_report(
     baseline: Optional[dict] = None,
     output_path: Optional[str] = None,
 ) -> dict:
+    """生成 JSON 格式的评测报告。"""
     report = {
         "timestamp": datetime.now().isoformat(),
         "mode": results.get("mode"),
