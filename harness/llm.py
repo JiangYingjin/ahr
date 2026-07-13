@@ -156,47 +156,43 @@ class ChatModel:
 
     # ── SSE 解析 ──────────────────────────────────────────────────────
 
+    @staticmethod
+    def _parse_sse_lines(lines) -> list[dict]:
+        """纯函数解析 SSE 行序列，返回原始 JSON chunk 列表。"""
+        chunks = []
+        for line in lines:
+            if not line:
+                continue
+            decoded = line.decode() if isinstance(line, bytes) else line
+            decoded = decoded.strip()
+            if not decoded or decoded.startswith(":") or decoded == "data: [DONE]":
+                continue
+            if not decoded.startswith("data: "):
+                continue
+            try:
+                chunks.append(json.loads(decoded[6:]))
+            except json.JSONDecodeError:
+                pass
+        return chunks
+
     def _parse_sse(self, lines) -> Iterator[AIMessageChunk]:
         """解析 SSE 行流，产出消息块并记录用量。"""
-        usage = {}
-        usage_final = {}
-        yielded = False
-        for line in lines:
-            line = line.strip()
-            if not line or line.startswith(":") or line == "data: [DONE]":
-                continue
-            if not line.startswith("data: "):
-                continue
-            chunk_data = json.loads(line[6:])
-            if "usage" in chunk_data:
-                u = chunk_data["usage"]
-                usage = u
-                if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
-                    usage_final = u
-            choices = chunk_data.get("choices", [])
-            if not choices:
-                continue
-            delta = choices[0].get("delta", {})
-            msg = self._delta_to_chunk(delta)
-            if msg:
-                yield msg
-                yielded = True
-        if not yielded:
-            yield AIMessageChunk(content="")
-        self._last_usage = usage_final if usage_final else usage
+        chunks = self._parse_sse_lines(list(lines))
+        return self._process_sse_chunks(chunks)
 
     async def _parse_sse_async(self, lines) -> AsyncIterator[AIMessageChunk]:
         """异步解析 SSE 行流，产出消息块并记录用量。"""
+        lines_list = [line async for line in lines]
+        chunks = self._parse_sse_lines(lines_list)
+        for chunk in self._process_sse_chunks(chunks):
+            yield chunk
+
+    def _process_sse_chunks(self, chunks: list[dict]) -> Iterator[AIMessageChunk]:
+        """处理原始 SSE JSON chunks，产出消息块并记录用量。"""
         usage = {}
         usage_final = {}
         yielded = False
-        async for line in lines:
-            line = line.strip()
-            if not line or line.startswith(":") or line == "data: [DONE]":
-                continue
-            if not line.startswith("data: "):
-                continue
-            chunk_data = json.loads(line[6:])
+        for chunk_data in chunks:
             if "usage" in chunk_data:
                 u = chunk_data["usage"]
                 usage = u

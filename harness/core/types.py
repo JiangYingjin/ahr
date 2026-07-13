@@ -120,9 +120,6 @@ def _pytype_to_jsonschema(t: type) -> dict:
     return {"type": "string"}
 
 
-_TOOL_REGISTRY: dict[str, dict] = {}
-
-
 def tool(func: Callable = None, *, name: str = None, description: str = None):
     """装饰器，将函数包装为 ToolInfo。"""
     def _wrap(f: Callable):
@@ -135,7 +132,8 @@ def tool(func: Callable = None, *, name: str = None, description: str = None):
             "args_schema": schema,
             "func": f,
         }
-        _TOOL_REGISTRY[tname] = info
+        f._ahr_tool_name = tname
+        f._ahr_tool_description = tdesc
         return ToolInfo(info)
     return _wrap(func) if func else _wrap
 
@@ -174,7 +172,6 @@ class ToolInfo:
 
 def tool_from_info(info: dict) -> ToolInfo:
     """从包含 name/description/args_schema/func 的字典创建 ToolInfo。"""
-    _TOOL_REGISTRY[info["name"]] = info
     return ToolInfo(info)
 
 

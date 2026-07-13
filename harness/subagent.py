@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Optional
 from harness.core.types import AIMessage, HumanMessage, SystemMessage, ToolMessage, tool
 from harness.llm import ChatModel
-from harness.tools.executor import ToolExecutor
+from harness.tools.executor import ToolCall, ToolExecutor
 from harness.context.manager import ContextManager
 
 
@@ -151,7 +151,7 @@ class SubagentRuntime:
                 except Exception as e:
                     if retry < llm_retries:
                         wait = (1.0 * (2 ** retry)) + random.uniform(0, 0.5)
-                        time.sleep(wait)
+                        await asyncio.sleep(wait)
                         continue
                     return SubagentResult(
                         task=task, output=f"LLM error after {llm_retries + 1} retries: {e}",
@@ -166,7 +166,7 @@ class SubagentRuntime:
                                                "error\":", "error message", "bad request"]):
                         if retry < llm_retries:
                             wait = (1.0 * (2 ** retry)) + random.uniform(0, 0.5)
-                            time.sleep(wait)
+                            await asyncio.sleep(wait)
                             continue
                         return SubagentResult(
                             task=task, output=(response.content or "")[:50000],
@@ -219,7 +219,7 @@ class SubagentRuntime:
                 tname = tc["name"]
                 targs = tc.get("args", {})
                 tc_result = self.tool_executor.execute(
-                    type("ToolCall", (), {"name": tname, "args": targs, "id": tc.get("id", "")})()
+                    ToolCall(name=tname, args=targs, id=tc.get("id", ""))
                 )
                 tool_log.append({"tool": tname, "args": targs, "result": tc_result})
                 messages.append(ToolMessage(content=tc_result, tool_call_id=tc.get("id", ""), name=tname))

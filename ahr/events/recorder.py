@@ -8,11 +8,20 @@ import json
 import os
 import threading
 from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from ahr.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from harness.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
+
+
+@dataclass
+class ReconstructedSession:
+    messages: list
+    state: dict
+    pending_tool_calls: list[dict]
+    thread_seqs: dict[str, int]
 
 
 class EventRecorder:
@@ -116,40 +125,66 @@ def thread_events(events: list[dict], thread_id: str = "main") -> list[dict]:
     return es
 
 
-def reconstruct_state(events: list[dict], thread_id: str = "main",
-                      up_to_seq: Optional[int] = None) -> tuple[list[BaseMessage], dict, list[dict]]:
-    """从事件为给定线程重建 (messages, state)。
+def detect_pending_tool_calls(events: list[dict]) -> list[dict]:
+    """扫描 llm_response 事件中缺少匹配 tool_result 的 tool_calls。"""
+    tool_result_ids = {
+        e.get("tool_call_id")
+        for e in events
+        if e.get("type") == "tool_result" and e.get("tool_call_id")
+    }
+    pending = []
+    for e in events:
+        if e.get("type") != "llm_response":
+            continue
+        for tc in e.get("tool_calls", []):
+            if tc.get("id") not in tool_result_ids:
+                tc.setdefault("thread_id", e.get("thread_id", "main"))
+                pending.append(tc)
+    return pending
 
-    返回：
-        (messages 列表, state 字典, pending_tool_calls 列表)
-        pending_tool_calls 是中断未完成（中途停止）的 tool_calls，
-        恢复执行前应重新执行。
-    """
+
+def strip_orphan_tool_results(events: list[dict]) -> list[dict]:
+    """移除没有对应 tool_call 的 tool_result 事件。"""
+    tool_call_ids = {
+        tc.get("id")
+        for e in events
+        if e.get("type") == "llm_response"
+        for tc in e.get("tool_calls", [])
+    }
+    return [
+        e for e in events
+        if e.get("type") != "tool_result" or e.get("tool_call_id") in tool_call_ids
+    ]
+
+
+def verify_thread_seqs(events: list[dict]) -> bool:
+    """检查每个线程的 seq 严格递增。"""
+    threads: dict[str, int] = {}
+    for e in sorted(events, key=lambda x: (x.get("thread_id", "main"), x.get("seq", 0))):
+        tid = e.get("thread_id", "main")
+        seq = e.get("seq", 0)
+        if tid in threads and seq <= threads[tid]:
+            return False
+        threads[tid] = seq
+    return True
+
+
+def _accumulate_messages(events: list[dict], thread_id: str = "main",
+                         up_to_seq: Optional[int] = None) -> list[BaseMessage]:
+    """从事件重建消息列表（不含 tool_call 剥离逻辑）。"""
     messages: list[BaseMessage] = []
-    state = {"step_count": 0, "total_tokens": 0, "tool_calls": 0,
-             "errors": [], "tool_results": []}
-
     for e in thread_events(events, thread_id):
         if up_to_seq is not None and e["seq"] >= up_to_seq:
             break
-
         t = e["type"]
-        ev = e.get("event_version", 1)
-
         if t == "session_init":
             messages = [SystemMessage(content=e.get("system_prompt", ""))]
-            state["model"] = e.get("model", "")
-            state["tools"] = e.get("tools", [])
-
         elif t == "user_message":
             messages.append(HumanMessage(content=e.get("content", "")))
-
         elif t == "llm_response":
             content = e.get("content", "")
             tc = e.get("tool_calls", [])
             usage = e.get("usage", {})
-            if ev == 1:
-                pass  # 字段相同
             msg = AIMessage(content=content, tool_calls=tc or None)
             if usage:
                 msg.usage_metadata = {
@@ -158,62 +193,65 @@ def reconstruct_state(events: list[dict], thread_id: str = "main",
                     "total_tokens": usage.get("input_tokens", 0) + usage.get("output_tokens", 0),
                 }
             messages.append(msg)
-            state["step_count"] += 1
-            state["total_tokens"] += (
-                usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
-            )
-            state["tool_calls"] += len(tc)
-
         elif t == "tool_result":
             messages.append(ToolMessage(
                 content=e.get("content", ""),
                 tool_call_id=e.get("tool_call_id", ""),
                 name=e.get("tool", ""),
             ))
+    return messages
+
+
+def _accumulate_state(events: list[dict], thread_id: str = "main",
+                      up_to_seq: Optional[int] = None) -> dict:
+    """从事件累积 step 状态。"""
+    state = {"step_count": 0, "total_tokens": 0, "tool_calls": 0,
+             "errors": [], "tool_results": []}
+    for e in thread_events(events, thread_id):
+        if up_to_seq is not None and e["seq"] >= up_to_seq:
+            break
+        t = e["type"]
+        if t == "session_init":
+            state["model"] = e.get("model", "")
+            state["tools"] = e.get("tools", [])
+        elif t == "llm_response":
+            usage = e.get("usage", {})
+            state["step_count"] += 1
+            state["total_tokens"] += (
+                usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
+            )
+            state["tool_calls"] += len(e.get("tool_calls", []))
+        elif t == "tool_result":
             if not e.get("success", True):
                 state["errors"].append(f"{e.get('tool', '?')}: failed")
-
         elif t == "agent_done":
             state["done"] = True
             if e.get("errors"):
                 state["errors"].extend(e["errors"])
+    return state
 
-    # 收集待处理（孤立）的 tool_calls，恢复时需要重新执行
-    pending_tool_calls: list[dict] = []
-    for i, m in enumerate(messages):
-        if not isinstance(m, AIMessage) or not m.tool_calls:
-            continue
-        tool_ids_after = set()
-        for j in range(i + 1, len(messages)):
-            n = messages[j]
-            if isinstance(n, (HumanMessage, AIMessage)):
-                break
-            if isinstance(n, ToolMessage) and hasattr(n, "tool_call_id"):
-                tool_ids_after.add(n.tool_call_id)
-        for tc in m.tool_calls:
-            if tc.get("id") not in tool_ids_after:
-                pending_tool_calls.append(tc)
 
-    # 去除孤立的 tool_calls — 在恢复重新执行之后运行
-    # （resume.py 先追加 ToolMessages，然后这个剥离操作无害地运行，
-    #   因为重新执行的工具现在有匹配的 ToolMessages）
-    for i, m in enumerate(messages):
-        if not isinstance(m, AIMessage) or not m.tool_calls:
-            continue
-        tool_ids_after = set()
-        for j in range(i + 1, len(messages)):
-            n = messages[j]
-            if isinstance(n, (HumanMessage, AIMessage)):
-                break
-            if isinstance(n, ToolMessage) and hasattr(n, "tool_call_id"):
-                tool_ids_after.add(n.tool_call_id)
-        # 如果有待重新执行的 tool_calls，则不剥离
-        # （它们会添加匹配的 ToolMessages）
-        orphaned = [tc for tc in m.tool_calls if tc.get("id") not in tool_ids_after]
-        if orphaned and any(tc.get("id") in {p.get("id") for p in pending_tool_calls} for tc in orphaned):
-            continue  # 保留 — 恢复将重新执行并添加 ToolMessages
-        m.tool_calls = [tc for tc in m.tool_calls if tc.get("id") in tool_ids_after]
-        if not m.tool_calls:
-            m.tool_calls = None
+def _calc_thread_seqs(events: list[dict]) -> dict[str, int]:
+    """计算每个线程的最大 seq。"""
+    seqs: dict[str, int] = {}
+    for e in events:
+        tid = e.get("thread_id", "main")
+        s = e.get("seq", 0)
+        if s > seqs.get(tid, 0):
+            seqs[tid] = s
+    return seqs
 
-    return messages, state, pending_tool_calls
+
+def reconstruct_state(events: list[dict], thread_id: str = "main",
+                      up_to_seq: Optional[int] = None) -> ReconstructedSession:
+    """从事件为给定线程重建 ReconstructedSession。
+
+    先剥离孤立的 tool_result 事件，再重建消息、状态和待处理 tool_calls。
+    """
+    events = strip_orphan_tool_results(events)
+    return ReconstructedSession(
+        messages=_accumulate_messages(events, thread_id, up_to_seq),
+        state=_accumulate_state(events, thread_id, up_to_seq),
+        pending_tool_calls=detect_pending_tool_calls(events),
+        thread_seqs=_calc_thread_seqs(events),
+    )

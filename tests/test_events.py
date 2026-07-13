@@ -5,7 +5,7 @@ import os
 import tempfile
 
 from ahr.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from ahr.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events
+from ahr.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events, ReconstructedSession
 from harness.core.types import HumanMessage, AIMessage, ToolMessage, SystemMessage
 
 
@@ -141,7 +141,8 @@ class TestReconstruct:
         ]
 
     def test_basic_reconstruct(self):
-        messages, state, pending = reconstruct_state(self._events())
+        session = reconstruct_state(self._events())
+        messages, state, pending = session.messages, session.state, session.pending_tool_calls
         assert not pending, f"unexpected pending tool_calls"
         assert len(messages) == 5  # system + human + ai + tool + ai
         assert isinstance(messages[0], SystemMessage)
@@ -156,19 +157,22 @@ class TestReconstruct:
         assert messages[4].content == "完成了"
 
     def test_reconstruct_state(self):
-        _, state, _ = reconstruct_state(self._events())
+        session = reconstruct_state(self._events())
+        state = session.state
         assert state["step_count"] == 2
         assert state["tool_calls"] == 1
         assert state["total_tokens"] == 165  # 150 + 15
         assert state["done"] is True
 
     def test_reconstruct_up_to_seq(self):
-        messages, state, _ = reconstruct_state(self._events(), up_to_seq=5)
+        session = reconstruct_state(self._events(), up_to_seq=5)
+        messages, state = session.messages, session.state
         assert len(messages) == 4  # system + human + ai + tool (seq 1-4, no agent_done)
         assert state["step_count"] == 1  # only first llm_response
 
     def test_reconstruct_empty(self):
-        messages, state, _ = reconstruct_state([])
+        session = reconstruct_state([])
+        messages, state = session.messages, session.state
         assert messages == []
         assert state["step_count"] == 0
 
@@ -178,8 +182,10 @@ class TestReconstruct:
             {"type": "session_init", "thread_id": "worker", "seq": 1, "system_prompt": "工"},
             {"type": "user_message", "thread_id": "main", "seq": 2, "content": "任务"},
         ]
-        main_m, main_s, _ = reconstruct_state(events, "main")
-        worker_m, worker_s, _ = reconstruct_state(events, "worker")
+        main_session = reconstruct_state(events, "main")
+        worker_session = reconstruct_state(events, "worker")
+        main_m, main_s = main_session.messages, main_session.state
+        worker_m, worker_s = worker_session.messages, worker_session.state
         assert len(main_m) == 2  # system + human
         assert len(worker_m) == 1  # system only
 
@@ -190,15 +196,16 @@ class TestReconstruct:
              "tool": "bash", "tool_call_id": "c1", "success": False},
             {"type": "agent_done", "thread_id": "main", "seq": 3, "steps": 0, "errors": ["bash: permission denied"]},
         ]
-        _, state, _ = reconstruct_state(events)
-        assert len(state["errors"]) == 2  # tool failed + agent_done error
+        state = reconstruct_state(events).state
+        assert len(state["errors"]) == 1  # orphan tool_result stripped, only agent_done error remains
 
     def test_llm_response_no_usage(self):
         events = [
             {"type": "session_init", "thread_id": "main", "seq": 1, "system_prompt": "助手"},
             {"type": "llm_response", "thread_id": "main", "seq": 2, "content": "hi"},
         ]
-        messages, state, _ = reconstruct_state(events)
+        session = reconstruct_state(events)
+        messages, state = session.messages, session.state
         assert messages[1].content == "hi"
         assert state["total_tokens"] == 0
 
@@ -214,7 +221,8 @@ class TestReconstruct:
                 rec.record(AgentDone(events=1, tool_calls=0, total_tokens=60))
 
             events = load_events(path)
-            messages, state, _ = reconstruct_state(events)
+            session = reconstruct_state(events)
+            messages, state = session.messages, session.state
             assert len(messages) == 3  # system + human + ai
             assert state["step_count"] == 1
             assert state["total_tokens"] == 60

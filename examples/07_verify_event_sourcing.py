@@ -87,13 +87,15 @@ def main():
     print(f"\n── 第 3 步：状态重建 ──────────────────────")
     from ahr.events.recorder import reconstruct_state, load_events
     all_events = load_events(jsonl_path)
-    messages, state, _ = reconstruct_state(all_events)
+    session = reconstruct_state(all_events)
+    messages, state = session.messages, session.state
     assert len(messages) >= 3, f"消息数不足: {len(messages)}"
     assert state["step_count"] >= 1, f"step 数不足: {state['step_count']}"
     ok(f"reconstruct_state 重建 {len(messages)} 条消息 / {state['step_count']} 步")
 
     # 4. 测试 reconstruct_state up_to_seq
-    messages_partial, state_partial, _ = reconstruct_state(all_events, up_to_seq=3)
+    session_partial = reconstruct_state(all_events, up_to_seq=3)
+    messages_partial, state_partial = session_partial.messages, session_partial.state
     assert len(messages_partial) == 2, f"up_to_seq 重建消息数不对: {len(messages_partial)}"
     ok(f"reconstruct_state(up_to_seq=3) 正确重建 {len(messages_partial)} 条")
 
