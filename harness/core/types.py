@@ -1,4 +1,4 @@
-"""核心消息类型与工具协议 — 替代 langchain_core。"""
+"""Core message types and tool protocol — replaces langchain_core."""
 
 from __future__ import annotations
 from dataclasses import dataclass, field
@@ -6,7 +6,7 @@ from typing import Any, Callable, Optional, Protocol, Union, get_type_hints
 import inspect
 
 
-# ── 消息类型 ─────────────────────────────────────────────────────────────
+# ── Message types ──────────────────────────────────────────────────────
 
 
 @dataclass
@@ -20,7 +20,6 @@ class BaseMessage:
 
 @dataclass
 class HumanMessage(BaseMessage):
-    """人类用户消息。"""
     @property
     def type(self) -> str:
         return "human"
@@ -28,7 +27,7 @@ class HumanMessage(BaseMessage):
 
 @dataclass
 class AIMessage(BaseMessage):
-    """AI 助手消息，含工具调用与用量信息。"""
+    tool_calls: list[dict] | None = None
     usage_metadata: dict | None = None
     additional_kwargs: dict | None = None
 
@@ -39,7 +38,7 @@ class AIMessage(BaseMessage):
 
 @dataclass
 class AIMessageChunk(BaseMessage):
-    """AI 消息分块，用于流式传输，含工具调用分块。"""
+    tool_call_chunks: list[dict] | None = None
     usage_metadata: dict | None = None
     additional_kwargs: dict | None = None
 
@@ -50,7 +49,7 @@ class AIMessageChunk(BaseMessage):
 
 @dataclass
 class ToolMessage(BaseMessage):
-    """工具执行结果消息。"""
+    tool_call_id: str = ""
     name: str = ""
 
     @property
@@ -60,16 +59,16 @@ class ToolMessage(BaseMessage):
 
 @dataclass
 class SystemMessage(BaseMessage):
-    """系统提示消息。"""
+    @property
     def type(self) -> str:
         return "system"
 
 
-# ── 工具协议 ────────────────────────────────────────────────────────────
+# ── Tool protocol ──────────────────────────────────────────────────────
 
 
 class BaseTool(Protocol):
-    """最简工具协议 — 仅含 name、description、args_schema 和 invoke。"""
+    """Minimal tool protocol — just name, description, args_schema, and invoke."""
     name: str
     description: str
     args_schema: type
@@ -78,7 +77,7 @@ class BaseTool(Protocol):
 
 
 def _infer_schema(func: Callable) -> dict:
-    """从函数的类型注解构建 JSON Schema。"""
+    """Build a JSON Schema from a function's type hints."""
     hints = get_type_hints(func)
     sig = inspect.signature(func)
     props = {}
@@ -100,7 +99,7 @@ def _infer_schema(func: Callable) -> dict:
 
 
 def _pytype_to_jsonschema(t: type) -> dict:
-    # 处理 Optional[X] → Union[X, None]
+    # Handle Optional[X] → Union[X, None]
     origin = getattr(t, "__origin__", None)
     if origin is Union:
         args = getattr(t, "__args__", [])
@@ -125,7 +124,7 @@ _TOOL_REGISTRY: dict[str, dict] = {}
 
 
 def tool(func: Callable = None, *, name: str = None, description: str = None):
-    """装饰器，将函数包装为 ToolInfo。"""
+    """Decorator that wraps a function into a ToolInfo."""
     def _wrap(f: Callable):
         tname = name or f.__name__
         tdesc = description or (f.__doc__ or "").strip()
@@ -142,7 +141,7 @@ def tool(func: Callable = None, *, name: str = None, description: str = None):
 
 
 class ToolInfo:
-    """轻量工具包装器，可在类型提示中替代 BaseTool。"""
+    """Lightweight tool wrapper, substitutable for BaseTool in type hints."""
 
     def __init__(self, info: dict):
         self._info = info
@@ -174,16 +173,15 @@ class ToolInfo:
 
 
 def tool_from_info(info: dict) -> ToolInfo:
-    """从包含 name/description/args_schema/func 的字典创建 ToolInfo。"""
+    """Create a ToolInfo from a dict with name/description/args_schema/func."""
     _TOOL_REGISTRY[info["name"]] = info
     return ToolInfo(info)
 
 
-# ── 辅助函数 ─────────────────────────────────────────────────────────────
+# ── Helpers ──────────────────────────────────────────────────────────────
 
 
 def messages_to_openai(messages: list[BaseMessage]) -> list[dict]:
-    """将 BaseMessage 列表转换为 OpenAI API 格式。"""
     result = []
     for m in messages:
         d = {"role": m.type, "content": m.content}
