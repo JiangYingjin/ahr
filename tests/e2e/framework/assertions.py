@@ -130,8 +130,6 @@ def assert_meta_matches_events(events_path, meta_path):
     # Manual aggregation from all events
     actual = {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": 0,
               "cache_read_tokens": 0, "input_tokens": 0, "cost": 0.0}
-    cache_rate_sum = 0.0
-    cache_count = 0
 
     for e in events:
         if e.get("type") == "llm_response":
@@ -141,20 +139,13 @@ def assert_meta_matches_events(events_path, meta_path):
             actual["cache_read_tokens"] += u.get("cache_read_tokens", 0) or 0
             actual["input_tokens"] += u.get("input_tokens", 0) or 0
             actual["cost"] += u.get("cost", 0) or 0
-            cr = u.get("cache_rate")
-            if cr is not None and isinstance(cr, (int, float)):
-                cache_rate_sum += float(cr)
-                cache_count += 1
-            elif u.get("cache_read_tokens", 0) or 0 > 0 and u.get("input_tokens", 0) or 0 > 0:
-                crt = u.get("cache_read_tokens", 0) or 0
-                it = u.get("input_tokens", 0) or 0
-                cache_rate_sum += crt / (crt + it)
-                cache_count += 1
 
         elif e.get("type") == "tool_result":
             actual["tool_calls"] += 1
 
-    actual["cache_rate"] = round(cache_rate_sum / cache_count, 4) if cache_count else 0
+    pt = actual["prompt_tokens"]
+    crt = actual["cache_read_tokens"]
+    actual["cache_rate"] = round(crt / pt, 4) if pt > 0 else 0
     actual["cost"] = round(actual["cost"], 6)
 
     total_events = len(events)

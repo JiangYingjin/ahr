@@ -43,8 +43,6 @@ def _aggregate_usage(events_path: Path) -> dict:
     completion = 0
     cache_read = 0
     input_t = 0
-    cache_rate_sum = 0.0
-    cache_count = 0
     tool_calls = 0
     cost = 0.0
 
@@ -65,17 +63,12 @@ def _aggregate_usage(events_path: Path) -> dict:
             cache_read += crt
             it = u.get("input_tokens", 0) or 0
             input_t += it
-            cr = u.get("cache_rate")
-            if cr is not None and isinstance(cr, (int, float)):
-                cache_rate_sum += float(cr)
-                cache_count += 1
-            elif crt > 0 and it > 0:
-                cache_rate_sum += crt / (crt + it)
-                cache_count += 1
             cost += u.get("cost", 0) or 0
 
         elif e.get("type") == "tool_result":
             tool_calls += 1
+
+    global_rate = round(cache_read / prompt, 4) if prompt > 0 else 0
 
     return {
         "prompt_tokens": prompt,
@@ -83,7 +76,7 @@ def _aggregate_usage(events_path: Path) -> dict:
         "tool_calls": tool_calls,
         "cache_read_tokens": cache_read,
         "input_tokens": input_t,
-        "cache_rate": round(cache_rate_sum / cache_count, 4) if cache_count else 0,
+        "cache_rate": global_rate,
         "cost": round(cost, 6),
     }
 
