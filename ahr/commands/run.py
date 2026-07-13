@@ -11,8 +11,8 @@ from typing import Optional
 
 from ahr.core.runner import AgentRunner, _count_existing_lines, _find_events, _new_run_dir, _write_meta, _write_status
 from ahr.core.stop_token import StopToken
-from ahr.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from ahr.events.recorder import EventRecorder, load_events, reconstruct_state
+from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from harness.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ahr.events.recorder import reconstruct_state, load_events
+from harness.events.recorder import reconstruct_state, load_events
 from ahr.core.runner import AgentRunner
 from tests.e2e.framework.assertions import *
 from tests.e2e.framework.helpers import (
@@ -132,10 +132,10 @@ class TestStopResumeIntegration:
 
     def test_stop_and_resume_keeps_seq_contiguous(self, runner):
         """Resume after stop does not break per-thread seq."""
-        from ahr.events.schema import UserMessage
-        from ahr.events.recorder import EventRecorder
+        from harness.events.schema import UserMessage
+        from harness.events.recorder import EventRecorder
         from ahr.factory import build_runtime
-        from ahr.events.checkpoint import MockChatModel
+        from harness.events.checkpoint import MockChatModel
 
         responses = MockChatModel([
             {"content": "Step 1", "tool_calls": []},

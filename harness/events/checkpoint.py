@@ -34,7 +34,7 @@ class MockChatModel:
     @classmethod
     def from_jsonl(cls, path: str, thread_id: str = "main") -> "MockChatModel":
         """从 JSONL 文件直接加载事件并构建 MockChatModel。"""
-        from ahr.events.recorder import load_events
+        from harness.events.recorder import load_events
         return cls.from_events(load_events(path), thread_id)
 
     def bind_tools(self, tools: list) -> "MockChatModel":

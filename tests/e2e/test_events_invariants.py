@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ahr.core.runner import _count_existing_lines
-from ahr.events.recorder import load_events
+from harness.events.recorder import load_events
 from tests.e2e.framework.assertions import *
 from tests.e2e.framework.helpers import run_with_mock
 
@@ -65,7 +65,7 @@ class TestEventInvariants:
             assert e.get("thread_id"), f"Event missing thread_id: seq={e.get('seq')}"
 
     def test_reconstruct_state_idempotent(self, tmp_path, runner):
-        from ahr.events.recorder import reconstruct_state
+        from harness.events.recorder import reconstruct_state
         _, events = run_with_mock(
             runner, "test",
             [{"content": "ok", "tool_calls": []}],

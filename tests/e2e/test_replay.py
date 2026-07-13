@@ -9,8 +9,8 @@ from __future__ import annotations
 from pathlib import Path
 
 from ahr.core.runner import AgentRunner
-from ahr.events.checkpoint import MockChatModel
-from ahr.events.recorder import load_events
+from harness.events.checkpoint import MockChatModel
+from harness.events.recorder import load_events
 from ahr.factory import build_runtime
 from tests.e2e.framework.assertions import (
     assert_replay_matches, assert_seq_monotonic, assert_meta_matches_events,
@@ -73,7 +73,7 @@ class TestReplayDeterministic:
         assert_replay_matches(events, replay_events)
 
     def test_replay_empty_events(self, runner, tmp_path):
-        from ahr.events.checkpoint import MockChatModel
+        from harness.events.checkpoint import MockChatModel
         empty_path = tmp_path / "empty.jsonl"
         empty_path.write_text("")
         runner.replay(empty_path)

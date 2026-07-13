@@ -4,8 +4,8 @@ import json
 import os
 import tempfile
 
-from ahr.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from ahr.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events, ReconstructedSession
+from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from harness.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events, ReconstructedSession
 from harness.core.types import HumanMessage, AIMessage, ToolMessage, SystemMessage
 
 
@@ -244,7 +244,7 @@ class TestReconstruct:
 
 class TestMockChatModel:
     def test_from_events(self):
-        from ahr.events.checkpoint import MockChatModel
+        from harness.events.checkpoint import MockChatModel
         events = [
             {"type": "llm_response", "thread_id": "main", "seq": 1, "content": "hello",
              "tool_calls": [], "usage": {"input_tokens": 10, "output_tokens": 5}},
@@ -254,7 +254,7 @@ class TestMockChatModel:
         assert model.replay_index == 0
 
     def test_from_events_filters_other_types(self):
-        from ahr.events.checkpoint import MockChatModel
+        from harness.events.checkpoint import MockChatModel
         events = [
             {"type": "session_init", "seq": 1},
             {"type": "llm_response", "seq": 2, "content": "hi"},
@@ -265,7 +265,7 @@ class TestMockChatModel:
 
     def test_astream_yields_content(self):
         import asyncio
-        from ahr.events.checkpoint import MockChatModel
+        from harness.events.checkpoint import MockChatModel
         model = MockChatModel.from_events([
             {"type": "llm_response", "content": "hello world", "tool_calls": [], "usage": {}},
         ])
@@ -281,13 +281,13 @@ class TestMockChatModel:
         assert chunks[0].content == "hello world"
 
     def test_exhausted(self):
-        from ahr.events.checkpoint import MockChatModel
+        from harness.events.checkpoint import MockChatModel
         model = MockChatModel([])
         assert model.replay_index == model.replay_count
         assert model.replay_count == 0
 
     def test_bind_tools_returns_self(self):
-        from ahr.events.checkpoint import MockChatModel
+        from harness.events.checkpoint import MockChatModel
         model = MockChatModel([])
         result = model.bind_tools(["tool1"])
         assert result is model

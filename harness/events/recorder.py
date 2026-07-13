@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from ahr.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from harness.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from harness.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
 
 

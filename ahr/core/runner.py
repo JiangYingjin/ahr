@@ -13,8 +13,8 @@ from typing import Optional
 
 from ahr.core.tee import Tee
 from ahr.core.stop_token import StopToken
-from ahr.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from ahr.events.recorder import EventRecorder, load_events, reconstruct_state
+from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from harness.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
 from harness.core.agent import Agent
 
@@ -467,7 +467,7 @@ class AgentRunner:
 
     def replay(self, source_path: Path, up_to_seq: Optional[int] = None) -> RunResult:
         """Replay recorded events using MockChatModel."""
-        from ahr.events.checkpoint import MockChatModel
+        from harness.events.checkpoint import MockChatModel
 
         events_path = _find_events(Path(source_path))
         all_events = load_events(str(events_path))

@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from ahr.events.recorder import EventRecorder, reconstruct_state
-from ahr.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from harness.events.recorder import EventRecorder, reconstruct_state
+from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from ahr.core.runner import AgentRunner, _new_run_dir, _write_meta
 
 
@@ -29,7 +29,7 @@ def make_mock_llm_responses(responses: list[dict]) -> list[dict]:
 
 def build_mock_chat_model(responses: list[dict]):
     """Create a MockChatModel from canned responses."""
-    from ahr.events.checkpoint import MockChatModel
+    from harness.events.checkpoint import MockChatModel
     return MockChatModel(responses)
 
 

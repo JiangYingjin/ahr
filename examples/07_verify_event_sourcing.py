@@ -85,7 +85,7 @@ def main():
 
     # 3. 测试 reconstruct_state
     print(f"\n── 第 3 步：状态重建 ──────────────────────")
-    from ahr.events.recorder import reconstruct_state, load_events
+    from harness.events.recorder import reconstruct_state, load_events
     all_events = load_events(jsonl_path)
     session = reconstruct_state(all_events)
     messages, state = session.messages, session.state
@@ -101,7 +101,7 @@ def main():
 
     # 5. 测试 MockChatModel
     print(f"\n── 第 4 步：回放 ──────────────────────────")
-    from ahr.events.checkpoint import MockChatModel
+    from harness.events.checkpoint import MockChatModel
     from ahr.factory import build_runtime
 
     model = MockChatModel.from_events(all_events)
