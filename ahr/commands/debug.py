@@ -4,8 +4,33 @@ import os
 import sys
 import json
 from argparse import Namespace
+from pathlib import Path
 
 from ahr.factory import build_runtime
+
+
+CONFIG_DIR = Path.home() / ".config" / "ahr"
+
+
+def _debug_config():
+    """打印配置文件状态。"""
+    print("── Config ─────────────────────────────────────")
+    for name in ("config.json", "mcp.json"):
+        p = CONFIG_DIR / name
+        if p.exists():
+            try:
+                data = json.loads(p.read_text())
+                print(f"  ✅ {name}")
+                if data:
+                    for k, v in data.items():
+                        if k.startswith("_"):
+                            continue
+                        print(f"    {k}: {v}")
+            except (json.JSONDecodeError, OSError) as e:
+                print(f"  ⚠  {name}: parse error — {e}")
+        else:
+            print(f"  ❌ {name} (not found)")
+    print()
 
 
 def cmd_debug(args: Namespace):
@@ -16,6 +41,8 @@ def cmd_debug(args: Namespace):
         _debug_tools(runtime)
     elif args.sub == "mcp":
         _debug_mcp(runtime)
+    elif args.sub == "config":
+        _debug_config()
     elif args.sub == "model":
         _debug_model(runtime)
     elif args.sub == "runtime":

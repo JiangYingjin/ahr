@@ -55,7 +55,7 @@ def main():
     resume_p.add_argument("task", nargs="?", default="", help="可选的用户消息")
 
     debug_p = sub.add_parser("debug", help="检查运行时内部状态")
-    debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime"],
+    debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime", "config"],
                          help="要检查的内容")
 
     args = parser.parse_args()
