@@ -361,31 +361,44 @@ class AgentRunner:
         return RunResult(run_dir=run_dir, status="bg")
 
     def resume(self, events_path: Path, run_dir: Path, task: str = "") -> RunResult:
-        """Resume execution — reconstruct state, replay pending, continue."""
+        """Resume execution — reconstruct state, let LLM re-evaluate.
+
+        Unlike the old behavior, we do NOT auto-replay pending tool calls.
+        If the user stopped the run, the pending calls likely represent a
+        wrong trajectory. Instead we strip them and inject a system note
+        so the LLM re-evaluates what to do next.
+        """
         all_events = load_events(str(events_path))
         session = reconstruct_state(all_events)
         messages, state = session.messages, session.state
+        pending_tc = session.pending_tool_calls
+
+        # Strip pending tool_calls from the last AIMessage and inject a note
+        if pending_tc:
+            pending_summary = "; ".join(
+                f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
+                for tc in pending_tc
+            )
+            print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded (user stopped): {pending_summary}")
+
+            # Remove the last AIMessage's tool_calls that are pending
+            for msg in reversed(messages):
+                if hasattr(msg, "tool_calls") and msg.tool_calls:
+                    msg.tool_calls = [
+                        tc for tc in msg.tool_calls
+                        if not any(ptc["id"] == tc.get("id") for ptc in pending_tc)
+                    ]
+                    break
+
+            # Inject system note so LLM knows what happened
+            from harness.core.types import SystemMessage
+            messages.append(SystemMessage(
+                content=f"[Resume] The previous run was stopped with {len(pending_tc)} pending tool call(s): {pending_summary}. "
+                        f"These were NOT executed. Re-evaluate whether they are still needed, then proceed."
+            ))
+
         runtime = self.build_runtime()
         thread_id = f"resume_{run_dir.name[:12]}"
-
-        # Replay pending tool calls (interrupted mid-flight)
-        if session.pending_tool_calls:
-            print(f"  pending tool_calls: {len(session.pending_tool_calls)}")
-            from harness.tools.executor import ToolCall
-            async def _rerun(tc):
-                c = ToolCall(name=tc["name"], args=tc.get("args", {}), id=tc.get("id", ""))
-                result = await asyncio.to_thread(runtime.tool_executor.execute, c)
-                return tc, result
-            async def _replay_all():
-                return await asyncio.gather(*[_rerun(tc) for tc in session.pending_tool_calls])
-            results = asyncio.run(_replay_all())
-            for tc, result in results:
-                import json
-                from harness.core.types import ToolMessage
-                messages.append(ToolMessage(content=result, tool_call_id=tc.get("id", ""), name=tc["name"]))
-                state["tool_calls"] = state.get("tool_calls", 0) + 1
-            print(f"  ✅ re-executed {len(session.pending_tool_calls)} pending tool call(s)")
-
         runtime._sessions[thread_id] = {"messages": messages, "state": state}
         print(f"  resume {run_dir.name}  step={state.get('step_count', 0)}  (continue)" if not task
               else f"  resume {run_dir.name}  step={state.get('step_count', 0)}  msg=\"{task}\"")
