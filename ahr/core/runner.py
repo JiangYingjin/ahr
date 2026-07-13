@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from ahr.core.tee import Tee
-from ahr.core.stop_token import StopToken
+from harness.core.types import StopToken
 from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from harness.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
@@ -63,7 +63,8 @@ def _aggregate_usage(events_path: Path) -> dict:
             cache_read += crt
             it = u.get("input_tokens", 0) or 0
             input_t += it
-            cost += u.get("cost", 0) or 0
+            cd = u.get("cost_details") or {}
+            cost += cd.get("upstream_inference_cost", 0) or 0
 
         elif e.get("type") == "tool_result":
             tool_calls += 1

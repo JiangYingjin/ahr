@@ -71,7 +71,7 @@ class MockChatModel:
                 "prompt_tokens": pt,
                 "completion_tokens": ct,
                 "cache_read_tokens": crt,
-                "cost": usage.get("cost", 0),
+                "cost_details": usage.get("cost_details", {}),
             }
             cr = usage.get("cache_rate")
             if cr is not None:

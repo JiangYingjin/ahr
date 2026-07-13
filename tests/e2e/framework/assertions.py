@@ -138,7 +138,8 @@ def assert_meta_matches_events(events_path, meta_path):
             actual["completion_tokens"] += u.get("completion_tokens", 0) or 0
             actual["cache_read_tokens"] += u.get("cache_read_tokens", 0) or 0
             actual["input_tokens"] += u.get("input_tokens", 0) or 0
-            actual["cost"] += u.get("cost", 0) or 0
+            cd = u.get("cost_details") or {}
+            actual["cost"] += cd.get("upstream_inference_cost", 0) or 0
 
         elif e.get("type") == "tool_result":
             actual["tool_calls"] += 1

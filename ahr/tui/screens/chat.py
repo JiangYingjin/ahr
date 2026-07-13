@@ -418,7 +418,8 @@ class ChatScreen(Screen):
 
     def _estimate_cost(self, usage: dict) -> float:
         """从用量数据估算费用。"""
-        return usage.get("cost", 0.0)
+        cd = usage.get("cost_details", {})
+        return cd.get("upstream_inference_cost", 0.0)
 
     # ── 运行时交互 ─────────────────────────────────────────────────────
 

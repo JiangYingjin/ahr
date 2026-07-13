@@ -180,8 +180,10 @@ class SubagentRuntime:
                 input_tokens += um.get("input_tokens", 0)
                 output_tokens += um.get("output_tokens", 0)
             lu = getattr(self.llm, "_last_usage", {})
-            if lu and lu.get("cost"):
-                cost += lu.get("cost_details", {}).get("upstream_inference_cost", 0)
+            if lu:
+                cd = lu.get("cost_details", {})
+                if cd:
+                    cost += cd.get("upstream_inference_cost", 0)
 
             # Record llm_response
             if self.event_sink:

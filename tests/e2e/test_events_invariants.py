@@ -142,17 +142,13 @@ class TestMetaConsistency:
         assert_meta_matches_events(run_dir / "events.jsonl", run_dir / "meta.json")
 
     def test_meta_cost_summed(self, tmp_path, runner):
-        """meta cost == sum of all llm_response usage.cost.
-
-        Note: the agent loop exits after a text-only response (no tool_calls).
-        Use a single llm_response to verify cost passes through correctly.
-        """
+        """meta cost == sum of llm_response usage.cost_details.upstream_inference_cost."""
         run_dir, events = run_with_mock(
             runner, "test",
             [
                 {"content": "done", "tool_calls": [],
                  "usage": {"prompt_tokens": 50, "completion_tokens": 25,
-                           "cost": 0.00123}},
+                           "cost_details": {"upstream_inference_cost": 0.00123}}},
             ],
         )
         import json
@@ -187,11 +183,11 @@ class TestMetaConsistency:
                     {"name": "read_file", "args": {"path": "/etc/hostname"}, "id": "c1"},
                 ], "usage": {"prompt_tokens": 500, "completion_tokens": 300,
                              "cache_read_tokens": 400, "input_tokens": 100,
-                             "cost": 0.005}},
+                             "cost_details": {"upstream_inference_cost": 0.005}}},
                 {"content": "Done", "tool_calls": [],
                  "usage": {"prompt_tokens": 200, "completion_tokens": 80,
                            "cache_read_tokens": 0, "input_tokens": 200,
-                           "cost": 0.002}},
+                           "cost_details": {"upstream_inference_cost": 0.002}}},
             ],
         )
         assert_meta_matches_events(run_dir / "events.jsonl", run_dir / "meta.json")
