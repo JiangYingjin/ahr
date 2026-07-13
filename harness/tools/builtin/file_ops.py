@@ -2,36 +2,19 @@
 
 import os
 from pathlib import Path
+
 from harness.core.types import tool
+from harness.guardrails.validator import is_config_protected
 
 WORKSPACE = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
 
-# 禁止写入/修改的路径（配置文件、密钥等）
-PROTECTED_PATTERNS = [
-    "pyproject.toml", ".env", ".env.*",
-    "~/.config/agent-harness/", "~/.config/kilo/",
-    "mcp-config.json", "kilo.json",
-    ".git/", ".gitignore",
-]
-
 
 def _safe_workspace() -> str:
-    """确保工作区目录存在并返回绝对路径。"""
     os.makedirs(WORKSPACE, exist_ok=True)
     return os.path.abspath(WORKSPACE)
 
 
-def _check_protected(path: str) -> str | None:
-    """检查路径是否在受保护列表内。"""
-    abs_path = os.path.abspath(path)
-    for pat in PROTECTED_PATTERNS:
-        if pat in abs_path or path.endswith(pat.strip("*")):
-            return f"Error: writing to protected path is not allowed: {path}"
-    return None
-
-
 def _safe_path(path: str) -> tuple[str, str | None]:
-    """返回 (绝对路径, 错误信息)。"""
     workspace = _safe_workspace()
     abs_path = os.path.abspath(os.path.join(workspace, path))
     if not abs_path.startswith(workspace):
@@ -57,9 +40,8 @@ def write_file(path: str, content: str) -> str:
     abs_path, err = _safe_path(path)
     if err:
         return err
-    protected = _check_protected(abs_path)
-    if protected:
-        return protected
+    if is_config_protected(abs_path):
+        return f"Error: writing to protected path is not allowed: {path}"
     os.makedirs(os.path.dirname(abs_path), exist_ok=True)
     with open(abs_path, "w") as f:
         f.write(content)

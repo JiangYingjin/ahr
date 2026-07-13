@@ -59,6 +59,8 @@ PROTECTED_FILE_PATTERNS = [
     r"kilo\.json$",
     r"mcp-config\.json$",
     r"\.git/config$",
+    r"\.gitignore$",
+    r"\.git/",
 ]
 
 

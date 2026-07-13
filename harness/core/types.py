@@ -177,5 +177,5 @@ def tool_from_info(info: dict) -> ToolInfo:
 
 __all__ = [
     "BaseMessage", "HumanMessage", "AIMessage", "ToolMessage", "SystemMessage",
-    "AIMessageChunk", "tool", "ToolInfo", "tool_from_info", "ToolCall",
+    "AIMessageChunk", "tool", "ToolInfo", "tool_from_info",
 ]

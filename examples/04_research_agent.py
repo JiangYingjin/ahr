@@ -13,7 +13,7 @@ Usage:
 
 import asyncio
 import argparse
-from harness.llm import get_llm
+from harness.core.llm import get_llm
 from harness.core.agent import Agent
 from harness.tools.registry import ToolRegistry
 from harness.tools.builtin.file_ops import read_file, write_file, list_directory

@@ -47,7 +47,7 @@ def run_with_mock(runner: AgentRunner, task: str,
     _write_meta(run_dir, {"run_id": run_dir.name, "model": "mock"})
 
     # Manually inject mock into the runtime's subagent too
-    from harness.subagent import SubagentRuntime, make_task_tool
+    from harness.core.subagent import SubagentRuntime, make_task_tool
     from harness.context.manager import ContextManager
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_bash

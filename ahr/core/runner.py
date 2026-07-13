@@ -353,7 +353,8 @@ class AgentRunner:
         print(f"  jsonl: {events_path}")
         return RunResult(run_dir=run_dir, status="bg")
 
-    def resume(self, events_path: Path, run_dir: Path, task: str = "") -> RunResult:
+    def resume(self, events_path: Path, run_dir: Path, task: str = "",
+               mock_llm=None) -> RunResult:
         """Resume execution — reconstruct state, let LLM re-evaluate.
 
         Unlike the old behavior, we do NOT auto-replay pending tool calls.
@@ -383,7 +384,7 @@ class AgentRunner:
                     ]
                     break
 
-        runtime = self.build_runtime()
+        runtime = self.build_runtime(mock_llm=mock_llm)
         thread_id = f"resume_{run_dir.name[:12]}"
         runtime._sessions[thread_id] = {"messages": messages, "state": state}
         print(f"  resume {run_dir.name}  step={state.get('step_count', 0)}  (continue)" if not task
