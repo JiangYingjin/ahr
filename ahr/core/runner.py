@@ -104,6 +104,7 @@ class AgentRunner:
     ) -> tuple[int, dict]:
         """Run astream_events and record tool calls + results."""
         step_count = 0
+        tool_count = 0
         tool_ids: dict[str, int] = {}
         tool_args: dict[str, str] = {}
         in_reasoning = False
@@ -117,7 +118,60 @@ class AgentRunner:
             if stop_token and stop_token.is_set:
                 break
 
-            if event_type == "llm_response":
+            if event_type == "token":
+                if in_reasoning:
+                    print("", flush=True)
+                    in_reasoning = False
+                token, full = data
+                if not stream_started:
+                    print("  ", end="", flush=True)
+                    stream_started = True
+                print(token, end="", flush=True)
+
+            elif event_type == "reasoning":
+                if not in_reasoning:
+                    print("\n  🧠 ", end="", flush=True)
+                    in_reasoning = True
+                print(f"{data}", end="", flush=True)
+
+            elif event_type == "tool_start":
+                if in_reasoning:
+                    print("", flush=True)
+                    in_reasoning = False
+                tool_name, tool_args_data = data[:2]
+                call_id = data[2] if len(data) >= 3 else ""
+                tool_count += 1
+                if call_id:
+                    tool_ids[call_id] = tool_count
+                    args_str = ", ".join(f"{k}={v!r}" for k, v in (tool_args_data or {}).items())
+                    tool_args[call_id] = args_str
+                else:
+                    args_str = ""
+                print(f"\n\n  🔧 [{tool_count}] {tool_name}({args_str})", flush=True)
+
+            elif event_type == "tool_result":
+                tool_name, content = data[:2]
+                call_id = data[2] if len(data) >= 3 else ""
+                n = tool_ids.pop(call_id, tool_count) if call_id else tool_count
+                args_str = tool_args.pop(call_id, "") if call_id else ""
+                s = str(content)[:200].rstrip()
+                print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
+                for line in s.splitlines():
+                    print(f"     {line}", flush=True)
+                if rec:
+                    rec.record(ToolResult(
+                        content=str(content),
+                        tool=tool_name,
+                        tool_call_id=call_id,
+                        success=not str(content).startswith("Error"),
+                    ))
+                    event_count += 1
+                meta["tool_calls"] += 1
+                if run_dir:
+                    meta["events"] = event_count
+                    _write_status(run_dir, "running", meta)
+
+            elif event_type == "llm_response":
                 d = data
                 step_count += 1
                 meta["prompt_tokens"] += d.get("usage", {}).get("prompt_tokens", 0)
@@ -138,25 +192,6 @@ class AgentRunner:
                 if run_dir:
                     meta["events"] = event_count
                     _write_status(run_dir, "running", meta)
-
-            elif event_type == "tool_result":
-                tool_name, content = data[:2]
-                call_id = data[2] if len(data) >= 3 else ""
-                if rec:
-                    rec.record(ToolResult(
-                        content=str(content),
-                        tool=tool_name,
-                        tool_call_id=call_id,
-                        success=not str(content).startswith("Error"),
-                    ))
-                    event_count += 1
-                meta["tool_calls"] += 1
-                if run_dir:
-                    meta["events"] = event_count
-                    _write_status(run_dir, "running", meta)
-
-            elif event_type == "reasoning":
-                in_reasoning = True
 
             elif event_type == "reasoning_end":
                 in_reasoning = False
