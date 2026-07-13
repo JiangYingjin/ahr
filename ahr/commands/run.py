@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional
 
 from ahr.core.runner import AgentRunner, _count_existing_lines, _find_events, _new_run_dir, _write_meta, _write_status
-from ahr.core.stop_token import StopToken
+from harness.core.types import StopToken
 from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from harness.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
@@ -44,8 +44,8 @@ def cmd_run(args: Namespace):
         events_path = Path(args.record)
         run_dir = events_path.parent
         stop = StopToken()
-        from ahr.core.stop_token import install_signal_handler
-        install_signal_handler(stop)
+        import signal as _sig
+        _sig.signal(_sig.SIGTERM, lambda s, f: (stop.stop(), __import__("sys").exit(128 + s))[0])
         runner.run(args.task, run_dir=run_dir, events_path=events_path)
         return
 

@@ -175,7 +175,26 @@ def tool_from_info(info: dict) -> ToolInfo:
     return ToolInfo(info)
 
 
+# ── Stop token ─────────────────────────────────────────────
+
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class StopToken:
+    """线程安全的停止标记，替代模块级全局变量。"""
+    _stopped: bool = field(default=False, repr=False)
+
+    @property
+    def is_set(self) -> bool:
+        return self._stopped
+
+    def stop(self):
+        self._stopped = True
+
+
 __all__ = [
     "BaseMessage", "HumanMessage", "AIMessage", "ToolMessage", "SystemMessage",
-    "AIMessageChunk", "tool", "ToolInfo", "tool_from_info",
+    "AIMessageChunk", "tool", "ToolInfo", "tool_from_info", "StopToken",
 ]

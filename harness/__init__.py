@@ -1,6 +1,7 @@
 """Agent Harness Runtime — standalone Agent engine."""
 from .core import (
     Agent, ChatModel, get_llm,
+    StopToken,
     SubagentRuntime, SubagentResult, make_task_tool,
     BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage,
     AIMessageChunk, tool, ToolInfo, tool_from_info,
@@ -13,6 +14,7 @@ from .events import (
 
 __all__ = [
     "Agent", "ChatModel", "get_llm",
+    "StopToken",
     "SubagentRuntime", "SubagentResult", "make_task_tool",
     "BaseMessage", "HumanMessage", "AIMessage", "ToolMessage", "SystemMessage",
     "AIMessageChunk", "tool", "ToolInfo", "tool_from_info",
