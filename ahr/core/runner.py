@@ -59,8 +59,8 @@ def _aggregate_usage(events_path: Path) -> dict:
 
         if e.get("type") == "llm_response":
             u = e.get("usage", {}) or {}
-            prompt += u.get("prompt_tokens", 0) or 0
-            completion += u.get("completion_tokens", 0) or 0
+            prompt += u.get("prompt_tokens", u.get("input_tokens", 0)) or 0
+            completion += u.get("completion_tokens", u.get("output_tokens", 0)) or 0
             crt = u.get("cache_read_tokens", 0) or 0
             cache_read += crt
             it = u.get("input_tokens", 0) or 0

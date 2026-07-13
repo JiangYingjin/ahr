@@ -97,11 +97,7 @@ class ChatModel:
         choice = resp["choices"][0]["message"]
         msg = AIMessage(content=choice.get("content", "") or "")
         if usage:
-            msg.usage_metadata = {
-                "input_tokens": usage.get("prompt_tokens", 0),
-                "output_tokens": usage.get("completion_tokens", 0),
-                "total_tokens": usage.get("total_tokens", 0),
-            }
+            msg.usage_metadata = dict(usage)
         if choice.get("tool_calls"):
             msg.tool_calls = [
                 {"name": tc["function"]["name"], "args": json.loads(tc["function"]["arguments"]), "id": tc["id"]}
@@ -117,11 +113,7 @@ class ChatModel:
         choice = resp["choices"][0]["message"]
         msg = AIMessage(content=choice.get("content", "") or "")
         if usage:
-            msg.usage_metadata = {
-                "input_tokens": usage.get("prompt_tokens", 0),
-                "output_tokens": usage.get("completion_tokens", 0),
-                "total_tokens": usage.get("total_tokens", 0),
-            }
+            msg.usage_metadata = dict(usage)
         if choice.get("tool_calls"):
             msg.tool_calls = [
                 {"name": tc["function"]["name"], "args": json.loads(tc["function"]["arguments"]), "id": tc["id"]}
