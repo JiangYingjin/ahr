@@ -272,7 +272,16 @@ def get_llm(model: str | None = None, temperature: float = 0) -> ChatModel:
     """从环境变量构建 ChatModel 实例。自动加载 .env 文件。"""
     import os
     from pathlib import Path
-    env_path = Path(__file__).resolve().parent.parent / ".env"
+
+    # Search for .env: cwd → project root → upward
+    env_path = None
+    _root = Path(__file__).resolve().parent.parent.parent  # ahr/ project root
+    for candidate in [Path.cwd() / ".env", _root / ".env"]:
+        if candidate.exists():
+            env_path = candidate
+            break
+    if env_path is None:
+        env_path = _root / ".env"
     if env_path.exists():
         for line in env_path.read_text().splitlines():
             line = line.strip()
