@@ -11,112 +11,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from ahr.core.tee import Tee
+from ahr.utils.meta import (
+    aggregate_usage, count_lines, find_events, new_run_dir,
+    write_meta, write_status,
+)
+from ahr.utils.tee import Tee
 from harness.core.types import StopToken
 from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from harness.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
 from harness.core.agent import Agent
-
-
-def _count_existing_lines(path: Path) -> int:
-    if not path.exists():
-        return 0
-    try:
-        return sum(1 for line in open(path) if line.strip())
-    except OSError:
-        return 0
-
-
-def _aggregate_usage(events_path: Path) -> dict:
-    """Aggregate token usage, tool_calls, cache_rate, cost from ALL events.
-
-    Reads events.jsonl and sums usage across all threads.
-    This is necessary because subagent (worker) events bypass _record_stream.
-    """
-    import json
-    if not events_path.exists():
-        return {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": 0,
-                "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "cost": 0}
-
-    prompt = 0
-    completion = 0
-    cache_read = 0
-    input_t = 0
-    tool_calls = 0
-    cost = 0.0
-
-    for line in open(events_path):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            e = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-
-        if e.get("type") == "llm_response":
-            u = e.get("usage", {}) or {}
-            prompt += u.get("prompt_tokens", u.get("input_tokens", 0)) or 0
-            completion += u.get("completion_tokens", u.get("output_tokens", 0)) or 0
-            crt = u.get("cache_read_tokens", 0) or 0
-            cache_read += crt
-            it = u.get("input_tokens", 0) or 0
-            input_t += it
-            cd = u.get("cost_details") or {}
-            cost += cd.get("upstream_inference_cost", 0) or 0
-
-        elif e.get("type") == "tool_result":
-            tool_calls += 1
-
-    global_rate = round(cache_read / prompt, 4) if prompt > 0 else 0
-
-    return {
-        "prompt_tokens": prompt,
-        "completion_tokens": completion,
-        "tool_calls": tool_calls,
-        "cache_read_tokens": cache_read,
-        "input_tokens": input_t,
-        "cache_rate": global_rate,
-        "cost": round(cost, 6),
-    }
-
-
-def _find_events(run_dir: Path) -> Path:
-    return run_dir / "events.jsonl" if run_dir.is_dir() else run_dir
-
-
-def _new_run_dir() -> Path:
-    LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
-    run_id = "run_" + __import__("datetime").datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:21]
-    path = LOG_DIR / run_id
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def _write_meta(run_dir: Path, info: dict):
-    (run_dir / "meta.json").write_text(
-        json.dumps({**info, "event_version": 1,
-                    "created_at": __import__("datetime").datetime.now().astimezone().isoformat()},
-                   ensure_ascii=False)
-    )
-
-
-def _write_status(run_dir: Path, status: str, meta: dict):
-    parts = [status]
-    for k in ("events", "tool_calls", "prompt_tokens", "completion_tokens",
-              "cache_read_tokens", "input_tokens", "cache_rate", "cost", "pending"):
-        v = meta.get(k)
-        if v is not None:
-            parts.append(f"{k}={v}")
-    (run_dir / "status").write_text("  ".join(parts))
-    meta_path = run_dir / "meta.json"
-    if meta_path.exists():
-        current = json.loads(meta_path.read_text())
-        current.update(meta)
-        current["status"] = status
-        current.pop("step", None)
-        meta_path.write_text(json.dumps(current, ensure_ascii=False))
 
 
 @dataclass
@@ -223,7 +127,7 @@ class AgentRunner:
                 meta["tool_calls"] += 1
                 if run_dir:
                     meta["events"] = event_count
-                    _write_status(run_dir, "running", meta)
+                    write_status(run_dir, "running", meta)
 
             elif event_type == "llm_response":
                 d = data
@@ -245,7 +149,7 @@ class AgentRunner:
                         rec.flush()
                 if run_dir:
                     meta["events"] = event_count
-                    _write_status(run_dir, "running", meta)
+                    write_status(run_dir, "running", meta)
 
             elif event_type == "reasoning_end":
                 in_reasoning = False
@@ -271,9 +175,9 @@ class AgentRunner:
         if events_path and run_dir:
             pass  # use provided paths (e.g. --record subprocess)
         else:
-            run_dir = _new_run_dir()
+            run_dir = new_run_dir()
             events_path = run_dir / "events.jsonl"
-            _write_meta(run_dir, {"run_id": run_dir.name,
+            write_meta(run_dir, {"run_id": run_dir.name,
                                   "model": os.environ.get("MODEL_NAME", ""),
                                   "events": 0, "prompt_tokens": 0, "completion_tokens": 0,
                                   "cache_read_tokens": 0, "input_tokens": 0,
@@ -324,11 +228,11 @@ class AgentRunner:
                 print()
                 sys.stdout = old_stdout
 
-        meta["events"] = _count_existing_lines(events_path)
-        meta.update(_aggregate_usage(events_path))
+        meta["events"] = count_lines(events_path)
+        meta.update(aggregate_usage(events_path))
         for k in ("step",):
             meta.pop(k, None)
-        _write_status(run_dir, "done", meta)
+        write_status(run_dir, "done", meta)
         print(f"  done:  {rec.count} events recorded", file=sys.__stdout__)
         return RunResult(run_dir=run_dir, events=meta["events"],
                          tool_calls=meta["tool_calls"], status="done", meta=meta)
@@ -336,14 +240,14 @@ class AgentRunner:
     def _run_background(self, task: str) -> RunResult:
         """Launch a background subprocess."""
         import subprocess
-        run_dir = _new_run_dir()
+        run_dir = new_run_dir()
         events_path = run_dir / "events.jsonl"
         proc = subprocess.Popen(
             [sys.executable, "-m", "ahr", "run", task, "--record", str(events_path), "--mode", self.mode],
             stdout=open(run_dir / "run.log", "w"), stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
         )
-        _write_meta(run_dir, {"run_id": run_dir.name,
+        write_meta(run_dir, {"run_id": run_dir.name,
                               "model": os.environ.get("MODEL_NAME", ""),
                               "pid": proc.pid, "events": 0, "prompt_tokens": 0,
                               "completion_tokens": 0, "cache_read_tokens": 0,
@@ -411,10 +315,10 @@ class AgentRunner:
                 sys.stdout = old_stdout
 
         rec.flush()
-        actual = _count_existing_lines(events_path)
-        usage = _aggregate_usage(events_path)
+        actual = count_lines(events_path)
+        usage = aggregate_usage(events_path)
         total_tc = usage["tool_calls"]
-        _write_status(run_dir, "done", {"events": actual, "tool_calls": total_tc,
+        write_status(run_dir, "done", {"events": actual, "tool_calls": total_tc,
                        "prompt_tokens": usage["prompt_tokens"],
                        "completion_tokens": usage["completion_tokens"],
                        "cache_rate": usage["cache_rate"], "cost": usage["cost"]})
@@ -424,16 +328,16 @@ class AgentRunner:
 
     def fork(self, source_path: Path, at: str, task: str) -> RunResult:
         """Fork from a specific (thread_id, seq) into a new run."""
-        events_path = _find_events(source_path)
+        events_path = find_events(source_path)
         all_events = load_events(str(events_path))
         thread_id, seq_str = at.split(":")
         fork_seq = int(seq_str)
         session = reconstruct_state(all_events, thread_id=thread_id, up_to_seq=fork_seq)
         messages, state = session.messages, session.state
 
-        new_dir = _new_run_dir()
+        new_dir = new_run_dir()
         new_events = new_dir / "events.jsonl"
-        _write_meta(new_dir, {
+        write_meta(new_dir, {
             "run_id": new_dir.name, "model": state.get("model", ""),
             "parent": source_path.name, "fork_at": {thread_id: fork_seq},
         })
@@ -461,8 +365,8 @@ class AgentRunner:
                 tool_calls=meta["tool_calls"],
                 total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
             ))
-        actual = _count_existing_lines(new_events)
-        _write_status(new_dir, "done", {"events": actual})
+        actual = count_lines(new_events)
+        write_status(new_dir, "done", {"events": actual})
         print(f"  {rec.count} events → {new_events}")
         return RunResult(run_dir=new_dir, events=actual,
                          tool_calls=meta["tool_calls"], status="done", meta=meta)
@@ -471,7 +375,7 @@ class AgentRunner:
         """Replay recorded events using MockChatModel."""
         from harness.events.checkpoint import MockChatModel
 
-        events_path = _find_events(Path(source_path))
+        events_path = find_events(Path(source_path))
         all_events = load_events(str(events_path))
         # Determine max seq per thread — find the actual events to replay
         thread_seqs: dict[str, int] = {}
@@ -482,7 +386,7 @@ class AgentRunner:
 
         run_dir = events_path.parent
         total = 0
-        lines = _count_existing_lines(events_path)
+        lines = count_lines(events_path)
         print(f"  replay: {lines} events from {run_dir.name}")
 
         for tid, max_seq in sorted(thread_seqs.items()):
@@ -500,4 +404,4 @@ class AgentRunner:
         return RunResult(run_dir=run_dir, status="replay_done", meta={"replayed_steps": total})
 
 
-__all__ = ["AgentRunner", "RunResult", "_count_existing_lines", "_find_events", "_new_run_dir", "_write_meta", "_write_status"]
+__all__ = ["AgentRunner", "RunResult", "count_lines", "find_events", "new_run_dir", "write_meta", "write_status"]

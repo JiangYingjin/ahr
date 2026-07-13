@@ -11,7 +11,8 @@ from typing import Optional
 
 from harness.events.recorder import EventRecorder, reconstruct_state
 from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from ahr.core.runner import AgentRunner, _new_run_dir, _write_meta
+from ahr.core.runner import AgentRunner
+from ahr.utils.meta import new_run_dir, write_meta
 
 
 def make_mock_llm_responses(responses: list[dict]) -> list[dict]:
@@ -42,9 +43,9 @@ def run_with_mock(runner: AgentRunner, task: str,
     from ahr.factory import build_runtime
     mock = build_mock_chat_model(responses)
     runtime = build_runtime(llm_override=mock)
-    run_dir = _new_run_dir()
+    run_dir = new_run_dir()
     events_path = run_dir / "events.jsonl"
-    _write_meta(run_dir, {"run_id": run_dir.name, "model": "mock"})
+    write_meta(run_dir, {"run_id": run_dir.name, "model": "mock"})
 
     # Manually inject mock into the runtime's subagent too
     from harness.core.subagent import SubagentRuntime, make_task_tool

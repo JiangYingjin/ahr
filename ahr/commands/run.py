@@ -3,19 +3,14 @@
 委托给 ahr.core.runner.AgentRunner。"""
 from __future__ import annotations
 
-import os
 import sys
 from argparse import Namespace
 from pathlib import Path
-from typing import Optional
 
-from ahr.core.runner import AgentRunner, _count_existing_lines, _find_events, _new_run_dir, _write_meta, _write_status
+from ahr.core.runner import AgentRunner
+from ahr.utils.meta import LOG_DIR, find_events, count_lines, new_run_dir, write_meta, write_status
 from harness.core.types import StopToken
 from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from harness.events.recorder import EventRecorder, load_events, reconstruct_state
-from ahr.factory import build_runtime
-
-LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
 
 
 def cmd_run(args: Namespace):
@@ -28,7 +23,7 @@ def cmd_run(args: Namespace):
 
     if args.resume:
         run_dir = Path(args.resume)
-        runner.resume(_find_events(run_dir), run_dir, args.task or "")
+        runner.resume(find_events(run_dir), run_dir, args.task or "")
         return
 
     if args.fork:
@@ -53,5 +48,5 @@ def cmd_run(args: Namespace):
 
 
 # 保留导出供 resume.py 使用
-__all__ = ["_count_existing_lines", "_find_events", "_new_run_dir",
-           "_write_meta", "_write_status", "LOG_DIR"]
+__all__ = ["count_lines", "find_events", "new_run_dir",
+           "write_meta", "write_status", "LOG_DIR"]

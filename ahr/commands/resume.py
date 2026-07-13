@@ -1,12 +1,10 @@
 """ahr resume — 恢复执行，委托给 AgentRunner。"""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from ahr.core.runner import AgentRunner, _find_events
-
-LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
+from ahr.core.runner import AgentRunner
+from ahr.utils.meta import LOG_DIR, find_events
 
 
 def cmd_resume(args):
@@ -15,4 +13,4 @@ def cmd_resume(args):
         print(f"  Error: run '{args.run_id}' not found")
         return
     runner = AgentRunner()
-    runner.resume(_find_events(run_dir), run_dir, args.task or "")
+    runner.resume(find_events(run_dir), run_dir, args.task or "")

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ahr.core.runner import _count_existing_lines
+from ahr.utils.meta import count_lines
 from harness.events.recorder import load_events
 from tests.e2e.framework.assertions import *
 from tests.e2e.framework.helpers import run_with_mock
