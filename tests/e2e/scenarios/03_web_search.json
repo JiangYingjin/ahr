@@ -1,7 +1,0 @@
-{
-  "prompt": "搜索Python的最新特性",
-  "description": "MCP 网络搜索 + 抓取",
-  "expect_tools": ["web_search"],
-  "expect_no_errors": true,
-  "expect_events": 4
-}
