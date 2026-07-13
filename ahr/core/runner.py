@@ -28,6 +28,67 @@ def _count_existing_lines(path: Path) -> int:
         return 0
 
 
+def _aggregate_usage(events_path: Path) -> dict:
+    """Aggregate token usage, tool_calls, cache_rate, cost from ALL events.
+
+    Reads events.jsonl and sums usage across all threads.
+    This is necessary because subagent (worker) events bypass _record_stream.
+    """
+    import json
+    if not events_path.exists():
+        return {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": 0,
+                "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "cost": 0}
+
+    prompt = 0
+    completion = 0
+    cache_read = 0
+    input_t = 0
+    cache_rate_sum = 0.0
+    cache_count = 0
+    tool_calls = 0
+    cost = 0.0
+
+    for line in open(events_path):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            e = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+
+        if e.get("type") == "llm_response":
+            u = e.get("usage", {}) or {}
+            prompt += u.get("prompt_tokens", 0) or 0
+            completion += u.get("completion_tokens", 0) or 0
+            crt = u.get("cache_read_tokens", 0) or 0
+            cache_read += crt
+            it = u.get("input_tokens", 0) or 0
+            input_t += it
+            cr = u.get("cache_rate")
+            if cr is not None and isinstance(cr, (int, float)):
+                cache_rate_sum += float(cr)
+                cache_count += 1
+            elif crt > 0 and it > 0:
+                cache_rate_sum += crt / (crt + it)
+                cache_count += 1
+            cost += u.get("cost", 0) or 0
+
+        elif e.get("type") == "tool_result":
+            if e.get("success") is not False:
+                tool_calls += 1
+
+    return {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "tool_calls": tool_calls,
+        "cache_read_tokens": cache_read,
+        "input_tokens": input_t,
+        "cache_rate": round(cache_rate_sum / cache_count, 4) if cache_count else 0,
+        "cost": round(cost, 6),
+    }
+
+
 def _find_events(run_dir: Path) -> Path:
     return run_dir / "events.jsonl" if run_dir.is_dir() else run_dir
 
@@ -271,6 +332,7 @@ class AgentRunner:
                 sys.stdout = old_stdout
 
         meta["events"] = _count_existing_lines(events_path)
+        meta.update(_aggregate_usage(events_path))
         for k in ("step",):
             meta.pop(k, None)
         _write_status(run_dir, "done", meta)
@@ -350,8 +412,12 @@ class AgentRunner:
 
         rec.flush()
         actual = _count_existing_lines(events_path)
-        total_tc = meta.get("tool_calls", 0) + len(session.pending_tool_calls) if session.pending_tool_calls else meta.get("tool_calls", 0)
-        _write_status(run_dir, "done", {"events": actual, "tool_calls": total_tc})
+        usage = _aggregate_usage(events_path)
+        total_tc = usage["tool_calls"]
+        _write_status(run_dir, "done", {"events": actual, "tool_calls": total_tc,
+                       "prompt_tokens": usage["prompt_tokens"],
+                       "completion_tokens": usage["completion_tokens"],
+                       "cache_rate": usage["cache_rate"], "cost": usage["cost"]})
         print(f"  +{rec.count} events → {events_path}")
         return RunResult(run_dir=run_dir, events=actual,
                          tool_calls=total_tc, status="done", meta=meta)
