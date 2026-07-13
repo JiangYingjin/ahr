@@ -1,23 +1,8 @@
 """评测运行器：执行测试用例并聚合评测指标。"""
 
-from dataclasses import dataclass, field
 import time
 import json
 from typing import Any
-
-
-@dataclass
-class EvalMetrics:
-    """评测指标数据结构。"""
-    task_completion_rate: float = 0.0
-    tool_call_accuracy: float = 0.0
-    avg_latency_ms: float = 0.0
-    p95_latency_ms: float = 0.0
-    avg_steps: float = 0.0
-    total_tokens: int = 0
-    cost_usd: float = 0.0
-    num_tasks: int = 0
-    bad_cases: list[dict] = field(default_factory=list)
 
 
 class EvalRunner:

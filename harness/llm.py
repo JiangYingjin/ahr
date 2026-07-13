@@ -13,7 +13,6 @@ import httpx
 
 from harness.core.types import (
     AIMessage, AIMessageChunk,
-    messages_to_openai,
 )
 
 

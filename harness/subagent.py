@@ -62,11 +62,6 @@ class SubagentRuntime:
             })
         return worker_id
 
-    def _next_worker_id(self) -> str:
-        """生成下一个 worker ID。"""
-        self._worker_counter += 1
-        return f"worker_{self._worker_counter}"
-
     def invoke(self, task: str, recursion_limit: int = 5) -> SubagentResult:
         """同步调用子 Agent 执行任务。"""
         return asyncio.run(self._arun(task, recursion_limit))

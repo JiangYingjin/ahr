@@ -175,23 +175,7 @@ def tool_from_info(info: dict) -> ToolInfo:
     return ToolInfo(info)
 
 
-# ── 辅助函数 ─────────────────────────────────────────────────────────────
-
-
-def messages_to_openai(messages: list[BaseMessage]) -> list[dict]:
-    """将 BaseMessage 列表转换为 OpenAI API 格式。"""
-    result = []
-    for m in messages:
-        d = {"role": m.type, "content": m.content}
-        if isinstance(m, AIMessage) and m.tool_calls:
-            d["tool_calls"] = [
-                {"type": "function", "function": {"name": tc["name"], "arguments": str(tc.get("args", {}))}, "id": tc["id"]}
-                for tc in m.tool_calls
-            ]
-        if isinstance(m, ToolMessage):
-            d["tool_call_id"] = m.tool_call_id
-            d["name"] = m.name
-        if isinstance(m, SystemMessage):
-            d["role"] = "system"
-        result.append(d)
-    return result
+__all__ = [
+    "BaseMessage", "HumanMessage", "AIMessage", "ToolMessage", "SystemMessage",
+    "AIMessageChunk", "tool", "ToolInfo", "tool_from_info", "ToolCall",
+]

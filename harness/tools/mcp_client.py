@@ -277,12 +277,3 @@ class MCPClientManager:
         """关闭所有 MCP 服务器连接。"""
         for client in self._clients.values():
             await client.close()
-
-    def tool_info_dict(self, schema: MCPToolSchema) -> dict:
-        """将工具模式转换为工具信息字典。"""
-        return {
-            "name": schema.name,
-            "description": schema.description,
-            "args_schema": schema.input_schema,
-            "func": lambda **kwargs: None,
-        }

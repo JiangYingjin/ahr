@@ -32,3 +32,7 @@ def run_bash(command: str, timeout: Optional[int] = None, cwd: Optional[str] = N
         return f"Error: execution timed out after {timeout_val}s"
     except Exception as e:
         return f"Error: {e}"
+
+
+run_python = run_bash
+"""Alias for backward compatibility: examples import run_python."""
