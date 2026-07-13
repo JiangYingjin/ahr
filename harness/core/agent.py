@@ -1,10 +1,10 @@
-"""Agent — core ReAct loop with ToolExecutor, Memory, Guardrails.
+"""Agent — 核心 ReAct 循环，集成 ToolExecutor、Memory、Guardrails。
 
-Zero external framework dependencies. Uses ChatModel for LLM
-calls, custom message types, and a manual async ReAct while loop.
+零外部框架依赖。使用 ChatModel 进行 LLM 调用，
+自定义消息类型，以及手动异步 ReAct while 循环。
 
-All LLM calls go through the streaming astream_events generator.
-Non-streaming invoke/ainvoke consume from it, eliminating duplicate paths."""
+所有 LLM 调用通过流式 astream_events 生成器进行。
+非流式 invoke/ainvoke 从中消费，消除重复路径。"""
 
 import asyncio
 import json
@@ -15,6 +15,8 @@ from harness.tools.executor import ToolExecutor
 
 
 class Agent:
+    """Agent 主类：管理 ReAct 循环、工具执行、上下文、记忆与护栏。"""
+
     def __init__(
         self,
         tools: list,
@@ -40,17 +42,19 @@ class Agent:
         self.subagent_runtime = subagent_runtime
         self._sessions: dict[str, dict] = {}
 
-    # ── public invoke / ainvoke (consume from astream_events) ──────────
+    # ── 公开 invoke / ainvoke（从 astream_events 消费）────────────────────
 
     def invoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> dict:
+        """同步调用 agent，内部通过 asyncio.run 运行异步流程。"""
         return asyncio.run(self.ainvoke(task, thread_id, recursion_limit))
 
     async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> dict:
+        """异步调用 agent，消费 astream_events 直到完成。"""
         async for event_type, data in self.astream_events(task, thread_id, recursion_limit):
             if event_type in ("agent_done", "done"):
                 return data[1] if event_type == "agent_done" else data
 
-    # ── streaming event generator (used by TUI / CLI) ──────────────────
+    # ── 流式事件生成器（供 TUI / CLI 使用）────────────────────────────────
 
     async def astream_events(
         self,
@@ -58,6 +62,7 @@ class Agent:
         thread_id: str = "default",
         recursion_limit: int = 5,
     ):
+        """流式事件生成器：产出 token、reasoning、tool_start、tool_result、llm_response、agent_done、done 事件。"""
         messages, state = self._init_session(task, thread_id)
         current_text = ""
 
@@ -115,7 +120,7 @@ class Agent:
                 if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
                     usage = dict(chunk.usage_metadata)
 
-            # Capture usage from ChatModel's last response (covers fields not in chunk metadata)
+            # 从 ChatModel 的最后响应捕获用量（覆盖分块元数据未包含的字段）
             lu = getattr(self.llm, "_last_usage", {})
             if lu and lu.get("total_tokens", 0) > (usage.get("total_tokens", 0) or 0):
                 usage = dict(lu)
@@ -135,7 +140,7 @@ class Agent:
             if tc_list:
                 response.tool_calls = tc_list
 
-            # Yield full LLM response for JSONL recording and replay
+            # 产出完整 LLM 响应用于 JSONL 记录和回放
             yield "llm_response", {
                 "content": accumulated,
                 "tool_calls": tc_list,
@@ -163,7 +168,7 @@ class Agent:
             if len(tc_list) > 1:
                 async def _exec_one(tc):
                     cid = tc["id"]
-                    # Wait for prefetch (started during streaming)
+                    # 等待预取完成（流式传输期间已启动）
                     if cid in _tool_tasks:
                         await _tool_tasks[cid]
                     if cid in _prefetch_cache:
@@ -194,9 +199,10 @@ class Agent:
         self._sessions[thread_id] = {"messages": messages, "state": state}
         yield "done", state
 
-    # ── internals ──────────────────────────────────────────────────────
+    # ── 内部方法 ─────────────────────────────────────────────────────────
 
     def _init_session(self, task: str, thread_id: str):
+        """初始化或恢复会话 — 加载历史消息、记忆和状态。"""
         existing = self._sessions.get(thread_id)
         if existing:
             messages = list(existing["messages"])
@@ -219,6 +225,7 @@ class Agent:
         return messages, state
 
     def _check_input_blocked(self, messages: list, state: dict) -> bool:
+        """检查输入是否被护栏拦截，若拦截则记录错误并返回 True。"""
         for m in messages:
             content = m.content if isinstance(m.content, str) else ""
             valid, msg = self.input_validator.validate(content)
@@ -229,6 +236,7 @@ class Agent:
         return False
 
     def _get_usage_stats(self) -> dict:
+        """获取 LLM 调用用量统计（输入/输出 token、成本、缓存命中）。"""
         lu = getattr(self.llm, "_last_usage", {})
         if lu:
             return {
@@ -241,11 +249,13 @@ class Agent:
         return {}
 
     async def _run_tool(self, name: str, args: dict) -> str:
+        """执行工具调用并以字符串形式返回结果。"""
         from harness.tools.executor import ToolCall
         tc = ToolCall(name=name, args=args, id="")
         return str(await asyncio.to_thread(self.tool_executor.execute, tc))
 
     async def _prefetch_tool(self, name: str, args: dict, call_id: str, cache: dict):
+        """预取工具执行结果（流式传输期间提前执行），结果存入缓存。"""
         from harness.tools.executor import ToolCall
         tc = ToolCall(name=name, args=args, id=call_id)
         try:
