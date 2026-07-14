@@ -124,6 +124,8 @@ class Agent:
                         content=d.get("content", ""), tool_calls=d.get("tool_calls", []),
                         usage=d.get("usage", {}), model=d.get("model", ""),
                         duration_ms=d.get("duration_ms", 0.0),
+                        ttft_ms=d.get("ttft_ms", 0.0),
+                        tps=d.get("tps", 0.0),
                     ))
                     event_count += 1
                     if d.get("tool_calls"):

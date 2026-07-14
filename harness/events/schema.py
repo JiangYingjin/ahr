@@ -70,6 +70,8 @@ class LLMResponse(Event):
     usage: dict = field(default_factory=dict)
     model: str = ""
     duration_ms: float = 0.0
+    ttft_ms: float = 0.0
+    tps: float = 0.0
 
 
 @dataclass
