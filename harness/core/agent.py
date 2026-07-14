@@ -232,11 +232,11 @@ class Agent:
                 "tool_calls": tc_list,
                 "usage": usage,
                 "model": getattr(self.llm, "model_name", ""),
-                "duration_ms": duration_ms,
+                "duration_ms": round(duration_ms, 1),
                 "ttft_ms": timing.get("ttft_ms", 0.0),
                 "tps": timing.get("tps", 0.0),
                 "cache_rate": round(usage.get("cache_read_tokens", 0) / usage.get("prompt_tokens", 1), 4) if usage.get("prompt_tokens") else 0,
-                "cost": usage.get("cost_details", {}).get("upstream_inference_cost", 0) or 0,
+                "cost": round(usage.get("cost_details", {}).get("upstream_inference_cost", 0) or 0, 6),
             }
 
             # 等所有 prefetch 完成后再产出 tool_result

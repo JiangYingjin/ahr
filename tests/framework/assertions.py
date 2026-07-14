@@ -232,6 +232,7 @@ def assert_cross_validate(events: list[dict], meta: dict):
 
     # 2. Sum of llm_response usage == agent_done totals
     llm_total = {}
+    tool_result_count = 0
     for e in events:
         if e["type"] == "llm_response":
             u = e.get("usage", {}) or {}
@@ -241,6 +242,8 @@ def assert_cross_validate(events: list[dict], meta: dict):
             llm_total["cache_read_tokens"] = llm_total.get("cache_read_tokens", 0) + (u.get("cache_read_tokens", 0) or 0)
             cd = u.get("cost_details", {}) or {}
             llm_total["cost"] = llm_total.get("cost", 0.0) + (cd.get("upstream_inference_cost", 0) or 0)
+        elif e["type"] == "tool_result":
+            tool_result_count += 1
 
     ad_total = {}
     for e in events:
@@ -249,9 +252,9 @@ def assert_cross_validate(events: list[dict], meta: dict):
                 ad_total[k] = ad_total.get(k, 0) + (e.get(k, 0) or 0)
 
     for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens"):
-        lv = round(llm_total.get(k, 0))
-        av = round(ad_total.get(k, 0))
-        mv = round(meta.get(k, 0) or 0)
+        lv = round(llm_total.get(k, 0), 2)
+        av = round(ad_total.get(k, 0), 2)
+        mv = round(meta.get(k, 0) or 0, 2)
         if not (lv == av == mv):
             errors.append(f"{k}: llm_sum={lv} agent_done_sum={av} meta={mv}")
 
@@ -260,6 +263,13 @@ def assert_cross_validate(events: list[dict], meta: dict):
     mc = round(meta.get("cost", 0) or 0, 6)
     if not (lc == ac == mc):
         errors.append(f"cost: llm_sum={lc} agent_done_sum={ac} meta={mc}")
+
+    # tool_calls = count of tool_result events in jsonl
+    tc = sum(1 for e in events if e["type"] == "tool_result")
+    ad_tc = ad_total.get("tool_calls", 0)
+    m_tc = meta.get("tool_calls", 0) or 0
+    if not (tc == ad_tc == m_tc):
+        errors.append(f"tool_calls: jsonl_tool_result={tc} agent_done_sum={ad_tc} meta={m_tc}")
 
     if errors:
         raise AssertionError("\n".join(errors))
