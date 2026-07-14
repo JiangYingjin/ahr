@@ -95,12 +95,18 @@ class SubagentRuntime:
         ]
         step_count = 0
         total_tokens = 0
+        prompt_tokens = 0
+        completion_tokens = 0
         input_tokens = 0
         output_tokens = 0
+        cache_read_tokens = 0
         cost = 0.0
         tool_log = []
+        tool_count = 0
         worker_id = self._spawn(task, list(self.tool_executor._tools.keys())) if self.event_sink else ""
         llm_retries = 3
+        import time as _time
+        _first_event_time = _time.monotonic()
 
         for _ in range(recursion_limit):
             step_count += 1
@@ -181,6 +187,9 @@ class SubagentRuntime:
                 output_tokens += um.get("output_tokens", 0)
             lu = getattr(self.llm, "_last_usage", {})
             if lu:
+                prompt_tokens += lu.get("prompt_tokens", 0)
+                completion_tokens += lu.get("completion_tokens", 0)
+                cache_read_tokens += lu.get("cache_read_tokens", 0)
                 cd = lu.get("cost_details", {})
                 if cd:
                     cost += cd.get("upstream_inference_cost", 0)
@@ -193,8 +202,8 @@ class SubagentRuntime:
                         tc.append({"name": t["name"], "args": t.get("args", {}), "id": t.get("id", "")})
                 self.event_sink(worker_id, {
                     "type": "llm_response", "content": getattr(response, "content", ""),
-                    "tool_calls": tc, "usage": um or {},
-                    "duration_ms": elapsed,
+                    "tool_calls": tc, "usage": lu or {},
+                    "duration_ms": round(elapsed, 1),
                     "ttft_ms": getattr(self.llm, "_last_timing", {}).get("ttft_ms", 0.0),
                     "tps": getattr(self.llm, "_last_timing", {}).get("tps", 0.0),
                 })
@@ -208,9 +217,18 @@ class SubagentRuntime:
                     cost=cost, tool_log=tool_log, thread_id=worker_id,
                 )
                 if self.event_sink:
+                    cache_rate = round(cache_read_tokens / prompt_tokens, 4) if prompt_tokens > 0 else 0.0
                     self.event_sink(worker_id, {
-                        "type": "agent_done", "steps": step_count,
+                        "type": "agent_done", "events": step_count,
                         "tool_calls": len(tool_log),
+                        "total_tokens": total_tokens,
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "input_tokens": input_tokens,
+                        "cache_read_tokens": cache_read_tokens,
+                        "cache_rate": cache_rate,
+                        "cost": round(cost, 6),
+                        "total_duration_ms": round((_time.monotonic() - _first_event_time) * 1000, 1),
                     })
                 return result
 
@@ -236,7 +254,20 @@ class SubagentRuntime:
             error="recursion_limit_exceeded", thread_id=worker_id,
         )
         if self.event_sink:
-            self.event_sink(worker_id, {"type": "agent_done", "steps": step_count, "errors": ["recursion_limit"]})
+            cache_rate = round(cache_read_tokens / prompt_tokens, 4) if prompt_tokens > 0 else 0.0
+            self.event_sink(worker_id, {
+                "type": "agent_done", "events": step_count,
+                "tool_calls": len(tool_log),
+                "total_tokens": total_tokens,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "input_tokens": input_tokens,
+                "cache_read_tokens": cache_read_tokens,
+                "cache_rate": cache_rate,
+                "cost": round(cost, 6),
+                "total_duration_ms": round((_time.monotonic() - _first_event_time) * 1000, 1),
+                "errors": ["recursion_limit"],
+            })
         return result
 
 
