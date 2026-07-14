@@ -11,8 +11,14 @@ WORKSPACE = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share"
 
 @tool
 def run_bash(command: str, timeout: Optional[int] = None, cwd: Optional[str] = None) -> str:
-    """在沙箱工作区中执行 shell 命令。
-    警告：危险命令会被 DenyListHook 阻止。"""
+    """Execute a shell command in the sandbox workspace.
+    Warning: dangerous commands are blocked by DenyListHook.
+
+    Args:
+        command: Shell command to execute.
+        timeout: Timeout in seconds (default: 30).
+        cwd: Working directory (default: workspace root).
+    """
     os.makedirs(WORKSPACE, exist_ok=True)
     try:
         timeout_val = int(timeout) if timeout is not None else 30

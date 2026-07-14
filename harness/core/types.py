@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Protocol, Union, get_type_hints
 import inspect
+import re
 
 
 # ── 消息类型 ─────────────────────────────────────────────────────────────
@@ -77,25 +78,42 @@ class BaseTool(Protocol):
 
 
 def _infer_schema(func: Callable) -> dict:
-    """从函数的类型注解构建 JSON Schema。"""
+    """从函数的类型注解和 docstring 构建 JSON Schema（含参数描述）。"""
     hints = get_type_hints(func)
     sig = inspect.signature(func)
     props = {}
     required = []
+    param_descs = _parse_param_descriptions(func.__doc__ or "")
     for name, param in sig.parameters.items():
         if name == "return":
             continue
         ptype = hints.get(name, str)
         js_type = _pytype_to_jsonschema(ptype)
+        if name in param_descs:
+            js_type["description"] = param_descs[name]
+        elif param.default is not None and isinstance(param.default, str):
+            js_type["description"] = param.default
         props[name] = js_type
         if param.default is inspect.Parameter.empty:
             required.append(name)
-        elif param.default is not None and isinstance(param.default, str):
-            props[name]["description"] = param.default
     schema = {"type": "object", "properties": props}
     if required:
         schema["required"] = required
     return schema
+
+
+def _parse_param_descriptions(doc: str) -> dict[str, str]:
+    """从 Google 风格 docstring 的 Args 节提取参数描述。"""
+    match = re.search(r"Args:\n(.*?)(?:\n\S|$)", doc, re.DOTALL)
+    if not match:
+        return {}
+    block = match.group(1)
+    descs: dict[str, str] = {}
+    for line in block.split("\n"):
+        m = re.match(r"\s*(\w+)\s*\(?\w*\)?\s*:\s*(.+)", line)
+        if m:
+            descs[m.group(1)] = m.group(2).strip()
+    return descs
 
 
 def _pytype_to_jsonschema(t: type) -> dict:
@@ -124,7 +142,8 @@ def tool(func: Callable = None, *, name: str = None, description: str = None):
     """装饰器，将函数包装为 ToolInfo。"""
     def _wrap(f: Callable):
         tname = name or f.__name__
-        tdesc = description or (f.__doc__ or "").strip()
+        doc = (f.__doc__ or "").strip()
+        tdesc = description or doc.split("\n")[0].strip() if doc else ""
         schema = _infer_schema(f)
         info = {
             "name": tname,

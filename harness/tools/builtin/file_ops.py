@@ -24,7 +24,11 @@ def _safe_path(path: str) -> tuple[str, str | None]:
 
 @tool
 def read_file(path: str) -> str:
-    """读取文件内容。支持绝对路径和相对于工作区的路径。"""
+    """Read file content. Supports absolute paths and workspace-relative paths.
+
+    Args:
+        path: Absolute path (e.g. /etc/hostname) or path relative to workspace.
+    """
     abs_path = os.path.abspath(path) if path.startswith("/") else os.path.abspath(os.path.join(_safe_workspace(), path))
     if not os.path.exists(abs_path):
         return f"Error: file not found: {path}"
@@ -36,7 +40,12 @@ def read_file(path: str) -> str:
 
 @tool
 def write_file(path: str, content: str) -> str:
-    """将内容写入沙箱工作区中的文件。"""
+    """Write content to a file inside the sandbox workspace.
+
+    Args:
+        path: Path relative to workspace (absolute paths denied for security).
+        content: Text content to write.
+    """
     abs_path, err = _safe_path(path)
     if err:
         return err
@@ -50,7 +59,11 @@ def write_file(path: str, content: str) -> str:
 
 @tool
 def list_directory(path: str = "") -> list[str]:
-    """列出工作区根目录中的文件和目录。"""
+    """List files and directories in the workspace.
+
+    Args:
+        path: Directory path relative to workspace (default: root).
+    """
     abs_path, err = _safe_path(path or ".")
     if err:
         return [err]
@@ -61,10 +74,15 @@ def list_directory(path: str = "") -> list[str]:
 
 @tool
 def edit_file(path: str, old_string: str, new_string: str) -> str:
-    """Edit a file by replacing an exact string with a new string.
+    """Edit a file by replacing an exact string match with new text.
 
-    old_string must be unique in the file. Provide enough context
-    to uniquely identify the target. Supports absolute paths.
+    old_string must be unique in the file. Provide enough surrounding
+    context to identify the target. Supports absolute paths.
+
+    Args:
+        path: Absolute path to the file.
+        old_string: Exact text to find (must appear exactly once).
+        new_string: Text to replace it with.
     """
     abs_path = os.path.abspath(path) if path.startswith("/") else os.path.abspath(os.path.join(_safe_workspace(), path))
     if not old_string:
@@ -73,8 +91,6 @@ def edit_file(path: str, old_string: str, new_string: str) -> str:
         return f"Error: editing protected path is not allowed: {path}"
     if not os.path.exists(abs_path):
         return f"Error: file not found: {path}"
-    if not old_string:
-        return "Error: old_string must not be empty"
     try:
         with open(abs_path) as f:
             content = f.read()

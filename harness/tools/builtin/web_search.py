@@ -98,9 +98,12 @@ def _ddg_search(query: str) -> str:
 
 @tool
 def web_search(query: str) -> str:
-    """搜索网页获取最新信息。用于实时查询。
+    """Search the web for current information. Used for real-time queries.
 
-    层级：Exa MCP（免费，无需密钥）→ Exa API（EXA_API_KEY）→ DuckDuckGo。
+    Fallback chain: Exa MCP → Exa API → DuckDuckGo.
+
+    Args:
+        query: Search query string.
     """
     result = _mcp_call("web_search_exa", {"query": query, "numResults": 8})
     if result:
@@ -115,9 +118,13 @@ def web_search(query: str) -> str:
 
 @tool
 def web_fetch(url: str, max_chars: int = 10000) -> str:
-    """抓取网页内容为纯文本。在 web_search 之后用于阅读完整文章。
+    """Fetch a webpage and return it as clean text. Use after web_search to read full articles.
 
-    层级：Exa MCP（免费，无需密钥）→ 直接 HTTP 抓取。
+    Fallback: Exa MCP → direct HTTP fetch.
+
+    Args:
+        url: Full URL to fetch.
+        max_chars: Maximum characters to return (default: 10000).
     """
     result = _mcp_call("web_fetch_exa", {"urls": [url], "maxCharacters": max_chars})
     if result:
