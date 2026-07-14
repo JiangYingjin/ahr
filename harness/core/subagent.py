@@ -239,9 +239,11 @@ class SubagentRuntime:
             for tc in response.tool_calls:
                 tname = tc["name"]
                 targs = tc.get("args", {})
+                _t0 = _time.monotonic()
                 tc_result = self.tool_executor.execute(
                     ToolCall(name=tname, args=targs, id=tc.get("id", ""))
                 )
+                _dur = round((_time.monotonic() - _t0) * 1000, 1)
                 tool_log.append({"tool": tname, "args": targs, "result": tc_result})
                 messages.append(ToolMessage(content=tc_result, tool_call_id=tc.get("id", ""), name=tname))
 
@@ -250,6 +252,7 @@ class SubagentRuntime:
                         "type": "tool_result", "content": tc_result,
                         "tool": tname, "tool_call_id": tc.get("id", ""),
                         "success": not tc_result.startswith("Error"),
+                        "duration_ms": _dur,
                     })
                     event_count += 1
 

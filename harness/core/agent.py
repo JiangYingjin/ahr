@@ -103,8 +103,7 @@ class Agent:
                 print(f"\n\n  🔧 [{tool_count}] {name}({tool_args.get(call_id, '')})", flush=True)
 
             elif event_type == "tool_result":
-                tool_name, content = data[0], data[1]
-                call_id = data[2] if len(data) >= 3 else ""
+                tool_name, content, call_id, dur = data[0], data[1], data[2] if len(data) >= 3 else "", data[3] if len(data) >= 4 else 0.0
                 n = tool_ids.pop(call_id, tool_count) if call_id else tool_count
                 args_str = tool_args.pop(call_id, "") if call_id else ""
                 print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
@@ -112,7 +111,8 @@ class Agent:
                     print(f"     {line}", flush=True)
                 if rec:
                     rec.record(ToolResult(content=str(content), tool=tool_name,
-                                          tool_call_id=call_id, success=not str(content).startswith("Error")))
+                                          tool_call_id=call_id, success=not str(content).startswith("Error"),
+                                          duration_ms=dur))
                     event_count += 1
                 meta["tool_calls"] += 1
 
@@ -267,27 +267,26 @@ class Agent:
             if len(tc_list) > 1:
                 async def _exec_one(tc):
                     cid = tc["id"]
-                    # 等待预取（在流式阶段启动）
                     if cid in _tool_tasks:
                         await _tool_tasks[cid]
                     if cid in _prefetch_cache:
-                        tname, r = _prefetch_cache.pop(cid)
+                        tname, r, dur = _prefetch_cache.pop(cid)
                     else:
-                        r = await self._run_tool(tc["name"], tc["args"])
-                    return tc, r
+                        r, dur = await self._run_tool(tc["name"], tc["args"])
+                    return tc, r, dur
                 tasks = [_exec_one(tc) for tc in tc_list]
-                for tc, result in await asyncio.gather(*tasks):
-                    yield "tool_result", (tc["name"], result, tc["id"])
+                for tc, result, dur in await asyncio.gather(*tasks):
+                    yield "tool_result", (tc["name"], result, tc["id"], dur)
                     state["tool_results"] += [{"tool": tc["name"], "content": result[:2000]}]
                     messages.append(ToolMessage(content=result, tool_call_id=tc["id"], name=tc["name"]))
             else:
                 for tc in tc_list:
                     call_id = tc["id"]
                     if call_id in _prefetch_cache:
-                        tname, result = _prefetch_cache.pop(call_id)
+                        tname, result, dur = _prefetch_cache.pop(call_id)
                     else:
-                        result = await self._run_tool(tc["name"], tc["args"])
-                    yield "tool_result", (tc["name"], result, call_id)
+                        result, dur = await self._run_tool(tc["name"], tc["args"])
+                    yield "tool_result", (tc["name"], result, call_id, dur)
                     state["tool_results"] += [{"tool": tc["name"], "content": result[:2000]}]
                     messages.append(ToolMessage(content=result, tool_call_id=call_id, name=tc["name"]))
 
@@ -355,18 +354,24 @@ class Agent:
             })
         return stats
 
-    async def _run_tool(self, name: str, args: dict) -> str:
-        """执行单个工具调用。"""
+    async def _run_tool(self, name: str, args: dict) -> tuple[str, float]:
+        """执行单个工具调用，返回 (result, duration_ms)。"""
+        import time as _time
         from harness.toolkit import ToolCall
         tc = ToolCall(name=name, args=args, id="")
-        return str(await asyncio.to_thread(self.tool_executor.execute, tc))
+        t0 = _time.monotonic()
+        result = str(await asyncio.to_thread(self.tool_executor.execute, tc))
+        return result, round((_time.monotonic() - t0) * 1000, 1)
 
     async def _prefetch_tool(self, name: str, args: dict, call_id: str, cache: dict):
-        """预取工具结果并缓存，用于并行执行。"""
+        """预取工具结果，存入 cache: {call_id: (name, result, duration_ms)}。"""
+        import time as _time
         from harness.toolkit import ToolCall
         tc = ToolCall(name=name, args=args, id=call_id)
+        t0 = _time.monotonic()
         try:
             result = await asyncio.to_thread(self.tool_executor.execute, tc)
-            cache[call_id] = (name, str(result))
+            duration = round((_time.monotonic() - t0) * 1000, 1)
+            cache[call_id] = (name, str(result), duration)
         except Exception as e:
             cache[call_id] = (name, f"Error: {e}")

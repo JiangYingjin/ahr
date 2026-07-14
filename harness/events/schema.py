@@ -78,12 +78,13 @@ class LLMResponse(Event):
 
 @dataclass
 class ToolResult(Event):
-    """工具执行结果事件：记录工具输出、名称、调用 ID 和成功状态。"""
+    """工具执行结果事件：记录工具输出、名称、调用 ID、成功状态和耗时。"""
     type: str = "tool_result"
     content: str = ""
     tool: str = ""
     tool_call_id: str = ""
     success: bool = True
+    duration_ms: float = 0.0
     duration_ms: float = 0.0
 
 
