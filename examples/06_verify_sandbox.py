@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from ahr.factory import build_runtime
-from harness.tools.hooks import DenyListHook, HookPipeline, HookDecision
+from harness.toolkit import DenyListHook, HookPipeline, HookDecision
 
 FAIL = 0
 PASS = 0

@@ -1,6 +1,6 @@
 """Tests for execution modes — PlanModeHook, pipeline integration."""
 
-from harness.tools.hooks import (
+from harness.toolkit import (
     HookDecision, HookPipeline, HookResult,
     PlanModeHook, DenyListHook, RateLimitHook,
 )

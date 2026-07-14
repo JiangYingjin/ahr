@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from harness.tools.hooks import (
+from harness.toolkit import (
     HookPipeline, DenyListHook, PlanModeHook, AskModeHook, RateLimitHook,
     HookDecision,
 )

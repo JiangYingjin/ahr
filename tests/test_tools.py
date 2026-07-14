@@ -3,7 +3,7 @@
 import pytest
 from harness.core.types import AIMessage, ToolMessage, HumanMessage, tool
 
-from harness.tools.executor import ToolExecutor, ToolCall
+from harness.toolkit import ToolExecutor, ToolCall
 
 
 @tool

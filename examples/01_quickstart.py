@@ -6,7 +6,7 @@ from harness.core.llm import get_llm
 from harness.core.agent import Agent
 from harness.tools.builtin.file_ops import read_file, write_file, list_directory
 from harness.tools.builtin.code_exec import run_python
-from harness.tools.registry import ToolRegistry
+from harness.toolkit import ToolRegistry
 
 
 async def main():

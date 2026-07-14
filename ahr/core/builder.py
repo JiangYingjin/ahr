@@ -10,7 +10,7 @@ from harness.tools.builtin.file_ops import read_file, write_file, list_directory
 from harness.tools.builtin.code_exec import run_bash
 from harness.context import ContextManager
 from harness.core.subagent import SubagentRuntime, make_task_tool
-from harness.tools.hooks import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
+from harness.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
 from harness.tools.mcp_client import MCPClientManager
 from harness.core.llm import get_llm
 

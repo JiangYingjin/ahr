@@ -55,7 +55,7 @@ def run_with_mock(runner: AgentRunner, task: str,
     sub_llm = mock
     sub_ctx = ContextManager()
     tools = [read_file, write_file, list_directory, run_bash]
-    from harness.tools.hooks import HookPipeline, DenyListHook, RateLimitHook
+    from harness.toolkit import HookPipeline, DenyListHook, RateLimitHook
     hooks = HookPipeline()
     hooks.register(DenyListHook())
     hooks.register(RateLimitHook(max_calls=100, window_sec=60.0))

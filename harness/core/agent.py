@@ -11,7 +11,7 @@ import json
 from typing import Any, Optional
 
 from harness.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage
-from harness.tools.executor import ToolExecutor
+from harness.toolkit import ToolExecutor
 
 
 class Agent:
@@ -249,13 +249,13 @@ class Agent:
 
     async def _run_tool(self, name: str, args: dict) -> str:
         """执行单个工具调用。"""
-        from harness.tools.executor import ToolCall
+        from harness.toolkit import ToolCall
         tc = ToolCall(name=name, args=args, id="")
         return str(await asyncio.to_thread(self.tool_executor.execute, tc))
 
     async def _prefetch_tool(self, name: str, args: dict, call_id: str, cache: dict):
         """预取工具结果并缓存，用于并行执行。"""
-        from harness.tools.executor import ToolCall
+        from harness.toolkit import ToolCall
         tc = ToolCall(name=name, args=args, id=call_id)
         try:
             result = await asyncio.to_thread(self.tool_executor.execute, tc)

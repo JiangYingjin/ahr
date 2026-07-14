@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Optional
 from harness.core.types import AIMessage, HumanMessage, SystemMessage, ToolMessage, tool
 from harness.core.llm import ChatModel
-from harness.tools.executor import ToolCall, ToolExecutor
+from harness.toolkit import ToolCall, ToolExecutor
 from harness.context import ContextManager
 
 
