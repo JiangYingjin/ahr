@@ -18,7 +18,7 @@ def _safe_path(path: str) -> tuple[str, str | None]:
     workspace = _safe_workspace()
     abs_path = os.path.abspath(os.path.join(workspace, path))
     if not abs_path.startswith(workspace):
-        return abs_path, "Error: path traversal detected"
+        return abs_path, f"Error: path must be relative to workspace ({WORKSPACE})"
     return abs_path, None
 
 
