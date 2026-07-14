@@ -123,6 +123,8 @@ def assert_meta_matches_events(events_path, meta_path):
     with open(meta_path) as f:
         meta = json.load(f)
 
+    from datetime import datetime
+
     events = [
         json.loads(line) for line in open(events_path) if line.strip()
     ]
@@ -130,6 +132,20 @@ def assert_meta_matches_events(events_path, meta_path):
     # Manual aggregation from all events
     actual = {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": 0,
               "cache_read_tokens": 0, "input_tokens": 0, "cost": 0.0}
+    first_ts: datetime | None = None
+    last_ts: datetime | None = None
+
+    for e in events:
+        ts_str = e.get("ts", "")
+        if ts_str:
+            try:
+                dt = datetime.fromisoformat(ts_str)
+                if first_ts is None or dt < first_ts:
+                    first_ts = dt
+                if last_ts is None or dt > last_ts:
+                    last_ts = dt
+            except (ValueError, TypeError):
+                pass
 
     for e in events:
         if e.get("type") == "llm_response":
@@ -180,6 +196,11 @@ def assert_meta_matches_events(events_path, meta_path):
     if abs(mcr - acr) > 0.01:
         errors.append(f"cache_rate: meta={mcr} actual={acr}")
 
+    total_duration_ms = round((last_ts - first_ts).total_seconds() * 1000, 1) if first_ts and last_ts else 0.0
+    mt = meta.get("total_duration_ms", 0) or 0
+    if abs(mt - total_duration_ms) > 1.0:
+        errors.append(f"total_duration_ms: meta={mt} actual={total_duration_ms}")
+
     if errors:
         raise AssertionError("\n".join(errors))
 
@@ -190,7 +211,7 @@ def assert_meta_present(meta_path):
         meta = json.load(f)
     required = ["events", "tool_calls", "prompt_tokens", "completion_tokens",
                 "cache_read_tokens", "input_tokens", "cache_rate", "cost",
-                "status", "run_id", "created_at"]
+                "total_duration_ms", "status", "run_id", "created_at"]
     missing = [k for k in required if k not in meta]
     if missing:
         raise AssertionError(f"[meta] missing fields: {missing}")
