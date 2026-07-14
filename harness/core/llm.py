@@ -118,6 +118,8 @@ class ChatModel:
 
     def stream(self, messages: list) -> Iterator[AIMessageChunk]:
         """同步流式调用 LLM，逐 chunk 产出。"""
+        import time
+        req_start = time.monotonic()
         body = self._build_body(messages, stream=True)
         with httpx.Client(timeout=120) as client:
             with client.stream(
@@ -125,10 +127,12 @@ class ChatModel:
                 headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
                 json=body,
             ) as resp:
-                yield from self._parse_sse(resp.iter_lines())
+                yield from self._parse_sse(resp.iter_lines(), req_start)
 
     async def astream(self, messages: list) -> AsyncIterator[AIMessageChunk]:
         """异步流式调用 LLM，逐 chunk 产出。"""
+        import time
+        req_start = time.monotonic()
         body = self._build_body(messages, stream=True)
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream(
@@ -136,7 +140,7 @@ class ChatModel:
                 headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
                 json=body,
             ) as resp:
-                async for chunk in self._parse_sse_async(resp.aiter_lines()):
+                async for chunk in self._parse_sse_async(resp.aiter_lines(), req_start):
                     yield chunk
 
     # ── SSE 解析 ──────────────────────────────────────────────────────
@@ -160,15 +164,16 @@ class ChatModel:
                 pass
         return chunks
 
-    def _parse_sse(self, lines) -> Iterator[AIMessageChunk]:
+    def _parse_sse(self, lines, req_start: float | None = None) -> Iterator[AIMessageChunk]:
         """解析 SSE 行流，产出消息块并记录用量。"""
         chunks = self._parse_sse_lines(list(lines))
-        return self._process_sse_chunks(chunks)
+        return self._process_sse_chunks(chunks, req_start)
 
-    async def _parse_sse_async(self, lines) -> AsyncIterator[AIMessageChunk]:
+    async def _parse_sse_async(self, lines, req_start: float | None = None) -> AsyncIterator[AIMessageChunk]:
         """异步逐行解析 SSE 流，chunk 到即产出，记录 TTFT/总耗时/TPS。"""
         import time
-        req_start = time.monotonic()
+        if req_start is None:
+            req_start = time.monotonic()
         first_token_time: float | None = None
         total_chars = 0
         usage = {}
@@ -220,10 +225,11 @@ class ChatModel:
             "total_chars": total_chars,
         }
 
-    def _process_sse_chunks(self, chunks: list[dict]) -> Iterator[AIMessageChunk]:
+    def _process_sse_chunks(self, chunks: list[dict], req_start: float | None = None) -> Iterator[AIMessageChunk]:
         """处理原始 SSE JSON chunks，产出消息块并记录用量和耗时。"""
         import time
-        req_start = time.monotonic()
+        if req_start is None:
+            req_start = time.monotonic()
         first_token_time: float | None = None
         total_chars = 0
         usage = {}
