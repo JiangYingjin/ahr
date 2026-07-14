@@ -85,9 +85,10 @@ class ToolResult(Event):
 
 @dataclass
 class AgentDone(Event):
-    """Agent 完成事件：记录事件数、工具调用数和 token 总数等聚合统计。"""
+    """Agent 完成事件：记录事件数、工具调用数、token 总数和总耗时。"""
     type: str = "agent_done"
     events: int = 0
     tool_calls: int = 0
     total_tokens: int = 0
+    total_duration_ms: float = 0.0
     errors: list[str] = field(default_factory=list)

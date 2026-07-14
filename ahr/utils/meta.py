@@ -47,7 +47,8 @@ def write_status(run_dir: Path, status: str, meta: dict):
     """Write a human-readable status line and merge meta into meta.json."""
     parts = [status]
     for k in ("events", "tool_calls", "prompt_tokens", "completion_tokens",
-              "cache_read_tokens", "input_tokens", "cache_rate", "cost", "pending"):
+              "cache_read_tokens", "input_tokens", "cache_rate", "cost",
+              "total_duration_ms", "pending"):
         v = meta.get(k)
         if v is not None:
             parts.append(f"{k}={v}")
@@ -62,11 +63,13 @@ def write_status(run_dir: Path, status: str, meta: dict):
 
 
 def aggregate_usage(events_path: Path) -> dict:
-    """Aggregate token usage, tool_calls, cache_rate, cost from ALL events.
+    """Aggregate token usage, tool_calls, cache_rate, cost, and total duration.
 
     Reads events.jsonl and sums usage across all threads.
-    Necessary because subagent (worker) events bypass _record_stream.
+    total_duration_ms is computed from the first → last event timestamp.
     """
+    from datetime import datetime
+
     if not events_path.exists():
         return {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": 0,
                 "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "cost": 0}
@@ -77,6 +80,8 @@ def aggregate_usage(events_path: Path) -> dict:
     input_t = 0
     tool_calls = 0
     cost = 0.0
+    first_ts: datetime | None = None
+    last_ts: datetime | None = None
 
     for line in open(events_path):
         line = line.strip()
@@ -86,6 +91,17 @@ def aggregate_usage(events_path: Path) -> dict:
             e = json.loads(line)
         except json.JSONDecodeError:
             continue
+
+        ts_str = e.get("ts", "")
+        if ts_str:
+            try:
+                dt = datetime.fromisoformat(ts_str)
+                if first_ts is None or dt < first_ts:
+                    first_ts = dt
+                if last_ts is None or dt > last_ts:
+                    last_ts = dt
+            except (ValueError, TypeError):
+                pass
 
         if e.get("type") == "llm_response":
             u = e.get("usage", {}) or {}
@@ -102,6 +118,7 @@ def aggregate_usage(events_path: Path) -> dict:
             tool_calls += 1
 
     global_rate = round(cache_read / prompt, 4) if prompt > 0 else 0
+    total_duration_ms = round((last_ts - first_ts).total_seconds() * 1000, 1) if first_ts and last_ts else 0.0
 
     return {
         "prompt_tokens": prompt,
@@ -111,6 +128,7 @@ def aggregate_usage(events_path: Path) -> dict:
         "input_tokens": input_t,
         "cache_rate": global_rate,
         "cost": round(cost, 6),
+        "total_duration_ms": total_duration_ms,
     }
 
 
