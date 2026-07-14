@@ -169,9 +169,10 @@ def assert_meta_matches_events(events_path, meta_path):
 
     errors = []
 
-    # Events count
-    if meta.get("events", 0) != total_events:
-        errors.append(f"events: meta={meta.get('events')} actual={total_events}")
+    # Events count: meta.events should match operational events (llm + tool), not total JSONL lines
+    operational = sum(1 for e in events if e.get("type") in ("llm_response", "tool_result"))
+    if meta.get("events", 0) != operational:
+        errors.append(f"events: meta={meta.get('events')} operational={operational} (total JSONL lines={total_events})")
 
     # Tool calls
     if meta.get("tool_calls", 0) != actual["tool_calls"]:

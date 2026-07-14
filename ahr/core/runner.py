@@ -129,7 +129,6 @@ class AgentRunner:
                 print()
                 sys.stdout = old_stdout
 
-        meta["events"] = count_lines(events_path)
         meta.update(aggregate_usage(events_path))
         for k in ("step",):
             meta.pop(k, None)

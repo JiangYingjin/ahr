@@ -79,6 +79,7 @@ def aggregate_usage(events_path: Path) -> dict:
     cache_read = 0
     input_t = 0
     tool_calls = 0
+    events = 0
     cost = 0.0
     first_ts: datetime | None = None
     last_ts: datetime | None = None
@@ -104,6 +105,7 @@ def aggregate_usage(events_path: Path) -> dict:
                 pass
 
         if e.get("type") == "llm_response":
+            events += 1
             u = e.get("usage", {}) or {}
             prompt += u.get("prompt_tokens", u.get("input_tokens", 0)) or 0
             completion += u.get("completion_tokens", u.get("output_tokens", 0)) or 0
@@ -115,12 +117,14 @@ def aggregate_usage(events_path: Path) -> dict:
             cost += cd.get("upstream_inference_cost", 0) or 0
 
         elif e.get("type") == "tool_result":
+            events += 1
             tool_calls += 1
 
     global_rate = round(cache_read / prompt, 4) if prompt > 0 else 0
     total_duration_ms = round((last_ts - first_ts).total_seconds() * 1000, 1) if first_ts and last_ts else 0.0
 
     return {
+        "events": events,
         "prompt_tokens": prompt,
         "completion_tokens": completion,
         "tool_calls": tool_calls,
