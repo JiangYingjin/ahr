@@ -17,7 +17,7 @@ def cmd_show(args):
         return
 
     meta = _read_meta(run_dir)
-    status, step, tokens, tools, pending = _read_status(run_dir)
+    status, tokens, tools, pending = _read_status(run_dir)
     model = meta.get("model", "?")
     created = meta.get("created_at", "?")[:19]
 
@@ -91,7 +91,7 @@ def _read_meta(d: Path) -> dict:
 
 
 def _read_status(d: Path) -> tuple:
-    """读取状态文件，返回 (status, step, tokens, tool_calls, pending)。"""
+    """读取状态文件，返回 (status, tokens, tool_calls, pending)。"""
     p = d / "status"
     if not p.exists():
         return "?", 0, 0, 0, 0
@@ -99,11 +99,10 @@ def _read_status(d: Path) -> tuple:
         text = p.read_text().strip()
         parts = text.split()
         status = parts[0] if parts else "?"
-        step = _extract(parts, "step", int)
         tokens = _extract(parts, "tokens", int)
         tools = _extract(parts, "tool_calls", int)
         pending = _extract(parts, "pending", int)
-        return status, step, tokens, tools, pending
+        return status, tokens, tools, pending
     except (OSError, ValueError):
         return "?", 0, 0, 0, 0
 

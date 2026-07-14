@@ -299,7 +299,6 @@ def make_task_tool(subagent_runtime: SubagentRuntime):
                     args_str = args_str[:80] + "..."
                 lines.append(f"    → {entry['tool']}({args_str})")
             lines.append(f"  </log>")
-        lines.append(f"  <usage steps=\"{result.step_count}\" tokens=\"{result.total_tokens}\" cost=\"{result.cost:.6f}\"/>")
         lines.append(f"</task>")
         return "\n".join(lines)
 

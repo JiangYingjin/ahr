@@ -58,7 +58,6 @@ def write_status(run_dir: Path, status: str, meta: dict):
         current = json.loads(meta_path.read_text())
         current.update(meta)
         current["status"] = status
-        current.pop("step", None)
         meta_path.write_text(json.dumps(current, ensure_ascii=False))
 
 

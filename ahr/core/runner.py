@@ -130,8 +130,6 @@ class AgentRunner:
                 sys.stdout = old_stdout
 
         meta.update(aggregate_usage(events_path))
-        for k in ("step",):
-            meta.pop(k, None)
         write_status(run_dir, "done", meta)
         print(f"  done:  {rec.count} events recorded", file=sys.__stdout__)
         return RunResult(run_dir=run_dir, events=meta["events"],
