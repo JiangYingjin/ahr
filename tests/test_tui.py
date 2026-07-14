@@ -1,8 +1,11 @@
-"""TUI 已被归档。见 /tmp/ahr-tui-archive.tar.gz"""
+"""REPL 入口测试。"""
+from ahr.tui import BANNER, _current_mode
 
 
-def test_tui_archived():
-    """验证 TUI 命令给出正确的归档提示。"""
-    import subprocess
-    result = subprocess.run(["ahr", "tui"], capture_output=True, text=True)
-    assert "archived" in result.stderr.lower()
+def test_banner_contains_ahr():
+    assert "AHR" in BANNER
+
+
+def test_default_mode():
+    mode = _current_mode()
+    assert mode in ("yolo", "plan", "ask")

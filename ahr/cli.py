@@ -5,7 +5,7 @@ import sys
 
 from ahr.commands.run import cmd_run
 from ahr.commands.ps import cmd_ps
-from ahr.commands.tui import cmd_tui
+from ahr.tui import repl as cmd_tui
 from ahr.commands.debug import cmd_debug
 from ahr.commands.stop import cmd_stop
 from ahr.commands.resume import cmd_resume
@@ -30,7 +30,7 @@ def main():
     run_p.add_argument("--mode", choices=["yolo", "plan", "ask"], default="yolo",
                        help="yolo=全自动, plan=只读, ask=写/执行需确认")
 
-    sub.add_parser("tui", help="交互式 TUI（实验性，功能已冻结）")
+    sub.add_parser("tui", help="交互式 REPL（类似 miniClaudeCode）")
 
     sub.add_parser("ps", help="列出运行中的运行并显示实时状态")
 
