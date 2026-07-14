@@ -161,9 +161,13 @@ class Agent:
             _tc_buffers: dict = {}
             _prefetch_cache: dict = {}
             _tool_tasks: dict = {}
-            _yielded_ids: set = set()
+            _seen_indices: set = set()
+            _all_detected = False
 
             async for chunk in llm.astream(messages):
+                if _all_detected:
+                    break
+
                 if chunk.content:
                     accumulated += chunk.content
                     current_text = accumulated
@@ -176,6 +180,7 @@ class Agent:
 
                 for tc in chunk.tool_call_chunks or []:
                     idx = tc.get("index", 0)
+                    _seen_indices.add(idx)
                     if idx not in _tc_buffers:
                         _tc_buffers[idx] = {"name": "", "args": "", "id": ""}
                     b = _tc_buffers[idx]
@@ -190,13 +195,21 @@ class Agent:
                             _tool_tasks[call_id] = asyncio.create_task(
                                 self._prefetch_tool(b["name"], parsed_args, call_id, _prefetch_cache)
                             )
-                            await asyncio.sleep(0.01)
                             yield "tool_start", (b["name"], parsed_args, b["id"])
                         except json.JSONDecodeError:
                             pass
+                    # 检测到所有 tool call 均完整 → 中断流直接处理
+                    if (len(_seen_indices) == len(_tc_buffers)
+                            and all(b["id"] in _tool_tasks for b in _tc_buffers.values())):
+                        _all_detected = True
+                        break
 
                 if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
                     usage = dict(chunk.usage_metadata)
+
+            # 等待所有 prefetch 完成（流中可能提前中断）
+            if _tool_tasks:
+                await asyncio.gather(*_tool_tasks.values(), return_exceptions=True)
 
             # 从 ChatModel 的最近响应获取用量（覆盖 chunk 元数据中缺失的字段）
             lu = getattr(self.llm, "_last_usage", {})
