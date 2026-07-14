@@ -24,12 +24,12 @@ def _safe_path(path: str) -> tuple[str, str | None]:
 
 @tool
 def read_file(path: str) -> str:
-    """从沙箱工作区读取文件内容。"""
-    abs_path, err = _safe_path(path)
-    if err:
-        return err
+    """读取文件内容。支持绝对路径和相对于工作区的路径。"""
+    abs_path = os.path.abspath(path) if path.startswith("/") else os.path.abspath(os.path.join(_safe_workspace(), path))
     if not os.path.exists(abs_path):
         return f"Error: file not found: {path}"
+    if not os.access(abs_path, os.R_OK):
+        return f"Error: permission denied: {path}"
     with open(abs_path) as f:
         return f.read()
 

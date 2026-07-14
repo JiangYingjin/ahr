@@ -22,9 +22,9 @@ from tests.framework.assertions import (
 
 
 SMOKE_PROMPT = (
-    'Read /etc/hostname. '
-    'Then write the hostname content to /tmp/smoke_e2e_test.txt. '
-    'Finally run bash "ls -la /tmp/smoke_e2e_test.txt" to confirm the file exists.'
+    'Read /etc/hostname (system hostname). '
+    'Then write "smoke test passed" to result.txt. '
+    'Finally run bash "ls -la result.txt && cat result.txt" to verify.'
 )
 
 
