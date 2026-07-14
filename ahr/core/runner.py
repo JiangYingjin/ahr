@@ -115,8 +115,14 @@ class AgentRunner:
                 _, meta = asyncio.run(runtime.recorded_invoke(task, rec, run_dir=run_dir))
                 rec.record(AgentDone(
                     events=meta["events"],
-                    total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
                     tool_calls=meta["tool_calls"],
+                    total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
+                    prompt_tokens=meta["prompt_tokens"],
+                    completion_tokens=meta["completion_tokens"],
+                    input_tokens=meta["input_tokens"],
+                    cache_read_tokens=meta["cache_read_tokens"],
+                    cache_rate=round(meta["cache_read_tokens"] / meta["prompt_tokens"], 4) if meta["prompt_tokens"] > 0 else 0.0,
+                    cost=round(meta["cost"], 6),
                     total_duration_ms=meta.get("total_duration_ms", 0.0),
                 ))
             finally:

@@ -119,8 +119,13 @@ class Agent:
             elif event_type == "llm_response":
                 d = data
                 step_count += 1
-                meta["prompt_tokens"] += d.get("usage", {}).get("prompt_tokens", 0)
-                meta["completion_tokens"] += d.get("usage", {}).get("completion_tokens", 0)
+                u = d.get("usage", {}) or {}
+                meta["prompt_tokens"] += u.get("prompt_tokens", 0)
+                meta["completion_tokens"] += u.get("completion_tokens", 0)
+                meta["input_tokens"] += u.get("input_tokens", 0)
+                meta["cache_read_tokens"] += u.get("cache_read_tokens", 0)
+                cd = u.get("cost_details") or {}
+                meta["cost"] += cd.get("upstream_inference_cost", 0) or 0
                 if rec:
                     rec.record(LLMResponse(
                         content=d.get("content", ""), tool_calls=d.get("tool_calls", []),

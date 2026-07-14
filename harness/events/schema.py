@@ -87,10 +87,16 @@ class ToolResult(Event):
 
 @dataclass
 class AgentDone(Event):
-    """Agent 完成事件：记录事件数、工具调用数、token 总数和总耗时。"""
+    """Agent 完成事件：记录该 thread 的 token 用量、耗时、工具调用等。"""
     type: str = "agent_done"
     events: int = 0
     tool_calls: int = 0
     total_tokens: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    input_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_rate: float = 0.0
+    cost: float = 0.0
     total_duration_ms: float = 0.0
     errors: list[str] = field(default_factory=list)
