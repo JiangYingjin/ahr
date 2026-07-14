@@ -208,7 +208,7 @@ class SubagentRuntime:
                     "ttft_ms": getattr(self.llm, "_last_timing", {}).get("ttft_ms", 0.0),
                     "tps": getattr(self.llm, "_last_timing", {}).get("tps", 0.0),
                     "cache_rate": round(lu.get("cache_read_tokens", 0) / lu.get("prompt_tokens", 1), 4) if lu and lu.get("prompt_tokens") else 0,
-                    "cost": round((lu.get("cost_details", {}) or {}).get("upstream_inference_cost", 0) or 0, 6),
+                    "cost": (lu.get("cost_details", {}) or {}).get("upstream_inference_cost", 0) or 0,
                 })
                 event_count += 1
 

@@ -227,7 +227,7 @@ def assert_cross_validate(events: list[dict], meta: dict):
         cd = u.get("cost_details", {}) or {}
         expected_cost = cd.get("upstream_inference_cost", 0) or 0
         actual_cost = e.get("cost", 0)
-        if abs(actual_cost - expected_cost) > 1e-8:
+        if abs(actual_cost - expected_cost) > 1e-10:
             errors.append(f"llm_response seq={e['seq']} cost: event={actual_cost} expected={expected_cost}")
 
     # 2. Sum of llm_response usage == agent_done totals
@@ -261,7 +261,7 @@ def assert_cross_validate(events: list[dict], meta: dict):
     lc = round(llm_total.get("cost", 0), 6)
     ac = round(ad_total.get("cost", 0), 6)
     mc = round(meta.get("cost", 0) or 0, 6)
-    if not (lc == ac == mc):
+    if abs(lc - ac) > 1e-8 or abs(lc - mc) > 1e-8:
         errors.append(f"cost: llm_sum={lc} agent_done_sum={ac} meta={mc}")
 
     # tool_calls = count of tool_result events in jsonl
