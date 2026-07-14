@@ -150,8 +150,8 @@ def assert_meta_matches_events(events_path, meta_path):
     for e in events:
         if e.get("type") == "llm_response":
             u = e.get("usage", {}) or {}
-            actual["prompt_tokens"] += u.get("prompt_tokens", 0) or 0
-            actual["completion_tokens"] += u.get("completion_tokens", 0) or 0
+            actual["prompt_tokens"] += u.get("prompt_tokens", u.get("input_tokens", 0)) or 0
+            actual["completion_tokens"] += u.get("completion_tokens", u.get("output_tokens", 0)) or 0
             actual["cache_read_tokens"] += u.get("cache_read_tokens", 0) or 0
             actual["input_tokens"] += u.get("input_tokens", 0) or 0
             cd = u.get("cost_details") or {}

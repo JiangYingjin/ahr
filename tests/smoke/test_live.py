@@ -1,9 +1,8 @@
 """Live smoke test — 单提示词正交覆盖多能力。
 
-提示词设计为 3 步工具链：read_file → write_file → run_bash，
-覆盖：纯文本回复、读文件、写文件、Shell 执行、多步 ReAct、计时。
-
-web 工具不测（易被限流）。失败时打印详尽调试信息。
+调用 task 工具并行产生两个子 Agent，分别获取纽约和东京时间，
+主 Agent 汇总两个时区时间。覆盖：
+task 多 Agent 编排、并行执行、工具链穿透、结果聚合、计时。
 """
 
 from __future__ import annotations
@@ -22,9 +21,10 @@ from tests.framework.assertions import (
 
 
 SMOKE_PROMPT = (
-    'Read /etc/hostname (system hostname). '
-    'Then write "smoke test passed" to result.txt. '
-    'Finally run bash "ls -la result.txt && cat result.txt" to verify.'
+    'Delegate TWO sub-tasks in parallel using the task tool: '
+    '(1) run "echo NY: $(TZ=US/Eastern date)" via bash, '
+    '(2) run "echo TOKYO: $(TZ=Asia/Tokyo date)" via bash. '
+    'Then print a summary with both times.'
 )
 
 
@@ -81,7 +81,7 @@ class TestLiveSmoke:
     """单提示词多维度端到端冒烟测试。"""
 
     @pytest.mark.smoke
-    def test_multi_tool_react(self):
+    def test_smoke(self):
         out, rc, jsonl_path, meta_path = run_ahr(SMOKE_PROMPT)
         events: list[dict] | None = None
         meta: dict | None = None
@@ -106,21 +106,27 @@ class TestLiveSmoke:
             assert_seq_monotonic(events)
             # 3. 无孤立 tool_result
             assert_no_orphan_tool_results(events)
-            # 4. 至少 2 次工具调用（验证多步 ReAct 真正发生）
-            tool_count = sum(1 for e in events if e["type"] == "tool_result")
-            assert tool_count >= 2, f"工具调用仅 {tool_count} 次（预期 ≥2，可能 LLM 未触发多步）"
+            # 4. 多 Agent 并行：至少 2 个 task 工具调用（验证并行委派）
+            task_calls = sum(1 for e in events if e["type"] == "tool_result" and e.get("tool") == "task")
+            assert task_calls >= 2, f"task 调用仅 {task_calls} 次（预期 ≥2，可能 LLM 未并行委派）"
             # 5. 无失败的 tool
-            # （write_file 可能因 /tmp 权限失败 — 只在有 error 时判断）
-            # 6. llm_response 含计时
+            for e in events:
+                if e["type"] == "tool_result" and e.get("success") is False:
+                    assert False, f"tool failed: {e.get('tool')} — {e.get('content', '')[:100]}"
+            # 6. 多线程：至少 2 个不同 thread_id（主线程 + 子 Agent）
+            threads = set(e.get("thread_id") for e in events if e.get("thread_id"))
+            assert len(threads) >= 2, f"只有 {len(threads)} 个 thread_id（预期 ≥2，子 Agent 应有独立线程）"
+            # 7. llm_response 含计时
             llm_responses = [e for e in events if e["type"] == "llm_response"]
             for i, e in enumerate(llm_responses):
                 assert e.get("duration_ms", 0) > 0, f"llm_response[{i}] duration_ms 缺失或为 0"
+                assert e.get("ttft_ms", 0) > 0, f"llm_response[{i}] ttft_ms 缺失或为 0"
 
-            # 7. meta.json 完整性
+            # 8. meta.json 完整性
             assert_meta_present(mp)
             assert_meta_matches_events(jp, mp)
 
-            # 8. meta total_duration_ms > 0
+            # 9. meta total_duration_ms > 0
             meta = json.loads(mp.read_text())
             assert meta.get("total_duration_ms", 0) > 0, "meta.total_duration_ms 缺失或为 0"
 

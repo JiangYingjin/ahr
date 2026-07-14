@@ -195,6 +195,8 @@ class SubagentRuntime:
                     "type": "llm_response", "content": getattr(response, "content", ""),
                     "tool_calls": tc, "usage": um or {},
                     "duration_ms": elapsed,
+                    "ttft_ms": getattr(self.llm, "_last_timing", {}).get("ttft_ms", 0.0),
+                    "tps": getattr(self.llm, "_last_timing", {}).get("tps", 0.0),
                 })
 
             if not getattr(response, "tool_calls", None):
