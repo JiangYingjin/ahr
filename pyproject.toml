@@ -28,4 +28,4 @@ target-version = "py311"
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
-addopts = "--no-smoke -q"
+addopts = "--smoke=skip -q"
