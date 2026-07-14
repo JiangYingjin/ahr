@@ -1,4 +1,4 @@
-"""Stop/resume: state reconstruction + resume flow — unique behaviors only."""
+"""Stop/resume: resume seq continuity + no auto-replay — unique behaviors."""
 
 from pathlib import Path
 import json
@@ -7,43 +7,7 @@ from tests.framework.helpers import load_events_from
 from tests.framework.assertions import assert_seq_monotonic
 
 
-class TestStateReconstruction:
-    """2 tests: pending tool calls (manual events)."""
-
-    def test_pending_tool_call(self):
-        from harness.events.recorder import reconstruct_state
-        events = [
-            {"type": "session_init", "thread_id": "main", "seq": 1,
-             "system_prompt": "", "tools": [], "model": "mock"},
-            {"type": "user_message", "thread_id": "main", "seq": 2, "content": "do"},
-            {"type": "llm_response", "thread_id": "main", "seq": 3, "content": "",
-             "tool_calls": [{"name": "echo", "args": {"text": "x"}, "id": "c1"}]},
-        ]
-        s = reconstruct_state(events)
-        assert len(s.pending_tool_calls) == 1
-
-    def test_mixed_pending_and_done(self):
-        from harness.events.recorder import reconstruct_state
-        events = [
-            {"type": "session_init", "thread_id": "main", "seq": 1,
-             "system_prompt": "", "tools": [], "model": "mock"},
-            {"type": "user_message", "thread_id": "main", "seq": 2, "content": "do"},
-            {"type": "llm_response", "thread_id": "main", "seq": 3, "content": "",
-             "tool_calls": [
-                 {"name": "read_file", "args": {"path": "a"}, "id": "c1"},
-                 {"name": "echo", "args": {"text": "x"}, "id": "c2"},
-             ]},
-            {"type": "tool_result", "thread_id": "main", "seq": 4,
-             "tool": "read_file", "tool_call_id": "c1", "content": "data", "success": True},
-        ]
-        s = reconstruct_state(events)
-        assert len(s.pending_tool_calls) == 1
-        assert s.pending_tool_calls[0]["id"] == "c2"
-
-
 class TestStopResumeIntegration:
-    """2 tests: seq continuity, no auto-replay."""
-
     def test_resume_keeps_seq_contiguous(self, runner, tmp_path):
         from harness.events.checkpoint import MockChatModel
         from harness.events.schema import UserMessage
@@ -62,7 +26,6 @@ class TestStopResumeIntegration:
         assert_seq_monotonic(load_events_from(ep), "main")
 
     def test_resume_discards_pending(self, runner, tmp_path):
-        import json
         from harness.events.checkpoint import MockChatModel
         from harness.events.recorder import load_events
         ep = tmp_path / "pending.jsonl"

@@ -106,3 +106,31 @@ class TestAskModeHook:
         h = self.AskModeHook(enabled=True)
         assert h.before("read_file", {}).decision == HookDecision.ALLOW
         assert h.before("list_directory", {}).decision == HookDecision.ALLOW
+
+
+class TestHookPipeline:
+    from harness.toolkit import AskModeHook, DenyListHook, HookPipeline
+
+    def test_ask_shortcircuits(self):
+        """Ask takes priority over Deny in the same pipeline."""
+        p = self.HookPipeline()
+        p.register(self.AskModeHook(enabled=True))
+        p.register(self.DenyListHook())
+        assert p.run_before("write_file", {}).decision == HookDecision.ASK
+
+
+class TestToolExecutorEdge:
+    def test_empty_toolset(self):
+        from harness.toolkit import ToolExecutor, ToolCall
+        exe = ToolExecutor([])
+        r = exe.execute(ToolCall(name="any", args={}, id="c0"))
+        assert "not found" in r
+
+    def test_hooks_integration(self):
+        from harness.toolkit import ToolExecutor, ToolCall, HookPipeline, DenyListHook, HookDecision
+        from tests.unit._tools import echo
+        pipe = HookPipeline()
+        pipe.register(DenyListHook())
+        exe = ToolExecutor([echo], hooks=pipe)
+        r = exe.execute(ToolCall(name="echo", args={"text": "hi"}, id="c1"))
+        assert "hi" in r  # safe command passes DenyListHook
