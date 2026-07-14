@@ -258,10 +258,10 @@ def assert_cross_validate(events: list[dict], meta: dict):
         if not (lv == av == mv):
             errors.append(f"{k}: llm_sum={lv} agent_done_sum={av} meta={mv}")
 
-    lc = round(llm_total.get("cost", 0), 6)
-    ac = round(ad_total.get("cost", 0), 6)
-    mc = round(meta.get("cost", 0) or 0, 6)
-    if abs(lc - ac) > 1e-8 or abs(lc - mc) > 1e-8:
+    lc = llm_total.get("cost", 0)
+    ac = ad_total.get("cost", 0)
+    mc = meta.get("cost", 0) or 0
+    if abs(lc - ac) > 1e-8 or abs(ac - mc) > 1e-8:
         errors.append(f"cost: llm_sum={lc} agent_done_sum={ac} meta={mc}")
 
     # tool_calls = count of tool_result events in jsonl

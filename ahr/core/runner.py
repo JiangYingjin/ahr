@@ -122,7 +122,7 @@ class AgentRunner:
                     input_tokens=meta["input_tokens"],
                     cache_read_tokens=meta["cache_read_tokens"],
                     cache_rate=round(meta["cache_read_tokens"] / meta["prompt_tokens"], 4) if meta["prompt_tokens"] > 0 else 0.0,
-                    cost=round(meta["cost"], 6),
+                    cost=meta.get("cost", 0),
                     total_duration_ms=meta.get("total_duration_ms", 0.0),
                 ))
             finally:

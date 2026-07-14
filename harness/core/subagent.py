@@ -231,7 +231,7 @@ class SubagentRuntime:
                         "input_tokens": input_tokens,
                         "cache_read_tokens": cache_read_tokens,
                         "cache_rate": cache_rate,
-                        "cost": round(cost, 6),
+                        "cost": cost,
                         "total_duration_ms": round((_time.monotonic() - _first_event_time) * 1000, 1),
                     })
                 return result
@@ -269,7 +269,7 @@ class SubagentRuntime:
                 "input_tokens": input_tokens,
                 "cache_read_tokens": cache_read_tokens,
                 "cache_rate": cache_rate,
-                "cost": round(cost, 6),
+                "cost": cost,
                 "total_duration_ms": round((_time.monotonic() - _first_event_time) * 1000, 1),
                 "errors": ["recursion_limit"],
             })

@@ -131,7 +131,7 @@ def aggregate_usage(events_path: Path) -> dict:
         "cache_read_tokens": cache_read,
         "input_tokens": input_t,
         "cache_rate": global_rate,
-        "cost": round(cost, 6),
+        "cost": cost,
         "total_duration_ms": total_duration_ms,
     }
 
