@@ -153,7 +153,7 @@ class TestStopResumeIntegration:
             rec.record_raw("session_init", {"system_prompt": "", "tools": [], "model": "mock"})
             rec.record_raw("user_message", {"content": "do work"})
             import asyncio
-            asyncio.run(runner._record_stream(runtime, "do work", rec, "main", run_dir))
+            asyncio.run(runtime.recorded_invoke("do work", rec, run_dir, "main"))
 
         events = load_events_from(events_path)
         assert_seq_monotonic(events, "main")

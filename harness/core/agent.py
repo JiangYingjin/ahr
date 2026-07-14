@@ -8,9 +8,10 @@
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any, Optional
 
-from harness.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage
+from harness.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage, StopToken
 from harness.toolkit import ToolExecutor
 
 
@@ -52,6 +53,84 @@ class Agent:
         async for event_type, data in self.astream_events(task, thread_id, recursion_limit):
             if event_type in ("agent_done", "done"):
                 return data[1] if event_type == "agent_done" else data
+
+    async def recorded_invoke(
+        self, task: str, rec, run_dir: Path | None = None,
+        thread_id: str = "default", stop_token: StopToken | None = None,
+    ) -> tuple[int, dict]:
+        """运行并自动记录事件到 EventRecorder。替换 AgentRunner._record_stream。"""
+        from harness.events.schema import LLMResponse, ToolResult
+        import asyncio, sys
+
+        step_count = 0
+        tool_count = 0
+        tool_ids: dict[str, int] = {}
+        tool_args: dict[str, str] = {}
+        in_reasoning = False
+        stream_started = False
+        event_count = 0
+        meta = {"events": 0, "tool_calls": 0, "prompt_tokens": 0,
+                "completion_tokens": 0, "cache_read_tokens": 0,
+                "input_tokens": 0, "cache_rate": 0, "cost": 0}
+
+        async for event_type, data in self.astream_events(task, thread_id):
+            if stop_token and stop_token.is_set:
+                break
+
+            if event_type == "token":
+                if in_reasoning:
+                    print("", flush=True); in_reasoning = False
+                if not stream_started:
+                    print("  ", end="", flush=True); stream_started = True
+                print(data[0], end="", flush=True)
+
+            elif event_type == "reasoning":
+                if not in_reasoning:
+                    print("\n  🧠 ", end="", flush=True); in_reasoning = True
+                print(data, end="", flush=True)
+
+            elif event_type == "tool_start":
+                if in_reasoning:
+                    print("", flush=True); in_reasoning = False
+                name, targs = data[0], data[1]
+                call_id = data[2] if len(data) >= 3 else ""
+                tool_count += 1
+                if call_id:
+                    tool_ids[call_id] = tool_count
+                    tool_args[call_id] = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
+                print(f"\n\n  🔧 [{tool_count}] {name}({tool_args.get(call_id, '')})", flush=True)
+
+            elif event_type == "tool_result":
+                tool_name, content = data[0], data[1]
+                call_id = data[2] if len(data) >= 3 else ""
+                n = tool_ids.pop(call_id, tool_count) if call_id else tool_count
+                args_str = tool_args.pop(call_id, "") if call_id else ""
+                print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
+                for line in str(content)[:200].splitlines():
+                    print(f"     {line}", flush=True)
+                if rec:
+                    rec.record(ToolResult(content=str(content), tool=tool_name,
+                                          tool_call_id=call_id, success=not str(content).startswith("Error")))
+                    event_count += 1
+                meta["tool_calls"] += 1
+
+            elif event_type == "llm_response":
+                d = data
+                step_count += 1
+                meta["prompt_tokens"] += d.get("usage", {}).get("prompt_tokens", 0)
+                meta["completion_tokens"] += d.get("usage", {}).get("completion_tokens", 0)
+                if rec:
+                    rec.record(LLMResponse(content=d.get("content", ""), tool_calls=d.get("tool_calls", []),
+                                           usage=d.get("usage", {}), model=d.get("model", "")))
+                    event_count += 1
+                    if d.get("tool_calls"):
+                        rec.flush()
+                meta["events"] = event_count
+
+            elif event_type == "reasoning_end":
+                in_reasoning = False
+
+        return step_count, meta
 
     # ── 流式事件生成器（供 TUI / CLI 使用） ──────────────────────────
 

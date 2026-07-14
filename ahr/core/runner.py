@@ -54,112 +54,6 @@ class AgentRunner:
 
     # ── Core async event loop ──────────────────────────────────────────
 
-    async def _record_stream(
-        self, runtime: Agent, task: str, rec: EventRecorder,
-        thread_id: str = "cli_run",
-        run_dir: Optional[Path] = None,
-        stop_token: Optional[StopToken] = None,
-    ) -> tuple[int, dict]:
-        """Run astream_events and record tool calls + results."""
-        step_count = 0
-        tool_count = 0
-        tool_ids: dict[str, int] = {}
-        tool_args: dict[str, str] = {}
-        in_reasoning = False
-        stream_started = False
-        event_count = 0
-        meta = {"events": 0, "tool_calls": 0, "prompt_tokens": 0,
-                "completion_tokens": 0, "cache_read_tokens": 0,
-                "input_tokens": 0, "cache_rate": 0, "cost": 0}
-
-        async for event_type, data in runtime.astream_events(task, thread_id):
-            if stop_token and stop_token.is_set:
-                break
-
-            if event_type == "token":
-                if in_reasoning:
-                    print("", flush=True)
-                    in_reasoning = False
-                token, full = data
-                if not stream_started:
-                    print("  ", end="", flush=True)
-                    stream_started = True
-                print(token, end="", flush=True)
-
-            elif event_type == "reasoning":
-                if not in_reasoning:
-                    print("\n  🧠 ", end="", flush=True)
-                    in_reasoning = True
-                print(f"{data}", end="", flush=True)
-
-            elif event_type == "tool_start":
-                if in_reasoning:
-                    print("", flush=True)
-                    in_reasoning = False
-                tool_name, tool_args_data = data[:2]
-                call_id = data[2] if len(data) >= 3 else ""
-                tool_count += 1
-                if call_id:
-                    tool_ids[call_id] = tool_count
-                    args_str = ", ".join(f"{k}={v!r}" for k, v in (tool_args_data or {}).items())
-                    tool_args[call_id] = args_str
-                else:
-                    args_str = ""
-                print(f"\n\n  🔧 [{tool_count}] {tool_name}({args_str})", flush=True)
-
-            elif event_type == "tool_result":
-                tool_name, content = data[:2]
-                call_id = data[2] if len(data) >= 3 else ""
-                n = tool_ids.pop(call_id, tool_count) if call_id else tool_count
-                args_str = tool_args.pop(call_id, "") if call_id else ""
-                s = str(content)[:200].rstrip()
-                print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
-                for line in s.splitlines():
-                    print(f"     {line}", flush=True)
-                if rec:
-                    rec.record(ToolResult(
-                        content=str(content),
-                        tool=tool_name,
-                        tool_call_id=call_id,
-                        success=not str(content).startswith("Error"),
-                    ))
-                    event_count += 1
-                meta["tool_calls"] += 1
-                if run_dir:
-                    meta["events"] = event_count
-                    write_status(run_dir, "running", meta)
-
-            elif event_type == "llm_response":
-                d = data
-                step_count += 1
-                meta["prompt_tokens"] += d.get("usage", {}).get("prompt_tokens", 0)
-                meta["completion_tokens"] += d.get("usage", {}).get("completion_tokens", 0)
-                meta["cache_read_tokens"] += d.get("usage", {}).get("cache_read_tokens", 0)
-                meta["input_tokens"] += d.get("usage", {}).get("input_tokens", 0)
-                meta["cache_rate"] = d.get("usage", {}).get("cache_rate", meta["cache_rate"])
-                if rec:
-                    rec.record(LLMResponse(
-                        content=d.get("content", ""),
-                        tool_calls=d.get("tool_calls", []),
-                        usage=d.get("usage", {}),
-                        model=d.get("model", ""),
-                    ))
-                    event_count += 1
-                    if d.get("tool_calls"):
-                        rec.flush()
-                if run_dir:
-                    meta["events"] = event_count
-                    write_status(run_dir, "running", meta)
-
-            elif event_type == "reasoning_end":
-                in_reasoning = False
-
-            elif event_type == "stream_start":
-                if not stream_started:
-                    stream_started = True
-
-        return step_count, meta
-
     # ── Run modes ─────────────────────────────────────────────────────
 
     def run(self, task: str, bg: bool = False,
@@ -218,7 +112,7 @@ class AgentRunner:
                 rec.record(UserMessage(content=task))
                 print(f"  task:   {task}")
                 print(f"  model:  {model}")
-                _, meta = asyncio.run(self._record_stream(runtime, task, rec, run_dir=run_dir))
+                _, meta = asyncio.run(runtime.recorded_invoke(task, rec, run_dir=run_dir))
                 rec.record(AgentDone(
                     events=meta["events"],
                     total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
@@ -303,7 +197,7 @@ class AgentRunner:
                 if task:
                     rec.record(UserMessage(content=task))
                 _, meta = asyncio.run(
-                    self._record_stream(runtime, task or "continue", rec, thread_id, run_dir=run_dir)
+                    runtime.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id=thread_id)
                 )
                 rec.record(AgentDone(
                     events=meta["events"] + (1 if task else 0),
@@ -359,7 +253,7 @@ class AgentRunner:
 
         with EventRecorder(str(new_events), flush_interval=5) as rec:
             rec.record(UserMessage(content=task))
-            _, meta = asyncio.run(self._record_stream(runtime, task, rec, "fork"))
+            _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
             rec.record(AgentDone(
                 events=meta["events"] + 1,
                 tool_calls=meta["tool_calls"],
@@ -397,8 +291,12 @@ class AgentRunner:
             else:
                 session = reconstruct_state(all_events, thread_id=tid)
             runtime._sessions[tid] = {"messages": session.messages, "state": session.state}
-            count, _ = asyncio.run(self._record_stream(runtime, "", None, thread_id=tid))
-            total += count
+            async def _count():
+                c = 0
+                async for _ in runtime.astream_events("", tid):
+                    c += 1
+                return c
+            total += asyncio.run(_count())
 
         print(f"  replayed {total} steps across {len(thread_seqs)} threads")
         return RunResult(run_dir=run_dir, status="replay_done", meta={"replayed_steps": total})
