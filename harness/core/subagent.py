@@ -103,6 +103,7 @@ class SubagentRuntime:
         cost = 0.0
         tool_log = []
         tool_count = 0
+        event_count = 0
         worker_id = self._spawn(task, list(self.tool_executor._tools.keys())) if self.event_sink else ""
         llm_retries = 3
         import time as _time
@@ -207,6 +208,7 @@ class SubagentRuntime:
                     "ttft_ms": getattr(self.llm, "_last_timing", {}).get("ttft_ms", 0.0),
                     "tps": getattr(self.llm, "_last_timing", {}).get("tps", 0.0),
                 })
+                event_count += 1
 
             if not getattr(response, "tool_calls", None):
                 content = response.content if hasattr(response, "content") else str(response)
@@ -219,7 +221,7 @@ class SubagentRuntime:
                 if self.event_sink:
                     cache_rate = round(cache_read_tokens / prompt_tokens, 4) if prompt_tokens > 0 else 0.0
                     self.event_sink(worker_id, {
-                        "type": "agent_done", "events": step_count,
+                        "type": "agent_done", "events": event_count,
                         "tool_calls": len(tool_log),
                         "total_tokens": total_tokens,
                         "prompt_tokens": prompt_tokens,
@@ -247,6 +249,7 @@ class SubagentRuntime:
                         "tool": tname, "tool_call_id": tc.get("id", ""),
                         "success": not tc_result.startswith("Error"),
                     })
+                    event_count += 1
 
         result = SubagentResult(
             task=task, output="(reached recursion limit)", step_count=step_count,
@@ -256,7 +259,7 @@ class SubagentRuntime:
         if self.event_sink:
             cache_rate = round(cache_read_tokens / prompt_tokens, 4) if prompt_tokens > 0 else 0.0
             self.event_sink(worker_id, {
-                "type": "agent_done", "events": step_count,
+                "type": "agent_done", "events": event_count,
                 "tool_calls": len(tool_log),
                 "total_tokens": total_tokens,
                 "prompt_tokens": prompt_tokens,
