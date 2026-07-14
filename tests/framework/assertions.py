@@ -206,6 +206,65 @@ def assert_meta_matches_events(events_path, meta_path):
         raise AssertionError("\n".join(errors))
 
 
+def assert_cross_validate(events: list[dict], meta: dict):
+    """Verify llm_response-level cache_rate/cost + agent_done vs meta consistency.
+
+    Ensures every llm_response has correctly computed cache_rate and cost,
+    and that aggregated agent_done fields match meta totals.
+    """
+    errors = []
+
+    # 1. Per-llm_response cache_rate and cost correctness
+    for e in events:
+        if e["type"] != "llm_response":
+            continue
+        u = e.get("usage", {}) or {}
+        expected_cr = round(u.get("cache_read_tokens", 0) / u.get("prompt_tokens", 1), 4) if u.get("prompt_tokens") else 0.0
+        actual_cr = e.get("cache_rate")
+        if actual_cr is None or abs(actual_cr - expected_cr) > 0.001:
+            errors.append(f"llm_response seq={e['seq']} cache_rate: event={actual_cr} expected={expected_cr}")
+
+        cd = u.get("cost_details", {}) or {}
+        expected_cost = cd.get("upstream_inference_cost", 0) or 0
+        actual_cost = e.get("cost", 0)
+        if abs(actual_cost - expected_cost) > 1e-8:
+            errors.append(f"llm_response seq={e['seq']} cost: event={actual_cost} expected={expected_cost}")
+
+    # 2. Sum of llm_response usage == agent_done totals
+    llm_total = {}
+    for e in events:
+        if e["type"] == "llm_response":
+            u = e.get("usage", {}) or {}
+            llm_total["prompt_tokens"] = llm_total.get("prompt_tokens", 0) + (u.get("prompt_tokens", u.get("input_tokens", 0)) or 0)
+            llm_total["completion_tokens"] = llm_total.get("completion_tokens", 0) + (u.get("completion_tokens", u.get("output_tokens", 0)) or 0)
+            llm_total["input_tokens"] = llm_total.get("input_tokens", 0) + (u.get("input_tokens", 0) or 0)
+            llm_total["cache_read_tokens"] = llm_total.get("cache_read_tokens", 0) + (u.get("cache_read_tokens", 0) or 0)
+            cd = u.get("cost_details", {}) or {}
+            llm_total["cost"] = llm_total.get("cost", 0.0) + (cd.get("upstream_inference_cost", 0) or 0)
+
+    ad_total = {}
+    for e in events:
+        if e["type"] == "agent_done":
+            for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens", "cost", "tool_calls", "events"):
+                ad_total[k] = ad_total.get(k, 0) + (e.get(k, 0) or 0)
+
+    for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens"):
+        lv = round(llm_total.get(k, 0))
+        av = round(ad_total.get(k, 0))
+        mv = round(meta.get(k, 0) or 0)
+        if not (lv == av == mv):
+            errors.append(f"{k}: llm_sum={lv} agent_done_sum={av} meta={mv}")
+
+    lc = round(llm_total.get("cost", 0), 6)
+    ac = round(ad_total.get("cost", 0), 6)
+    mc = round(meta.get("cost", 0) or 0, 6)
+    if not (lc == ac == mc):
+        errors.append(f"cost: llm_sum={lc} agent_done_sum={ac} meta={mc}")
+
+    if errors:
+        raise AssertionError("\n".join(errors))
+
+
 def assert_meta_present(meta_path):
     """Verify meta.json has all required fields."""
     with open(meta_path) as f:

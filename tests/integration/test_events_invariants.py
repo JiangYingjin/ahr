@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import json
+import json
 
 from tests.framework.assertions import assert_event_types, assert_seq_monotonic, assert_no_orphan_tool_results
 from tests.framework.helpers import run_with_mock, load_events_from
@@ -47,5 +48,8 @@ class TestMetaConsistency:
              "usage": {"prompt_tokens": 200, "completion_tokens": 80, "cache_read_tokens": 0, "input_tokens": 200,
                        "cost_details": {"upstream_inference_cost": 0.002}}},
         ])
-        from tests.framework.assertions import assert_meta_matches_events
+        from tests.framework.assertions import assert_meta_matches_events, assert_cross_validate, assert_meta_present
+        assert_meta_present(run_dir / "meta.json")
         assert_meta_matches_events(run_dir / "events.jsonl", run_dir / "meta.json")
+        meta = json.loads(open(run_dir / "meta.json").read())
+        assert_cross_validate(events, meta)
