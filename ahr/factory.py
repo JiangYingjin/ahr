@@ -7,7 +7,6 @@ import functools
 import hashlib
 import json
 import os
-import re
 import sys
 from pathlib import Path
 from typing import Optional
@@ -15,11 +14,12 @@ from typing import Optional
 from harness.core.agent import Agent
 from harness.core.llm import get_llm
 from harness.core.subagent import SubagentRuntime, make_task_tool
-from harness.core.types import tool, tool_from_info
+from harness.core.types import tool_from_info
 from harness.context import ContextManager
 from harness.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
 from harness.tools.builtin.file_ops import read_file, write_file, list_directory
 from harness.tools.builtin.code_exec import run_bash
+from harness.tools.builtin.web_search import web_search, web_fetch
 from harness.tools.mcp_client import MCPClientManager
 
 
@@ -88,35 +88,6 @@ def _discover_mcp_tools(cfg_path: Optional[str] = None) -> list:
         return []
 
     discovered = []
-
-    if "web_search_exa" in mcp_tools:
-        @tool(name="web_search", description="Search the web. Tries MCP first, then Exa API, then DuckDuckGo.")
-        def web_search(query: str, num_results: int = 8) -> str:
-            try:
-                loop = asyncio.get_running_loop()
-                return asyncio.run_coroutine_threadsafe(
-                    mcp.call_tool("web_search_exa", {"query": query, "numResults": num_results}), loop).result(timeout=35)
-            except Exception:
-                from harness.tools.builtin.web_search import _exa_api_search, _ddg_search
-                return _exa_api_search(query, num_results) or _ddg_search(query)
-        discovered.append(web_search)
-
-    if "web_fetch_exa" in mcp_tools:
-        @tool(name="web_fetch", description="Read a webpage's full content. Tries MCP first, then direct HTTP fetch.")
-        def web_fetch(url: str, max_chars: int = 10000) -> str:
-            try:
-                loop = asyncio.get_running_loop()
-                return asyncio.run_coroutine_threadsafe(
-                    mcp.call_tool("web_fetch_exa", {"urls": [url], "maxCharacters": max_chars}), loop).result(timeout=35)
-            except Exception:
-                import httpx
-                try:
-                    resp = httpx.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30, follow_redirects=True)
-                    return re.sub(r'<[^>]+>', ' ', resp.text)[:8000] if resp.status_code == 200 else f"Failed: HTTP {resp.status_code}"
-                except Exception as e:
-                    return f"Failed: {e}"
-        discovered.append(web_fetch)
-
     return discovered
 
 
@@ -124,7 +95,7 @@ def _discover_mcp_tools(cfg_path: Optional[str] = None) -> list:
 
 
 def _build_agent(mode: str, llm_override=None) -> Agent:
-    tools = _filter_tools([read_file, write_file, list_directory, run_bash])
+    tools = _filter_tools([read_file, write_file, list_directory, run_bash, web_search, web_fetch])
     tools.extend(_discover_mcp_tools())
     hooks = _build_hooks(mode)
     llm = llm_override or get_llm()
