@@ -88,15 +88,12 @@ class ChatModel:
 
     # ── 非流式 ────────────────────────────────────────────────────
 
-    def invoke(self, messages: list) -> AIMessage:
-        """同步调用 LLM，返回完整响应。"""
-        resp = self._request(messages, stream=False)
-        usage = resp.get("usage", {})
-        self._last_usage = usage
+    @staticmethod
+    def _parse_response(resp: dict) -> AIMessage:
+        """从 API 响应中提取消息、工具调用和用量。"""
         choice = resp["choices"][0]["message"]
         msg = AIMessage(content=choice.get("content", "") or "")
-        if usage:
-            msg.usage_metadata = dict(usage)
+        msg.usage_metadata = dict(resp.get("usage", {}))
         if choice.get("tool_calls"):
             msg.tool_calls = [
                 {"name": tc["function"]["name"], "args": json.loads(tc["function"]["arguments"]), "id": tc["id"]}
@@ -104,21 +101,17 @@ class ChatModel:
             ]
         return msg
 
+    def invoke(self, messages: list) -> AIMessage:
+        """同步非流式调用。"""
+        resp = self._request(messages, stream=False)
+        self._last_usage = resp.get("usage", {})
+        return self._parse_response(resp)
+
     async def ainvoke(self, messages: list) -> AIMessage:
-        """异步调用 LLM，返回完整响应。"""
+        """异步非流式调用。"""
         resp = await self._arequest(messages, stream=False)
-        usage = resp.get("usage", {})
-        self._last_usage = usage
-        choice = resp["choices"][0]["message"]
-        msg = AIMessage(content=choice.get("content", "") or "")
-        if usage:
-            msg.usage_metadata = dict(usage)
-        if choice.get("tool_calls"):
-            msg.tool_calls = [
-                {"name": tc["function"]["name"], "args": json.loads(tc["function"]["arguments"]), "id": tc["id"]}
-                for tc in choice["tool_calls"]
-            ]
-        return msg
+        self._last_usage = resp.get("usage", {})
+        return self._parse_response(resp)
 
     # ── 流式 ──────────────────────────────────────────────────────────
 
