@@ -17,7 +17,7 @@ from harness.core.subagent import SubagentRuntime, make_task_tool
 from harness.core.types import tool_from_info
 from harness.context import ContextManager
 from harness.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
-from harness.tools.builtin.file_ops import read_file, write_file, list_directory
+from harness.tools.builtin.file_ops import read_file, write_file, list_directory, edit_file
 from harness.tools.builtin.code_exec import run_bash
 from harness.tools.builtin.web_search import web_search, web_fetch
 from harness.tools.mcp_client import MCPClientManager
@@ -95,7 +95,7 @@ def _discover_mcp_tools(cfg_path: Optional[str] = None) -> list:
 
 
 def _build_agent(mode: str, llm_override=None) -> Agent:
-    tools = _filter_tools([read_file, write_file, list_directory, run_bash, web_search, web_fetch])
+    tools = _filter_tools([read_file, write_file, list_directory, edit_file, run_bash, web_search, web_fetch])
     tools.extend(_discover_mcp_tools())
     hooks = _build_hooks(mode)
     llm = llm_override or get_llm()
