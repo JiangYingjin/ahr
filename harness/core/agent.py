@@ -133,6 +133,8 @@ class Agent:
                         duration_ms=d.get("duration_ms", 0.0),
                         ttft_ms=d.get("ttft_ms", 0.0),
                         tps=d.get("tps", 0.0),
+                        cache_rate=d.get("cache_rate", 0.0),
+                        cost=d.get("cost", 0.0),
                     ))
                     event_count += 1
                     if d.get("tool_calls"):
@@ -233,6 +235,8 @@ class Agent:
                 "duration_ms": duration_ms,
                 "ttft_ms": timing.get("ttft_ms", 0.0),
                 "tps": timing.get("tps", 0.0),
+                "cache_rate": round(usage.get("cache_read_tokens", 0) / usage.get("prompt_tokens", 1), 4) if usage.get("prompt_tokens") else 0,
+                "cost": usage.get("cost_details", {}).get("upstream_inference_cost", 0) or 0,
             }
 
             # 等所有 prefetch 完成后再产出 tool_result

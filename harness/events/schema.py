@@ -63,7 +63,7 @@ class UserMessage(Event):
 
 @dataclass
 class LLMResponse(Event):
-    """LLM 响应事件：记录生成内容、工具调用、用量和耗时。"""
+    """LLM 响应事件：记录生成内容、工具调用、用量、耗时、缓存率和费用。"""
     type: str = "llm_response"
     content: str = ""
     tool_calls: list[dict] = field(default_factory=list)
@@ -72,6 +72,8 @@ class LLMResponse(Event):
     duration_ms: float = 0.0
     ttft_ms: float = 0.0
     tps: float = 0.0
+    cache_rate: float = 0.0
+    cost: float = 0.0
 
 
 @dataclass

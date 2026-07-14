@@ -184,12 +184,12 @@ class SubagentRuntime:
             um = getattr(response, "usage_metadata", None) or {}
             if um:
                 total_tokens += um.get("total_tokens", 0)
-                input_tokens += um.get("input_tokens", 0)
                 output_tokens += um.get("output_tokens", 0)
             lu = getattr(self.llm, "_last_usage", {})
             if lu:
                 prompt_tokens += lu.get("prompt_tokens", 0)
                 completion_tokens += lu.get("completion_tokens", 0)
+                input_tokens += lu.get("input_tokens", 0)
                 cache_read_tokens += lu.get("cache_read_tokens", 0)
                 cd = lu.get("cost_details", {})
                 if cd:
@@ -207,6 +207,8 @@ class SubagentRuntime:
                     "duration_ms": round(elapsed, 1),
                     "ttft_ms": getattr(self.llm, "_last_timing", {}).get("ttft_ms", 0.0),
                     "tps": getattr(self.llm, "_last_timing", {}).get("tps", 0.0),
+                    "cache_rate": round(lu.get("cache_read_tokens", 0) / lu.get("prompt_tokens", 1), 4) if lu and lu.get("prompt_tokens") else 0,
+                    "cost": (lu.get("cost_details", {}) or {}).get("upstream_inference_cost", 0) or 0,
                 })
                 event_count += 1
 
