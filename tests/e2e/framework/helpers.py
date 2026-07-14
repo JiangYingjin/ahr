@@ -49,7 +49,7 @@ def run_with_mock(runner: AgentRunner, task: str,
 
     # Manually inject mock into the runtime's subagent too
     from harness.core.subagent import SubagentRuntime, make_task_tool
-    from harness.context.manager import ContextManager
+    from harness.context import ContextManager
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory
     from harness.tools.builtin.code_exec import run_bash
     sub_llm = mock

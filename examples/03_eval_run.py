@@ -13,7 +13,7 @@ from harness.tools.builtin.code_exec import run_python
 from harness.tools.registry import ToolRegistry
 from harness.eval.runner import EvalRunner
 from harness.eval.test_suite import create_full_test_suite
-from harness.context.manager import ContextManager
+from harness.context import ContextManager
 
 
 async def run_benchmark(mode: str) -> dict:

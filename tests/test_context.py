@@ -4,9 +4,9 @@ import pytest
 from unittest.mock import MagicMock, AsyncMock, patch
 from harness.core.types import AIMessage, HumanMessage, SystemMessage
 
-from harness.context.manager import ContextManager
-from harness.context.budget import TokenBudget, BudgetConfig
-from harness.context.window import SlidingWindow, SummarizeWindow, DropToolOutputWindow
+from harness.context import ContextManager
+from harness.context import TokenBudget, BudgetConfig
+from harness.context import SlidingWindow, SummarizeWindow, DropToolOutputWindow
 
 
 class TestContextManager:

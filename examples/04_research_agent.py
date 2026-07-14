@@ -18,7 +18,7 @@ from harness.core.agent import Agent
 from harness.tools.registry import ToolRegistry
 from harness.tools.builtin.file_ops import read_file, write_file, list_directory
 from harness.tools.builtin.code_exec import run_python
-from harness.context.manager import ContextManager
+from harness.context import ContextManager
 from harness.eval.judge import LLMAsJudge
 
 
