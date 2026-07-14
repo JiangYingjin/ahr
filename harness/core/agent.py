@@ -72,6 +72,8 @@ class Agent:
         meta = {"events": 0, "tool_calls": 0, "prompt_tokens": 0,
                 "completion_tokens": 0, "cache_read_tokens": 0,
                 "input_tokens": 0, "cache_rate": 0, "cost": 0}
+        import time as _time
+        _first_event_time = _time.monotonic()
 
         async for event_type, data in self.astream_events(task, thread_id):
             if stop_token and stop_token.is_set:
@@ -135,6 +137,7 @@ class Agent:
             elif event_type == "reasoning_end":
                 in_reasoning = False
 
+        meta["total_duration_ms"] = round((_time.monotonic() - _first_event_time) * 1000, 1)
         return step_count, meta
 
     # ── 流式事件生成器（供 TUI / CLI 使用） ──────────────────────────

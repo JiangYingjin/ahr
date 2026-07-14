@@ -117,6 +117,7 @@ class AgentRunner:
                     events=meta["events"],
                     total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
                     tool_calls=meta["tool_calls"],
+                    total_duration_ms=meta.get("total_duration_ms", 0.0),
                 ))
             finally:
                 print()
