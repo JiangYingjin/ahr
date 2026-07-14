@@ -12,16 +12,12 @@ from harness.core.types import AIMessageChunk
 
 
 class MockChatModel:
-    """从记录的 JSONL 响应模拟 ChatModel.astream()。
-
-    Agent 调用 llm.astream(messages) → 生成 AIMessageChunk，
-    包含记录的 content、tool_call_chunks 和 usage_metadata。
-    """
-
     def __init__(self, responses: list[dict]):
         self._responses = responses
         self._idx = 0
         self._tools: Optional[list[dict]] = None
+        self._last_timing: dict = {}
+        self._last_usage: dict = {}
 
     @classmethod
     def from_events(cls, events: list[dict], thread_id: str = "main") -> "MockChatModel":

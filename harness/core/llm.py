@@ -79,6 +79,7 @@ class ChatModel:
         self.temperature = temperature
         self._tools: Optional[list[dict]] = None
         self._last_usage: dict = {}
+        self._last_timing: dict = {}
 
     def bind_tools(self, tools: list) -> "ChatModel":
         """绑定工具列表到模型，供后续对话使用。"""
@@ -165,7 +166,11 @@ class ChatModel:
         return self._process_sse_chunks(chunks)
 
     async def _parse_sse_async(self, lines) -> AsyncIterator[AIMessageChunk]:
-        """异步逐行解析 SSE 流，chunk 到即产出（真流式）。"""
+        """异步逐行解析 SSE 流，chunk 到即产出，记录 TTFT/总耗时/TPS。"""
+        import time
+        req_start = time.monotonic()
+        first_token_time: float | None = None
+        total_chars = 0
         usage = {}
         usage_final = {}
         yielded = False
@@ -191,14 +196,36 @@ class ChatModel:
             delta = choices[0].get("delta", {})
             msg = self._delta_to_chunk(delta)
             if msg:
+                now = time.monotonic()
+                if first_token_time is None:
+                    first_token_time = now
+                total_chars += len(msg.content or "")
                 yield msg
                 yielded = True
         if not yielded:
             yield AIMessageChunk(content="")
+        total_duration = time.monotonic() - req_start
+        total_duration_ms = round(total_duration * 1000, 1)
+        ttft = first_token_time - req_start if first_token_time else 0.0
+        ttft_ms = round(ttft * 1000, 1)
+        output_tokens = (usage_final or usage).get("completion_tokens", 0) or (usage_final or usage).get("output_tokens", 0) or 0
+        decode_duration = total_duration - ttft
+        tps = round(output_tokens / decode_duration, 1) if decode_duration > 0 and output_tokens > 0 else 0.0
         self._last_usage = usage_final if usage_final else usage
+        self._last_timing = {
+            "ttft_ms": ttft_ms,
+            "total_duration_ms": total_duration_ms,
+            "tps": tps,
+            "output_tokens": output_tokens,
+            "total_chars": total_chars,
+        }
 
     def _process_sse_chunks(self, chunks: list[dict]) -> Iterator[AIMessageChunk]:
-        """处理原始 SSE JSON chunks，产出消息块并记录用量。"""
+        """处理原始 SSE JSON chunks，产出消息块并记录用量和耗时。"""
+        import time
+        req_start = time.monotonic()
+        first_token_time: float | None = None
+        total_chars = 0
         usage = {}
         usage_final = {}
         yielded = False
@@ -214,11 +241,29 @@ class ChatModel:
             delta = choices[0].get("delta", {})
             msg = self._delta_to_chunk(delta)
             if msg:
+                now = time.monotonic()
+                if first_token_time is None:
+                    first_token_time = now
+                total_chars += len(msg.content or "")
                 yield msg
                 yielded = True
         if not yielded:
             yield AIMessageChunk(content="")
+        total_duration = time.monotonic() - req_start
+        total_duration_ms = round(total_duration * 1000, 1)
+        ttft = first_token_time - req_start if first_token_time else 0.0
+        ttft_ms = round(ttft * 1000, 1)
+        output_tokens = (usage_final or usage).get("completion_tokens", 0) or (usage_final or usage).get("output_tokens", 0) or 0
+        decode_duration = total_duration - ttft
+        tps = round(output_tokens / decode_duration, 1) if decode_duration > 0 and output_tokens > 0 else 0.0
         self._last_usage = usage_final if usage_final else usage
+        self._last_timing = {
+            "ttft_ms": ttft_ms,
+            "total_duration_ms": total_duration_ms,
+            "tps": tps,
+            "output_tokens": output_tokens,
+            "total_chars": total_chars,
+        }
 
     def _delta_to_chunk(self, delta: dict) -> Optional[AIMessageChunk]:
         """将 SSE delta 转为 AIMessageChunk。"""

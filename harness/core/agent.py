@@ -120,8 +120,11 @@ class Agent:
                 meta["prompt_tokens"] += d.get("usage", {}).get("prompt_tokens", 0)
                 meta["completion_tokens"] += d.get("usage", {}).get("completion_tokens", 0)
                 if rec:
-                    rec.record(LLMResponse(content=d.get("content", ""), tool_calls=d.get("tool_calls", []),
-                                           usage=d.get("usage", {}), model=d.get("model", "")))
+                    rec.record(LLMResponse(
+                        content=d.get("content", ""), tool_calls=d.get("tool_calls", []),
+                        usage=d.get("usage", {}), model=d.get("model", ""),
+                        duration_ms=d.get("duration_ms", 0.0),
+                    ))
                     event_count += 1
                     if d.get("tool_calls"):
                         rec.flush()
@@ -161,13 +164,8 @@ class Agent:
             _tc_buffers: dict = {}
             _prefetch_cache: dict = {}
             _tool_tasks: dict = {}
-            _seen_indices: set = set()
-            _all_detected = False
 
             async for chunk in llm.astream(messages):
-                if _all_detected:
-                    break
-
                 if chunk.content:
                     accumulated += chunk.content
                     current_text = accumulated
@@ -180,7 +178,6 @@ class Agent:
 
                 for tc in chunk.tool_call_chunks or []:
                     idx = tc.get("index", 0)
-                    _seen_indices.add(idx)
                     if idx not in _tc_buffers:
                         _tc_buffers[idx] = {"name": "", "args": "", "id": ""}
                     b = _tc_buffers[idx]
@@ -198,18 +195,17 @@ class Agent:
                             yield "tool_start", (b["name"], parsed_args, b["id"])
                         except json.JSONDecodeError:
                             pass
-                    # 检测到所有 tool call 均完整 → 中断流直接处理
-                    if (len(_seen_indices) == len(_tc_buffers)
-                            and all(b["id"] in _tool_tasks for b in _tc_buffers.values())):
-                        _all_detected = True
-                        break
 
                 if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
                     usage = dict(chunk.usage_metadata)
 
-            # 等待所有 prefetch 完成（流中可能提前中断）
+            # 等待所有 prefetch 完成
             if _tool_tasks:
                 await asyncio.gather(*_tool_tasks.values(), return_exceptions=True)
+
+            # 提取 timing 指标
+            timing = getattr(self.llm, "_last_timing", {})
+            duration_ms = timing.get("total_duration_ms", 0.0)
 
             # 从 ChatModel 的最近响应获取用量（覆盖 chunk 元数据中缺失的字段）
             lu = getattr(self.llm, "_last_usage", {})
@@ -237,6 +233,9 @@ class Agent:
                 "tool_calls": tc_list,
                 "usage": usage,
                 "model": getattr(self.llm, "model_name", ""),
+                "duration_ms": duration_ms,
+                "ttft_ms": timing.get("ttft_ms", 0.0),
+                "tps": timing.get("tps", 0.0),
             }
 
             if self.output_validator and not tc_list:
@@ -327,17 +326,25 @@ class Agent:
         return False
 
     def _get_usage_stats(self) -> dict:
-        """获取最近的 token 用量统计。"""
+        """获取最近的 token 用量和耗时统计。"""
         lu = getattr(self.llm, "_last_usage", {})
+        stats = {}
         if lu:
-            return {
+            stats.update({
                 "input_tokens": lu.get("prompt_tokens", 0),
                 "output_tokens": lu.get("completion_tokens", 0),
                 "total_tokens": lu.get("total_tokens", 0),
                 "cost": lu.get("cost_details", {}).get("upstream_inference_cost", 0),
                 "cache_read_tokens": lu.get("cache_read_tokens", 0),
-            }
-        return {}
+            })
+        lt = getattr(self.llm, "_last_timing", {})
+        if lt:
+            stats.update({
+                "ttft_ms": lt.get("ttft_ms", 0.0),
+                "total_duration_ms": lt.get("total_duration_ms", 0.0),
+                "tps": lt.get("tps", 0.0),
+            })
+        return stats
 
     async def _run_tool(self, name: str, args: dict) -> str:
         """执行单个工具调用。"""
