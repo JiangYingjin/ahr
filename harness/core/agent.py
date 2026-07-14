@@ -209,24 +209,13 @@ class Agent:
                 if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
                     usage = dict(chunk.usage_metadata)
 
-            # 等待所有 prefetch 完成
-            if _tool_tasks:
-                await asyncio.gather(*_tool_tasks.values(), return_exceptions=True)
-
-            # 提取 timing 指标
+            # 立即构建 tc_list，流结束后立即可用
             timing = getattr(self.llm, "_last_timing", {})
             duration_ms = timing.get("total_duration_ms", 0.0)
-
-            # 从 ChatModel 的最近响应获取用量（覆盖 chunk 元数据中缺失的字段）
             lu = getattr(self.llm, "_last_usage", {})
             if lu and lu.get("total_tokens", 0) > (usage.get("total_tokens", 0) or 0):
                 usage = dict(lu)
-
             state["total_tokens"] += usage.get("total_tokens", 0)
-            response = AIMessage(content=accumulated)
-            if usage:
-                response.usage_metadata = usage
-
             tc_list = []
             for b in _tc_buffers.values():
                 if b["name"] and b["id"] and b["args"]:
@@ -234,10 +223,8 @@ class Agent:
                         tc_list.append({"name": b["name"], "args": json.loads(b["args"]), "id": b["id"]})
                     except json.JSONDecodeError:
                         pass
-            if tc_list:
-                response.tool_calls = tc_list
 
-            # 产出完整 LLM 响应，用于 JSONL 记录和重放
+            # llm_response 在流结束后立即产出，不等 tool prefetch
             yield "llm_response", {
                 "content": accumulated,
                 "tool_calls": tc_list,
@@ -247,6 +234,14 @@ class Agent:
                 "ttft_ms": timing.get("ttft_ms", 0.0),
                 "tps": timing.get("tps", 0.0),
             }
+
+            # 等所有 prefetch 完成后再产出 tool_result
+            if _tool_tasks:
+                await asyncio.gather(*_tool_tasks.values(), return_exceptions=True)
+
+            response = AIMessage(content=accumulated)
+            if tc_list:
+                response.tool_calls = tc_list
 
             if self.output_validator and not tc_list:
                 valid, msg = self.output_validator.validate(response.content)
