@@ -1,8 +1,7 @@
 """Live smoke test — 单提示词正交覆盖多能力。
 
-调用 task 工具并行产生两个子 Agent，分别获取纽约和东京时间，
-主 Agent 汇总两个时区时间。覆盖：
-task 多 Agent 编排、并行执行、工具链穿透、结果聚合、计时。
+覆盖：task 多 Agent 编排、并行执行、工具链穿透、结果聚合、
+计时、大输出截断（tool-output store）、read_file 回读截断文件。
 """
 
 from __future__ import annotations
@@ -24,7 +23,10 @@ SMOKE_PROMPT = (
     'Delegate TWO sub-tasks in parallel using the task tool: '
     '(1) run "echo NY: $(TZ=US/Eastern date)" via bash, '
     '(2) run "echo TOKYO: $(TZ=Asia/Tokyo date)" via bash. '
-    'Then print a summary with both times.'
+    'Then print a summary with both times. '
+    'After that, run bash "seq 1 5000" to generate 5000 lines, '
+    'find the truncated file path in the output and read it back '
+    'using read_file, then confirm you can see line 1 and line 5000.'
 )
 
 
@@ -129,6 +131,17 @@ class TestLiveSmoke:
             # 9. meta total_duration_ms > 0
             meta = json.loads(mp.read_text())
             assert meta.get("total_duration_ms", 0) > 0, "meta.total_duration_ms 缺失或为 0"
+
+            # 10. 大输出截断：至少有一个 tool_result 含截断标记，且有文件写入
+            tool_results = [e for e in events if e["type"] == "tool_result"]
+            truncated = [e for e in tool_results if "output truncated" in (e.get("content", "") or "")]
+            assert len(truncated) >= 1, (
+                f"无截断标记（tool_result 内容可能太小），共 {len(tool_results)} 个 tool_result"
+            )
+            store = Path.home() / "log" / "ahr" / "tool-output"
+            if store.exists():
+                txt_files = list(store.glob("*.txt"))
+                assert len(txt_files) >= 1, f"tool-output 目录无截断文件"
 
         except AssertionError:
             _dump_debug(out, events, meta)
