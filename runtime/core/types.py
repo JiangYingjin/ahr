@@ -28,9 +28,9 @@ class HumanMessage(BaseMessage):
 
 @dataclass
 class AIMessage(BaseMessage):
-    tool_calls: list[dict] | None = None
-    usage_metadata: dict | None = None
-    additional_kwargs: dict | None = None
+    tool_calls: list[dict[str, Any]] | None = None
+    usage_metadata: dict[str, Any] | None = None
+    additional_kwargs: dict[str, Any] | None = None
 
     @property
     def type(self) -> str:
@@ -39,9 +39,9 @@ class AIMessage(BaseMessage):
 
 @dataclass
 class AIMessageChunk(BaseMessage):
-    tool_call_chunks: list[dict] | None = None
-    usage_metadata: dict | None = None
-    additional_kwargs: dict | None = None
+    tool_call_chunks: list[dict[str, Any]] | None = None
+    usage_metadata: dict[str, Any] | None = None
+    additional_kwargs: dict[str, Any] | None = None
 
     @property
     def type(self) -> str:
@@ -74,21 +74,21 @@ class BaseTool(Protocol):
     description: str
     args_schema: type
 
-    def invoke(self, args: dict) -> str: ...
+    def invoke(self, args: dict[str, Any]) -> str: ...
 
 
-def _infer_schema(func: Callable) -> dict:
+def _infer_schema(func: Callable[..., Any]) -> dict[str, Any]:
     """从函数的类型注解和 docstring 构建 JSON Schema（含参数描述）。"""
-    hints = get_type_hints(func)
-    sig = inspect.signature(func)
-    props = {}
-    required = []
-    param_descs = _parse_param_descriptions(func.__doc__ or "")
+    hints: dict[str, Any] = get_type_hints(func)
+    sig: inspect.Signature = inspect.signature(func)
+    props: dict[str, Any] = {}
+    required: list[str] = []
+    param_descs: dict[str, str] = _parse_param_descriptions(func.__doc__ or "")
     for name, param in sig.parameters.items():
         if name == "return":
             continue
-        ptype = hints.get(name, str)
-        js_type = _pytype_to_jsonschema(ptype)
+        ptype: type = hints.get(name, str)
+        js_type: dict[str, Any] = _pytype_to_jsonschema(ptype)
         if name in param_descs:
             js_type["description"] = param_descs[name]
         elif param.default is not None and isinstance(param.default, str):
@@ -96,7 +96,7 @@ def _infer_schema(func: Callable) -> dict:
         props[name] = js_type
         if param.default is inspect.Parameter.empty:
             required.append(name)
-    schema = {"type": "object", "properties": props}
+    schema: dict[str, Any] = {"type": "object", "properties": props}
     if required:
         schema["required"] = required
     return schema
@@ -104,24 +104,24 @@ def _infer_schema(func: Callable) -> dict:
 
 def _parse_param_descriptions(doc: str) -> dict[str, str]:
     """从 Google 风格 docstring 的 Args 节提取参数描述。"""
-    match = re.search(r"Args:\n(.*?)(?:\n\S|$)", doc, re.DOTALL)
+    match: re.Match[str] | None = re.search(r"Args:\n(.*?)(?:\n\S|$)", doc, re.DOTALL)
     if not match:
         return {}
-    block = match.group(1)
+    block: str = match.group(1)
     descs: dict[str, str] = {}
     for line in block.split("\n"):
-        m = re.match(r"\s*(\w+)\s*\(?\w*\)?\s*:\s*(.+)", line)
+        m: re.Match[str] | None = re.match(r"\s*(\w+)\s*\(?\w*\)?\s*:\s*(.+)", line)
         if m:
             descs[m.group(1)] = m.group(2).strip()
     return descs
 
 
-def _pytype_to_jsonschema(t: type) -> dict:
-    # 处理 Optional[X] → Union[X, None]
-    origin = getattr(t, "__origin__", None)
+def _pytype_to_jsonschema(t: type) -> dict[str, Any]:
+    """将 Python 类型映射为 JSON Schema 类型描述。"""
+    origin: Any = getattr(t, "__origin__", None)
     if origin is Union:
-        args = getattr(t, "__args__", [])
-        non_none = [a for a in args if a is not type(None)]
+        args: tuple[Any, ...] = getattr(t, "__args__", ())
+        non_none: list[Any] = [a for a in args if a is not type(None)]
         if non_none:
             return _pytype_to_jsonschema(non_none[0])
     if t is str:
@@ -133,26 +133,27 @@ def _pytype_to_jsonschema(t: type) -> dict:
     if t is bool:
         return {"type": "boolean"}
     if origin is list:
-        item_type = getattr(t, "__args__", [str])[0]
+        item_type: Any = getattr(t, "__args__", (str,))[0]
         return {"type": "array", "items": _pytype_to_jsonschema(item_type)}
     return {"type": "string"}
 
 
-def tool(func: Callable = None, *, name: str = None, description: str = None):
+def tool(func: Callable[..., Any] | None = None, *,
+         name: str | None = None, description: str | None = None) -> ToolInfo | Callable[..., ToolInfo]:
     """装饰器，将函数包装为 ToolInfo。"""
-    def _wrap(f: Callable):
-        tname = name or f.__name__
-        doc = (f.__doc__ or "").strip()
-        tdesc = description or doc.split("\n")[0].strip() if doc else ""
-        schema = _infer_schema(f)
-        info = {
+    def _wrap(f: Callable[..., Any]) -> ToolInfo:
+        tname: str = name or f.__name__
+        doc: str = (f.__doc__ or "").strip()
+        tdesc: str = description or doc.split("\n")[0].strip() if doc else ""
+        schema: dict[str, Any] = _infer_schema(f)
+        info: dict[str, Any] = {
             "name": tname,
             "description": tdesc,
             "args_schema": schema,
             "func": f,
         }
-        f._ahr_tool_name = tname
-        f._ahr_tool_description = tdesc
+        f._ahr_tool_name = tname  # type: ignore[attr-defined]
+        f._ahr_tool_description = tdesc  # type: ignore[attr-defined]
         return ToolInfo(info)
     return _wrap(func) if func else _wrap
 
@@ -160,22 +161,22 @@ def tool(func: Callable = None, *, name: str = None, description: str = None):
 class ToolInfo:
     """轻量工具包装器，可在类型提示中替代 BaseTool。"""
 
-    def __init__(self, info: dict):
-        self._info = info
+    def __init__(self, info: dict[str, Any]) -> None:
+        self._info: dict[str, Any] = info
 
     @property
     def name(self) -> str:
-        return self._info["name"]
+        return str(self._info["name"])
 
     @property
     def description(self) -> str:
-        return self._info["description"]
+        return str(self._info["description"])
 
     @property
     def args_schema(self) -> type:
         return dict
 
-    def to_openai_spec(self) -> dict:
+    def to_openai_spec(self) -> dict[str, Any]:
         return {
             "type": "function",
             "function": {
@@ -185,19 +186,16 @@ class ToolInfo:
             },
         }
 
-    def invoke(self, args: dict) -> str:
+    def invoke(self, args: dict[str, Any]) -> str:
         return str(self._info["func"](**args))
 
 
-def tool_from_info(info: dict) -> ToolInfo:
+def tool_from_info(info: dict[str, Any]) -> ToolInfo:
     """从包含 name/description/args_schema/func 的字典创建 ToolInfo。"""
     return ToolInfo(info)
 
 
 # ── Stop token ─────────────────────────────────────────────
-
-
-from dataclasses import dataclass, field
 
 
 @dataclass
@@ -209,7 +207,7 @@ class StopToken:
     def is_set(self) -> bool:
         return self._stopped
 
-    def stop(self):
+    def stop(self) -> None:
         self._stopped = True
 
 

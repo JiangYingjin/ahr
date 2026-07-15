@@ -22,7 +22,7 @@ ROLE_MAP = {
 }
 
 
-def _to_openai_schema(tool) -> dict:
+def _to_openai_schema(tool: Any) -> dict:
     """将工具（ToolInfo 或 BaseTool 类）转换为 OpenAI 工具格式。"""
     if hasattr(tool, "to_openai_spec"):
         return tool.to_openai_spec()
@@ -81,7 +81,7 @@ class ChatModel:
         self._last_usage: dict = {}
         self._last_timing: dict = {}
 
-    def with_tools(self, tools: list) -> "ChatModel":
+    def with_tools(self, tools: list) -> ChatModel:
         """返回绑定工具集的新实例，不修改原实例。"""
         new = ChatModel.__new__(ChatModel)
         new.__dict__.update(self.__dict__)
@@ -105,14 +105,14 @@ class ChatModel:
 
     def invoke(self, messages: list) -> AIMessage:
         """同步非流式调用。"""
-        resp = self._request(messages, stream=False)
+        resp: dict = self._request(messages, stream=False)
         self._last_usage = resp.get("usage", {})
         self._last_timing["generation_id"] = resp.get("generation_id", "") or resp.get("id", "")
         return self._parse_response(resp)
 
     async def ainvoke(self, messages: list) -> AIMessage:
         """异步非流式调用。"""
-        resp = await self._arequest(messages, stream=False)
+        resp: dict = await self._arequest(messages, stream=False)
         self._last_usage = resp.get("usage", {})
         self._last_timing["generation_id"] = resp.get("generation_id", "") or resp.get("id", "")
         return self._parse_response(resp)
@@ -122,8 +122,8 @@ class ChatModel:
     def stream(self, messages: list) -> Iterator[AIMessageChunk]:
         """同步流式调用 LLM，逐 chunk 产出。"""
         import time
-        req_start = time.monotonic()
-        body = self._build_body(messages, stream=True)
+        req_start: float = time.monotonic()
+        body: dict = self._build_body(messages, stream=True)
         with httpx.Client(timeout=120) as client:
             with client.stream(
                 "POST", f"{self.base_url}/chat/completions",
@@ -135,8 +135,8 @@ class ChatModel:
     async def astream(self, messages: list) -> AsyncIterator[AIMessageChunk]:
         """异步流式调用 LLM，逐 chunk 产出。"""
         import time
-        req_start = time.monotonic()
-        body = self._build_body(messages, stream=True)
+        req_start: float = time.monotonic()
+        body: dict = self._build_body(messages, stream=True)
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream(
                 "POST", f"{self.base_url}/chat/completions",
@@ -149,13 +149,13 @@ class ChatModel:
     # ── SSE 解析 ──────────────────────────────────────────────────────
 
     @staticmethod
-    def _parse_sse_lines(lines) -> list[dict]:
+    def _parse_sse_lines(lines: Iterator[bytes | str]) -> list[dict]:
         """纯函数解析 SSE 行序列，返回原始 JSON chunk 列表。"""
-        chunks = []
+        chunks: list[dict] = []
         for line in lines:
             if not line:
                 continue
-            decoded = line.decode() if isinstance(line, bytes) else line
+            decoded: str = line.decode() if isinstance(line, bytes) else line
             decoded = decoded.strip()
             if not decoded or decoded.startswith(":") or decoded == "data: [DONE]":
                 continue
@@ -167,47 +167,47 @@ class ChatModel:
                 pass
         return chunks
 
-    def _parse_sse(self, lines, req_start: float | None = None) -> Iterator[AIMessageChunk]:
+    def _parse_sse(self, lines: Iterator[bytes | str], req_start: float | None = None) -> Iterator[AIMessageChunk]:
         """解析 SSE 行流，产出消息块并记录用量。"""
-        chunks = self._parse_sse_lines(list(lines))
+        chunks: list[dict] = self._parse_sse_lines(list(lines))
         return self._process_sse_chunks(chunks, req_start)
 
-    async def _parse_sse_async(self, lines, req_start: float | None = None) -> AsyncIterator[AIMessageChunk]:
+    async def _parse_sse_async(self, lines: AsyncIterator[bytes | str], req_start: float | None = None) -> AsyncIterator[AIMessageChunk]:
         """异步逐行解析 SSE 流，chunk 到即产出，记录 TTFT/总耗时/TPS。"""
         import time
         if req_start is None:
             req_start = time.monotonic()
         first_token_time: float | None = None
-        total_chars = 0
-        usage = {}
-        usage_final = {}
-        yielded = False
-        gen_id = ""
+        total_chars: int = 0
+        usage: dict = {}
+        usage_final: dict = {}
+        yielded: bool = False
+        gen_id: str = ""
         async for raw in lines:
-            line = raw.decode() if isinstance(raw, bytes) else raw
+            line: str = raw.decode() if isinstance(raw, bytes) else raw
             line = line.strip()
             if not line or line.startswith(":") or line == "data: [DONE]":
                 continue
             if not line.startswith("data: "):
                 continue
             try:
-                chunk_data = json.loads(line[6:])
+                chunk_data: dict = json.loads(line[6:])
             except json.JSONDecodeError:
                 continue
             if not gen_id:
                 gen_id = chunk_data.get("generation_id", "") or chunk_data.get("id", "")
             if "usage" in chunk_data:
-                u = chunk_data["usage"]
+                u: dict = chunk_data["usage"]
                 usage = u
                 if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
                     usage_final = u
-            choices = chunk_data.get("choices", [])
+            choices: list = chunk_data.get("choices", [])
             if not choices:
                 continue
-            delta = choices[0].get("delta", {})
-            msg = self._delta_to_chunk(delta)
+            delta: dict = choices[0].get("delta", {})
+            msg: Optional[AIMessageChunk] = self._delta_to_chunk(delta)
             if msg:
-                now = time.monotonic()
+                now: float = time.monotonic()
                 if first_token_time is None:
                     first_token_time = now
                 total_chars += len(msg.content or "")
@@ -215,13 +215,13 @@ class ChatModel:
                 yielded = True
         if not yielded:
             yield AIMessageChunk(content="")
-        total_duration = time.monotonic() - req_start
-        total_duration_ms = round(total_duration * 1000, 1)
-        ttft = first_token_time - req_start if first_token_time else 0.0
-        ttft_ms = round(ttft * 1000, 1)
-        output_tokens = (usage_final or usage).get("completion_tokens", 0) or (usage_final or usage).get("output_tokens", 0) or 0
-        decode_duration = total_duration - ttft
-        tps = round(output_tokens / decode_duration, 1) if decode_duration > 0 and output_tokens > 0 else 0.0
+        total_duration: float = time.monotonic() - req_start
+        total_duration_ms: float = round(total_duration * 1000, 1)
+        ttft: float = first_token_time - req_start if first_token_time else 0.0
+        ttft_ms: float = round(ttft * 1000, 1)
+        output_tokens: int = (usage_final or usage).get("completion_tokens", 0) or (usage_final or usage).get("output_tokens", 0) or 0
+        decode_duration: float = total_duration - ttft
+        tps: float = round(output_tokens / decode_duration, 1) if decode_duration > 0 and output_tokens > 0 else 0.0
         self._last_usage = usage_final if usage_final else usage
         self._last_timing = {
             "ttft_ms": ttft_ms,
@@ -238,26 +238,26 @@ class ChatModel:
         if req_start is None:
             req_start = time.monotonic()
         first_token_time: float | None = None
-        total_chars = 0
-        usage = {}
-        usage_final = {}
-        yielded = False
-        gen_id = ""
+        total_chars: int = 0
+        usage: dict = {}
+        usage_final: dict = {}
+        yielded: bool = False
+        gen_id: str = ""
         for chunk_data in chunks:
             if not gen_id:
                 gen_id = chunk_data.get("generation_id", "") or chunk_data.get("id", "")
             if "usage" in chunk_data:
-                u = chunk_data["usage"]
+                u: dict = chunk_data["usage"]
                 usage = u
                 if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
                     usage_final = u
-            choices = chunk_data.get("choices", [])
+            choices: list = chunk_data.get("choices", [])
             if not choices:
                 continue
-            delta = choices[0].get("delta", {})
-            msg = self._delta_to_chunk(delta)
+            delta: dict = choices[0].get("delta", {})
+            msg: Optional[AIMessageChunk] = self._delta_to_chunk(delta)
             if msg:
-                now = time.monotonic()
+                now: float = time.monotonic()
                 if first_token_time is None:
                     first_token_time = now
                 total_chars += len(msg.content or "")
@@ -265,13 +265,13 @@ class ChatModel:
                 yielded = True
         if not yielded:
             yield AIMessageChunk(content="")
-        total_duration = time.monotonic() - req_start
-        total_duration_ms = round(total_duration * 1000, 1)
-        ttft = first_token_time - req_start if first_token_time else 0.0
-        ttft_ms = round(ttft * 1000, 1)
-        output_tokens = (usage_final or usage).get("completion_tokens", 0) or (usage_final or usage).get("output_tokens", 0) or 0
-        decode_duration = total_duration - ttft
-        tps = round(output_tokens / decode_duration, 1) if decode_duration > 0 and output_tokens > 0 else 0.0
+        total_duration: float = time.monotonic() - req_start
+        total_duration_ms: float = round(total_duration * 1000, 1)
+        ttft: float = first_token_time - req_start if first_token_time else 0.0
+        ttft_ms: float = round(ttft * 1000, 1)
+        output_tokens: int = (usage_final or usage).get("completion_tokens", 0) or (usage_final or usage).get("output_tokens", 0) or 0
+        decode_duration: float = total_duration - ttft
+        tps: float = round(output_tokens / decode_duration, 1) if decode_duration > 0 and output_tokens > 0 else 0.0
         self._last_usage = usage_final if usage_final else usage
         self._last_timing = {
             "ttft_ms": ttft_ms,
@@ -317,8 +317,8 @@ class ChatModel:
 
     def _request(self, messages: list, stream: bool) -> dict:
         """同步发送 HTTP 请求到 OpenAI 兼容 API。"""
-        body = self._build_body(messages, stream)
-        resp = httpx.post(
+        body: dict = self._build_body(messages, stream)
+        resp: httpx.Response = httpx.post(
             f"{self.base_url}/chat/completions",
             headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
             json=body,
@@ -329,9 +329,9 @@ class ChatModel:
 
     async def _arequest(self, messages: list, stream: bool) -> dict:
         """异步发送 HTTP 请求到 OpenAI 兼容 API。"""
-        body = self._build_body(messages, stream)
+        body: dict = self._build_body(messages, stream)
         async with httpx.AsyncClient(timeout=120) as client:
-            resp = await client.post(
+            resp: httpx.Response = await client.post(
                 f"{self.base_url}/chat/completions",
                 headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
                 json=body,
@@ -355,8 +355,8 @@ def get_llm(model: str | None = None, temperature: float = 0) -> ChatModel:
     from pathlib import Path
 
     # Search for .env: cwd → project root → upward
-    env_path = None
-    _root = Path(__file__).resolve().parent.parent.parent  # ahr/ project root
+    env_path: Path | None = None
+    _root: Path = Path(__file__).resolve().parent.parent.parent  # ahr/ project root
     for candidate in [Path.cwd() / ".env", _root / ".env"]:
         if candidate.exists():
             env_path = candidate
@@ -365,12 +365,14 @@ def get_llm(model: str | None = None, temperature: float = 0) -> ChatModel:
         env_path = _root / ".env"
     if env_path.exists():
         for line in env_path.read_text().splitlines():
-            line = line.strip()
+            line: str = line.strip()
             if not line or line.startswith("#") or "=" not in line:
                 continue
+            k: str
+            v: str
             k, v = line.split("=", 1)
             os.environ.setdefault(k.strip(), v.strip())
-    missing = [f"  {k}: {ENV_KEYS[k]}" for k in ENV_KEYS if k not in os.environ]
+    missing: list[str] = [f"  {k}: {ENV_KEYS[k]}" for k in ENV_KEYS if k not in os.environ]
     if missing:
         print("=" * 60)
         print("  Missing required environment variables (create .env or export):")

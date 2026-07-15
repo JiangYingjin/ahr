@@ -6,11 +6,13 @@
 所有 LLM 调用通过流式 astream_events 生成器进行。
 非流式 invoke/ainvoke 从中消费，消除重复路径。"""
 
+from __future__ import annotations
+
 import asyncio
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, AsyncGenerator, Optional
 
 from runtime.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage, StopToken
 from runtime.toolkit import ToolExecutor
@@ -21,7 +23,7 @@ from runtime.events.protocol import EventSink, NullEventSink
 class AgentConfig:
     """Agent 构造配置 — 替代 14 参数散装构造。"""
     llm: Any
-    tools: list
+    tools: list[Any]
     system_prompt: str = "You are a helpful AI agent with access to tools."
     context: Optional[Any] = None
     hooks: Optional[Any] = None
@@ -46,19 +48,19 @@ class AgentResult:
 
 class Agent:
     """Agent 主类：异步 ReAct 循环，集成工具调用、记忆、护栏和沙箱。"""
-    def __init__(self, config: AgentConfig):
-        self.config = config
-        self.tools = config.tools
-        self.llm = config.llm
-        self.tool_executor = ToolExecutor(config.tools, hooks=config.hooks)
-        self.system_prompt = config.system_prompt
-        self.context_manager = config.context
-        self.sandbox = config.sandbox
-        self.input_validator = getattr(config.guardrails, "input", None) if config.guardrails else None
-        self.output_validator = getattr(config.guardrails, "output", None) if config.guardrails else None
-        self._event_sink = config.event_sink
+    def __init__(self, config: AgentConfig) -> None:
+        self.config: AgentConfig = config
+        self.tools: list[Any] = config.tools
+        self.llm: Any = config.llm
+        self.tool_executor: ToolExecutor = ToolExecutor(config.tools, hooks=config.hooks)
+        self.system_prompt: str = config.system_prompt
+        self.context_manager: Any = config.context
+        self.sandbox: Any = config.sandbox
+        self.input_validator: Any = getattr(config.guardrails, "input", None) if config.guardrails else None
+        self.output_validator: Any = getattr(config.guardrails, "output", None) if config.guardrails else None
+        self._event_sink: Any = config.event_sink
         self._sessions: dict[str, dict] = {}
-        self._lock = asyncio.Lock()
+        self._lock: asyncio.Lock = asyncio.Lock()
 
         if config.guardrails:
             self.input_validator = getattr(config.guardrails, "input", None)
@@ -68,8 +70,8 @@ class Agent:
 
     async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> AgentResult:
         """异步入口：消费 astream_events 并返回 AgentResult。"""
-        last_output = ""
-        state = {}
+        last_output: str = ""
+        state: dict = {}
         async for event_type, data in self.astream_events(task, thread_id, recursion_limit):
             if event_type == "agent_done":
                 last_output, state = data
@@ -93,18 +95,18 @@ class Agent:
         from runtime.events.schema import LLMResponse, ToolResult
         import asyncio, sys
 
-        llm_calls = 0
-        tool_count = 0
+        llm_calls: int = 0
+        tool_count: int = 0
         tool_ids: dict[str, int] = {}
         tool_args: dict[str, str] = {}
-        in_reasoning = False
-        stream_started = False
-        event_count = 0
-        meta = {"events": 0, "tool_calls": 0, "prompt_tokens": 0,
+        in_reasoning: bool = False
+        stream_started: bool = False
+        event_count: int = 0
+        meta: dict = {"events": 0, "tool_calls": 0, "prompt_tokens": 0,
                 "completion_tokens": 0, "cache_read_tokens": 0,
                 "input_tokens": 0, "cache_rate": 0, "cost": 0}
         import time as _time
-        _first_event_time = _time.monotonic()
+        _first_event_time: float = _time.monotonic()
 
         async for event_type, data in self.astream_events(task, thread_id):
             if stop_token and stop_token.is_set:
@@ -125,8 +127,9 @@ class Agent:
             elif event_type == "tool_start":
                 if in_reasoning:
                     print("", flush=True); in_reasoning = False
-                name, targs = data[0], data[1]
-                call_id = data[2] if len(data) >= 3 else ""
+                name: str = data[0]
+                targs: dict | None = data[1]
+                call_id: str = data[2] if len(data) >= 3 else ""
                 tool_count += 1
                 if call_id:
                     tool_ids[call_id] = tool_count
@@ -134,9 +137,12 @@ class Agent:
                 print(f"\n\n  🔧 [{tool_count}] {name}({tool_args.get(call_id, '')})", flush=True)
 
             elif event_type == "tool_result":
-                tool_name, content, call_id, dur = data[0], data[1], data[2] if len(data) >= 3 else "", data[3] if len(data) >= 4 else 0.0
-                n = tool_ids.pop(call_id, tool_count) if call_id else tool_count
-                args_str = tool_args.pop(call_id, "") if call_id else ""
+                tool_name: str = data[0]
+                content: Any = data[1]
+                call_id: str = data[2] if len(data) >= 3 else ""
+                dur: float = data[3] if len(data) >= 4 else 0.0
+                n: int = tool_ids.pop(call_id, tool_count) if call_id else tool_count
+                args_str: str = tool_args.pop(call_id, "") if call_id else ""
                 print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
                 for line in str(content)[:200].splitlines():
                     print(f"     {line}", flush=True)
@@ -148,14 +154,14 @@ class Agent:
                 meta["tool_calls"] += 1
 
             elif event_type == "llm_response":
-                d = data
+                d: dict = data
                 llm_calls += 1
-                u = d.get("usage", {}) or {}
+                u: dict = d.get("usage", {}) or {}
                 meta["prompt_tokens"] += u.get("prompt_tokens", 0)
                 meta["completion_tokens"] += u.get("completion_tokens", 0)
                 meta["input_tokens"] += u.get("input_tokens", 0)
                 meta["cache_read_tokens"] += u.get("cache_read_tokens", 0)
-                cd = u.get("cost_details") or {}
+                cd: dict = u.get("cost_details") or {}
                 meta["cost"] += cd.get("upstream_inference_cost", 0) or 0
                 if sink:
                     sink.record(LLMResponse(
@@ -184,10 +190,12 @@ class Agent:
         task: str,
         thread_id: str = "default",
         recursion_limit: int = 5,
-    ):
+    ) -> AsyncGenerator[tuple[str, Any], None]:
         """异步 ReAct 主循环，以事件流形式逐步产出 token、工具调用和结果。"""
+        messages: list[Any]
+        state: dict
         messages, state = await self._init_session(task, thread_id)
-        current_text = ""
+        current_text: str = ""
 
         for _turn in range(recursion_limit):
             state["llm_calls"] = _turn + 1
@@ -200,13 +208,13 @@ class Agent:
                 yield "agent_done", ("", state)
                 break
 
-            llm = self.llm.with_tools(self.tool_executor._tools.values())
-            accumulated = ""
-            accumulated_reasoning = ""
+            llm: Any = self.llm.with_tools(self.tool_executor._tools.values())
+            accumulated: str = ""
+            accumulated_reasoning: str = ""
             usage: dict = {}
-            _tc_buffers: dict = {}
-            _prefetch_cache: dict = {}
-            _tool_tasks: dict = {}
+            _tc_buffers: dict[int, dict[str, str]] = {}
+            _prefetch_cache: dict[str, tuple[str, str, float]] = {}
+            _tool_tasks: dict[str, asyncio.Task[None]] = {}
 
             for _retry in range(3):
                 try:
@@ -216,25 +224,25 @@ class Agent:
                             current_text = accumulated
                             yield "token", (chunk.content, accumulated)
 
-                        akw = chunk.additional_kwargs or {}
-                        reasoning = akw.get("reasoning", "") if isinstance(akw, dict) else ""
+                        akw: Any = chunk.additional_kwargs or {}
+                        reasoning: str = akw.get("reasoning", "") if isinstance(akw, dict) else ""
                         if reasoning:
                             accumulated_reasoning += reasoning
                             yield "reasoning", reasoning
 
                         for tc in chunk.tool_call_chunks or []:
-                            idx = tc.get("index", 0)
+                            idx: int = tc.get("index", 0)
                             if idx not in _tc_buffers:
                                 _tc_buffers[idx] = {"name": "", "args": "", "id": ""}
-                            b = _tc_buffers[idx]
+                            b: dict[str, str] = _tc_buffers[idx]
                             if tc.get("id"): b["id"] = tc["id"]
                             if tc.get("name"): b["name"] = tc["name"]
                             if tc.get("args"): b["args"] += tc["args"]
                             if (b["name"] and b["id"] and b["args"].strip().startswith("{")
                                     and b["args"].strip().endswith("}") and b["id"] not in _tool_tasks):
                                 try:
-                                    parsed_args = json.loads(b["args"])
-                                    call_id = b["id"]
+                                    parsed_args: dict[str, Any] = json.loads(b["args"])
+                                    call_id: str = b["id"]
                                     _tool_tasks[call_id] = asyncio.create_task(
                                         self._prefetch_tool(b["name"], parsed_args, call_id, _prefetch_cache)
                                     )
@@ -252,14 +260,14 @@ class Agent:
                     raise
 
             # 从实际使用的 llm 副本读取 timing/usage（with_tools 返回新实例）
-            timing = getattr(llm, "_last_timing", {})
-            duration_ms = timing.get("total_duration_ms", 0.0)
-            gen_id = timing.get("generation_id", "")
-            lu = getattr(llm, "_last_usage", {})
+            timing: dict = getattr(llm, "_last_timing", {})
+            duration_ms: float = timing.get("total_duration_ms", 0.0)
+            gen_id: str = timing.get("generation_id", "")
+            lu: dict = getattr(llm, "_last_usage", {})
             if lu and lu.get("total_tokens", 0) > (usage.get("total_tokens", 0) or 0):
                 usage = dict(lu)
             state["total_tokens"] += usage.get("total_tokens", 0)
-            tc_list = []
+            tc_list: list[dict[str, Any]] = []
             for b in _tc_buffers.values():
                 if b["name"] and b["id"] and b["args"]:
                     try:
@@ -286,11 +294,13 @@ class Agent:
             if _tool_tasks:
                 await asyncio.gather(*_tool_tasks.values(), return_exceptions=True)
 
-            response = AIMessage(content=accumulated)
+            response: AIMessage = AIMessage(content=accumulated)
             if tc_list:
                 response.tool_calls = tc_list
 
             if self.output_validator and not tc_list:
+                valid: bool
+                msg: str
                 valid, msg = self.output_validator.validate(response.content)
                 if not valid:
                     messages.append(AIMessage(content=f"[Output blocked] {msg}"))
@@ -308,16 +318,19 @@ class Agent:
                 break
 
             if len(tc_list) > 1:
-                async def _exec_one(tc):
-                    cid = tc["id"]
+                async def _exec_one(tc: dict[str, Any]) -> tuple[dict[str, Any], str, float]:
+                    cid: str = tc["id"]
                     if cid in _tool_tasks:
                         await _tool_tasks[cid]
                     if cid in _prefetch_cache:
-                        tname, r, dur = _prefetch_cache.pop(cid)
+                        _tname: str
+                        r: str
+                        dur: float
+                        _tname, r, dur = _prefetch_cache.pop(cid)
                     else:
                         r, dur = await self._run_tool(tc["name"], tc["args"])
                     return tc, r, dur
-                tasks = [_exec_one(tc) for tc in tc_list]
+                tasks: list[asyncio.Task[tuple[dict[str, Any], str, float]]] = [_exec_one(tc) for tc in tc_list]
                 for tc, result, dur in await asyncio.gather(*tasks):
                     yield "tool_result", (tc["name"], result, tc["id"], dur)
                     state["tool_results"] += [{"tool": tc["name"], "content": result[:2000]}]
@@ -326,6 +339,7 @@ class Agent:
                 for tc in tc_list:
                     call_id = tc["id"]
                     if call_id in _prefetch_cache:
+                        tname: str
                         tname, result, dur = _prefetch_cache.pop(call_id)
                     else:
                         result, dur = await self._run_tool(tc["name"], tc["args"])
@@ -342,15 +356,15 @@ class Agent:
 
     # ── 内部方法 ──────────────────────────────────────────────────────
 
-    async def _init_session(self, task: str, thread_id: str):
+    async def _init_session(self, task: str, thread_id: str) -> tuple[list[Any], dict]:
         """初始化或恢复会话状态。"""
         async with self._lock:
-            existing = self._sessions.get(thread_id)
+            existing: dict | None = self._sessions.get(thread_id)
             if existing:
-                messages = list(existing["messages"])
+                messages: list[Any] = list(existing["messages"])
                 if task:
                     messages.append(HumanMessage(content=task))
-                state = dict(existing["state"])
+                state: dict = dict(existing["state"])
                 state["llm_calls"] = 0
                 return messages, state
 
@@ -361,10 +375,12 @@ class Agent:
             }
             return messages, state
 
-    def _check_input_blocked(self, messages: list, state: dict) -> bool:
+    def _check_input_blocked(self, messages: list[Any], state: dict) -> bool:
         """检查输入是否被护栏拦截。"""
         for m in messages:
-            content = m.content if isinstance(m.content, str) else ""
+            content: str = m.content if isinstance(m.content, str) else ""
+            valid: bool
+            msg: str
             valid, msg = self.input_validator.validate(content)
             if not valid:
                 messages.append(AIMessage(content=f"[Input blocked] {msg}"))
@@ -372,10 +388,10 @@ class Agent:
                 return True
         return False
 
-    def _get_usage_stats(self, llm=None) -> dict:
+    def _get_usage_stats(self, llm: Any = None) -> dict:
         """获取最近的 token 用量和耗时统计。"""
-        lu = getattr(llm if llm else self.llm, "_last_usage", {})
-        stats = {}
+        lu: dict = getattr(llm if llm else self.llm, "_last_usage", {})
+        stats: dict = {}
         if lu:
             stats.update({
                 "input_tokens": lu.get("prompt_tokens", 0),
@@ -384,7 +400,7 @@ class Agent:
                 "cost": lu.get("cost_details", {}).get("upstream_inference_cost", 0),
                 "cache_read_tokens": lu.get("cache_read_tokens", 0),
             })
-        lt = getattr(llm if llm else self.llm, "_last_timing", {})
+        lt: dict = getattr(llm if llm else self.llm, "_last_timing", {})
         if lt:
             stats.update({
                 "ttft_ms": lt.get("ttft_ms", 0.0),
@@ -393,24 +409,24 @@ class Agent:
             })
         return stats
 
-    async def _run_tool(self, name: str, args: dict) -> tuple[str, float]:
+    async def _run_tool(self, name: str, args: dict[str, Any]) -> tuple[str, float]:
         """执行单个工具调用，返回 (result, duration_ms)。"""
         import time as _time
         from runtime.toolkit import ToolCall, truncate
-        tc = ToolCall(name=name, args=args, id="")
-        t0 = _time.monotonic()
-        result = truncate(str(await self.tool_executor.aexecute(tc)), name)
+        tc: ToolCall = ToolCall(name=name, args=args, id="")
+        t0: float = _time.monotonic()
+        result: str = truncate(str(await self.tool_executor.aexecute(tc)), name)
         return result, round((_time.monotonic() - t0) * 1000, 1)
 
-    async def _prefetch_tool(self, name: str, args: dict, call_id: str, cache: dict):
+    async def _prefetch_tool(self, name: str, args: dict[str, Any], call_id: str, cache: dict[str, tuple[str, str, float]]) -> None:
         """预取工具结果，存入 cache: {call_id: (name, result, duration_ms)}。"""
         import time as _time
         from runtime.toolkit import ToolCall, truncate
-        tc = ToolCall(name=name, args=args, id=call_id)
-        t0 = _time.monotonic()
+        tc: ToolCall = ToolCall(name=name, args=args, id=call_id)
+        t0: float = _time.monotonic()
         try:
-            result = truncate(str(await self.tool_executor.aexecute(tc)), name, call_id)
-            duration = round((_time.monotonic() - t0) * 1000, 1)
+            result: str = truncate(str(await self.tool_executor.aexecute(tc)), name, call_id)
+            duration: float = round((_time.monotonic() - t0) * 1000, 1)
             cache[call_id] = (name, result, duration)
         except Exception as e:
             cache[call_id] = (name, f"Error: {e}")

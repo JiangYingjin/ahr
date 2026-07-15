@@ -17,10 +17,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from inspect import iscoroutinefunction
 from pathlib import Path
-from pathlib import Path
 from typing import Any, Callable, Optional
 
-from runtime.core.types import AIMessage, ToolMessage
+from runtime.core.types import AIMessage, ToolInfo, ToolMessage
 
 # ── Hook 枚举与结果 ───────────────────────────────────────
 
@@ -43,7 +42,7 @@ class HookResult:
 
 
 class ToolHook:
-    def before(self, tool_name: str, args: dict) -> HookResult:
+    def before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
         return HookResult(HookDecision.ALLOW)
 
     @property
@@ -70,7 +69,7 @@ class DenyListHook(ToolHook):
         (r"wget\s+.*\||curl\s+.*\|", "pipe from network"),
     ]
 
-    def before(self, tool_name: str, args: dict) -> HookResult:
+    def before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
         if tool_name not in ("run_bash", "run_python"):
             return HookResult(HookDecision.ALLOW)
         command = str(args.get("command", args.get("code", "")))
@@ -81,9 +80,9 @@ class DenyListHook(ToolHook):
 
 
 class SizeLimitHook(ToolHook):
-    MAX_WRITE_BYTES = 1_000_000
+    MAX_WRITE_BYTES: int = 1_000_000
 
-    def before(self, tool_name: str, args: dict) -> HookResult:
+    def before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
         if tool_name == "write_file":
             content = args.get("content", "")
             if len(content) > self.MAX_WRITE_BYTES:
@@ -92,12 +91,12 @@ class SizeLimitHook(ToolHook):
 
 
 class RateLimitHook(ToolHook):
-    def __init__(self, max_calls: int = 20, window_sec: float = 60.0):
-        self.max_calls = max_calls
-        self.window_sec = window_sec
+    def __init__(self, max_calls: int = 20, window_sec: float = 60.0) -> None:
+        self.max_calls: int = max_calls
+        self.window_sec: float = window_sec
         self._history: dict[str, list[float]] = {}
 
-    def before(self, tool_name: str, args: dict) -> HookResult:
+    def before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
         now = time.time()
         history = self._history.setdefault(tool_name, [])
         history[:] = [t for t in history if now - t < self.window_sec]
@@ -108,14 +107,14 @@ class RateLimitHook(ToolHook):
         return HookResult(HookDecision.ALLOW)
 
 
-READ_ONLY_TOOLS = {"read_file", "list_directory", "web_search", "web_fetch"}
+READ_ONLY_TOOLS: set[str] = {"read_file", "list_directory", "web_search", "web_fetch"}
 
 
 class PlanModeHook(ToolHook):
-    def __init__(self, enabled: bool = False):
-        self.enabled = enabled
+    def __init__(self, enabled: bool = False) -> None:
+        self.enabled: bool = enabled
 
-    def before(self, tool_name: str, args: dict) -> HookResult:
+    def before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
         if not self.enabled or tool_name in READ_ONLY_TOOLS:
             return HookResult(HookDecision.ALLOW)
         return HookResult(HookDecision.DENY, reason="plan mode: read-only",
@@ -123,11 +122,11 @@ class PlanModeHook(ToolHook):
 
 
 class AskModeHook(ToolHook):
-    def __init__(self, enabled: bool = False, run_dir: str = ""):
-        self.enabled = enabled
-        self.run_dir = run_dir
+    def __init__(self, enabled: bool = False, run_dir: str = "") -> None:
+        self.enabled: bool = enabled
+        self.run_dir: str = run_dir
 
-    def before(self, tool_name: str, args: dict) -> HookResult:
+    def before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
         if not self.enabled or tool_name in READ_ONLY_TOOLS:
             return HookResult(HookDecision.ALLOW)
         return HookResult(HookDecision.ASK, call_id=secrets.token_hex(8), detail=f"needs approval: {tool_name}")
@@ -137,14 +136,14 @@ class AskModeHook(ToolHook):
 
 
 class HookPipeline:
-    def __init__(self):
+    def __init__(self) -> None:
         self._hooks: list[ToolHook] = []
-        self._audit: list[dict] = []
+        self._audit: list[dict[str, Any]] = []
 
-    def register(self, hook: ToolHook):
+    def register(self, hook: ToolHook) -> None:
         self._hooks.append(hook)
 
-    def run_before(self, tool_name: str, args: dict) -> HookResult:
+    def run_before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
         for hook in self._hooks:
             result = hook.before(tool_name, args)
             self._audit.append({"hook": hook.name, "tool": tool_name, "decision": result.decision.value, "ts": time.time()})
@@ -157,15 +156,17 @@ class HookPipeline:
 
 
 class ToolCall:
-    def __init__(self, name: str, args: dict, id: str):
-        self.name = name; self.args = args; self.id = id
+    def __init__(self, name: str, args: dict[str, Any], id: str) -> None:
+        self.name: str = name
+        self.args: dict[str, Any] = args
+        self.id: str = id
 
 
 class ToolExecutor:
-    def __init__(self, tools: list, max_retries: int = 2, hooks: HookPipeline | None = None):
-        self._tools = {t.name: t for t in tools}
-        self.max_retries = max_retries
-        self.hooks = hooks or HookPipeline()
+    def __init__(self, tools: list[ToolInfo], max_retries: int = 2, hooks: HookPipeline | None = None) -> None:
+        self._tools: dict[str, ToolInfo] = {t.name: t for t in tools}
+        self.max_retries: int = max_retries
+        self.hooks: HookPipeline = hooks or HookPipeline()
 
     def parse_calls(self, message: AIMessage) -> list[ToolCall]:
         if not hasattr(message, "tool_calls") or not message.tool_calls:
@@ -194,6 +195,7 @@ class ToolExecutor:
         tool = self._tools.get(call.name)
         if not tool:
             return f"Tool '{call.name}' not found. Available: {list(self._tools.keys())}"
+        last_error: str = ""
         for attempt in range(1 + self.max_retries):
             try:
                 if attempt > 0:
@@ -213,6 +215,7 @@ class ToolExecutor:
         if not tool:
             return f"Tool '{call.name}' not found. Available: {list(self._tools.keys())}"
         fn = tool._info.get("func") if hasattr(tool, "_info") else None
+        last_error: str = ""
         for attempt in range(1 + self.max_retries):
             try:
                 if attempt > 0:
@@ -262,7 +265,7 @@ class ToolExecutor:
         return [ToolMessage(content=self.execute(c), tool_call_id=c.id, name=c.name)
                 for c in self.parse_calls(message)]
 
-    def has_tool_calls(self, message) -> bool:
+    def has_tool_calls(self, message: AIMessage) -> bool:
         return isinstance(message, AIMessage) and bool(getattr(message, "tool_calls", None))
 
 

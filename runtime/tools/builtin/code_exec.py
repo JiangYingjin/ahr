@@ -1,16 +1,18 @@
 """代码执行工具：在沙箱工作区中执行 shell/Python 命令。"""
 
+from __future__ import annotations
+
 import os
 import subprocess
 from pathlib import Path
-from typing import Optional
-from runtime.core.types import tool
 
-WORKSPACE = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
+from runtime.core.types import tool, ToolInfo
+
+WORKSPACE: str = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
 
 
 @tool
-def run_bash(command: str, timeout: Optional[int] = None, cwd: Optional[str] = None) -> str:
+def run_bash(command: str, timeout: int | None = None, cwd: str | None = None) -> str:
     """Execute a shell command in the sandbox workspace.
     Warning: dangerous commands are blocked by DenyListHook.
 
@@ -21,14 +23,14 @@ def run_bash(command: str, timeout: Optional[int] = None, cwd: Optional[str] = N
     """
     os.makedirs(WORKSPACE, exist_ok=True)
     try:
-        timeout_val = int(timeout) if timeout is not None else 30
-        result = subprocess.run(
+        timeout_val: int = int(timeout) if timeout is not None else 30
+        result: subprocess.CompletedProcess[str] = subprocess.run(
             ["bash", "-c", command],
             capture_output=True, text=True,
             timeout=timeout_val,
             cwd=cwd or WORKSPACE,
         )
-        output = ""
+        output: str = ""
         if result.stdout:
             output += f"stdout:\n{result.stdout}"
         if result.stderr:
@@ -40,5 +42,5 @@ def run_bash(command: str, timeout: Optional[int] = None, cwd: Optional[str] = N
         return f"Error: {e}"
 
 
-run_python = run_bash
+run_python: ToolInfo = run_bash
 """Alias for backward compatibility: examples import run_python."""

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import warnings
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 from runtime.core.types import BaseMessage, HumanMessage, SystemMessage
 
@@ -21,9 +21,15 @@ class BudgetConfig:
     system_prompt_tokens: int = 500
 
 
+@dataclass
+class TruncationConfig:
+    max_tool_output: int = 10_000
+    max_total_tokens: int = 128_000
+
+
 class TokenBudget:
-    def __init__(self, config: BudgetConfig | None = None):
-        self.config = config or BudgetConfig()
+    def __init__(self, config: BudgetConfig | None = None) -> None:
+        self.config: BudgetConfig = config or BudgetConfig()
 
     def remaining(self, messages: list[BaseMessage]) -> int:
         return self.config.max_tokens - self._count(messages) - self.config.reserve_response
@@ -61,9 +67,9 @@ class TokenBudget:
 
 
 class SlidingWindow:
-    def __init__(self, keep_last: int = 30, keep_system: bool = True):
-        self.keep_last = keep_last
-        self.keep_system = keep_system
+    def __init__(self, keep_last: int = 30, keep_system: bool = True) -> None:
+        self.keep_last: int = keep_last
+        self.keep_system: bool = keep_system
 
     def apply(self, messages: list[BaseMessage]) -> list[BaseMessage]:
         if len(messages) <= self.keep_last:
@@ -75,11 +81,11 @@ class SlidingWindow:
 
 
 class DropToolOutputWindow:
-    def __init__(self, keep_last_tool_results: int = 5):
-        self.keep_last_tool_results = keep_last_tool_results
+    def __init__(self, keep_last_tool_results: int = 5) -> None:
+        self.keep_last_tool_results: int = keep_last_tool_results
 
     def apply(self, messages: list[BaseMessage]) -> list[BaseMessage]:
-        result = []
+        result: list[BaseMessage] = []
         tool_count = 0
         for m in reversed(messages):
             if getattr(m, "type", "") == "tool":
@@ -97,11 +103,11 @@ class DropToolOutputWindow:
 
 
 class SummarizeWindow:
-    def __init__(self, llm: Any, summarize_after: int = 20):
-        self.llm = llm
-        self.summarize_after = summarize_after
+    def __init__(self, llm: Any, summarize_after: int = 20) -> None:
+        self.llm: Any = llm
+        self.summarize_after: int = summarize_after
         self._cached_summary: str | None = None
-        self._pending_summary: asyncio.Task | None = None
+        self._pending_summary: asyncio.Task[Any] | None = None
 
     def apply(self, messages: list[BaseMessage]) -> list[BaseMessage]:
         if len(messages) <= self.summarize_after:
@@ -109,7 +115,7 @@ class SummarizeWindow:
         summary = self._cached_summary or "[Context summarized]"
         return [messages[0], HumanMessage(content=f"[Context summary]\n{summary}")] + messages[-(self.summarize_after - 2):]
 
-    def schedule(self, messages: list[BaseMessage]):
+    def schedule(self, messages: list[BaseMessage]) -> None:
         if len(messages) <= self.summarize_after:
             return
         to_summarize = messages[1:-(self.summarize_after - 2)]
@@ -120,7 +126,7 @@ class SummarizeWindow:
             except RuntimeError:
                 pass
 
-    async def _summarize_async(self, messages: list[BaseMessage]):
+    async def _summarize_async(self, messages: list[BaseMessage]) -> None:
         conversation = [f"[{m.type}]: {m.content[:500] if isinstance(m.content, str) else str(m.content)[:500]}" for m in messages]
         prompt = ("You are a context compression engine. Summarize the following conversation turns "
                   "for an AI agent that will continue from this point.\n\n"
@@ -142,15 +148,15 @@ class SummarizeWindow:
 
 class ContextManager:
     def __init__(self, max_tokens: int = 128_000, strategy: str = "sliding_window",
-                 keep_last: int = 30, llm: Any = None):
-        self.max_tokens = max_tokens
-        self.strategy = strategy
-        self.budget = TokenBudget(BudgetConfig(max_tokens=max_tokens))
-        self._sliding = SlidingWindow(keep_last=keep_last)
-        self._summarize = SummarizeWindow(llm=llm) if llm else None
-        self._drop_tool = DropToolOutputWindow()
+                 keep_last: int = 30, llm: Any = None) -> None:
+        self.max_tokens: int = max_tokens
+        self.strategy: str = strategy
+        self.budget: TokenBudget = TokenBudget(BudgetConfig(max_tokens=max_tokens))
+        self._sliding: SlidingWindow = SlidingWindow(keep_last=keep_last)
+        self._summarize: SummarizeWindow | None = SummarizeWindow(llm=llm) if llm else None
+        self._drop_tool: DropToolOutputWindow = DropToolOutputWindow()
 
-    def schedule_summarize(self, messages: list[BaseMessage]):
+    def schedule_summarize(self, messages: list[BaseMessage]) -> None:
         if self._summarize and self.strategy == "summarize_old":
             self._summarize.schedule(messages)
 
@@ -175,6 +181,6 @@ class ContextManager:
 
 
 __all__ = [
-    "ContextManager", "TokenBudget", "BudgetConfig",
+    "ContextManager", "TokenBudget", "BudgetConfig", "TruncationConfig",
     "SlidingWindow", "SummarizeWindow", "DropToolOutputWindow",
 ]

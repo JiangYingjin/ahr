@@ -4,23 +4,25 @@
 接口重放 — 不需要实际的 LLM 调用。
 """
 
+from __future__ import annotations
+
 import json
 from pathlib import Path
-from typing import AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional
 
-from runtime.core.types import AIMessageChunk
+from runtime.core.types import AIMessageChunk, BaseMessage
 
 
 class MockChatModel:
-    def __init__(self, responses: list[dict]):
-        self._responses = responses
-        self._idx = 0
-        self._tools: Optional[list[dict]] = None
-        self._last_timing: dict = {}
-        self._last_usage: dict = {}
+    def __init__(self, responses: list[dict[str, Any]]) -> None:
+        self._responses: list[dict[str, Any]] = responses
+        self._idx: int = 0
+        self._tools: list[dict[str, Any]] | None = None
+        self._last_timing: dict[str, Any] = {}
+        self._last_usage: dict[str, Any] = {}
 
     @classmethod
-    def from_events(cls, events: list[dict], thread_id: str = "main") -> "MockChatModel":
+    def from_events(cls, events: list[dict[str, Any]], thread_id: str = "main") -> MockChatModel:
         """从事件列表构建 MockChatModel，筛选指定 thread_id 的 llm_response 事件。"""
         return cls([
             e for e in events
@@ -28,17 +30,17 @@ class MockChatModel:
         ])
 
     @classmethod
-    def from_jsonl(cls, path: str, thread_id: str = "main") -> "MockChatModel":
+    def from_jsonl(cls, path: str, thread_id: str = "main") -> MockChatModel:
         """从 JSONL 文件直接加载事件并构建 MockChatModel。"""
         from runtime.events.recorder import load_events
         return cls.from_events(load_events(path), thread_id)
 
-    def with_tools(self, tools: list) -> "MockChatModel":
+    def with_tools(self, tools: list[dict[str, Any]]) -> MockChatModel:
         """绑定工具列表（兼容 ChatModel 接口）。"""
         self._tools = tools
         return self
 
-    async def astream(self, messages: list) -> AsyncIterator[AIMessageChunk]:
+    async def astream(self, messages: list[BaseMessage]) -> AsyncIterator[AIMessageChunk]:
         """模拟流式响应：按索引从记录中依次返回 AIMessageChunk。"""
         if self._idx >= len(self._responses):
             yield AIMessageChunk(content="[replay exhausted]")

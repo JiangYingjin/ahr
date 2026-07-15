@@ -5,14 +5,15 @@
   HTTP:  POST 请求到服务器端点，支持 SSE 流式响应
 """
 
+from __future__ import annotations
+
 import asyncio
 import json
 import os
-import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import httpx
 
@@ -31,20 +32,20 @@ class MCPToolSchema:
     """MCP 工具模式定义。"""
     name: str
     description: str
-    input_schema: dict = field(default_factory=dict)
+    input_schema: dict[str, Any] = field(default_factory=dict)
 
 
 class MCPClient:
     """协议层 MCP 客户端。通过 stdio 使用 JSON-RPC 2.0 通信。"""
 
-    def __init__(self, server: MCPServerInfo):
+    def __init__(self, server: MCPServerInfo) -> None:
         """初始化 MCP 客户端。"""
-        self.server = server
-        self._process: Optional[asyncio.subprocess.Process] = None
-        self._req_id = 0
-        self._tools_cache: Optional[list[MCPToolSchema]] = None
+        self.server: MCPServerInfo = server
+        self._process: asyncio.subprocess.Process | None = None
+        self._req_id: int = 0
+        self._tools_cache: list[MCPToolSchema] | None = None
 
-    async def connect(self):
+    async def connect(self) -> None:
         """启动子进程连接到 MCP 服务器。"""
         self._process = await asyncio.create_subprocess_exec(
             self.server.command,
@@ -54,27 +55,27 @@ class MCPClient:
             stderr=asyncio.subprocess.PIPE,
         )
 
-    async def _send_request(self, method: str, params: dict = None) -> dict:
+    async def _send_request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """发送 JSON-RPC 2.0 请求并等待响应。"""
         self._req_id += 1
-        request = {
+        request: dict[str, Any] = {
             "jsonrpc": "2.0",
             "id": self._req_id,
             "method": method,
             "params": params or {},
         }
-        payload = json.dumps(request) + "\n"
+        payload: str = json.dumps(request) + "\n"
         self._process.stdin.write(payload.encode())
         await self._process.stdin.drain()
 
-        line = await asyncio.wait_for(
+        line: bytes = await asyncio.wait_for(
             self._process.stdout.readline(),
             timeout=30.0,
         )
-        raw = line.decode().strip()
+        raw: str = line.decode().strip()
         if not raw:
             raise ConnectionError(f"MCP server {self.server.name} closed connection")
-        response = json.loads(raw)
+        response: dict[str, Any] = json.loads(raw)
         if "error" in response:
             raise RuntimeError(f"MCP error [{method}]: {response['error']}")
         return response.get("result", {})
@@ -83,8 +84,8 @@ class MCPClient:
         """列出 MCP 服务器提供的所有工具。"""
         if self._tools_cache is not None:
             return self._tools_cache
-        result = await self._send_request("tools/list")
-        tools = []
+        result: dict[str, Any] = await self._send_request("tools/list")
+        tools: list[MCPToolSchema] = []
         for t in result.get("tools", []):
             tools.append(MCPToolSchema(
                 name=t["name"],
@@ -94,18 +95,18 @@ class MCPClient:
         self._tools_cache = tools
         return tools
 
-    async def call_tool(self, name: str, arguments: dict = None) -> Any:
+    async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> str:
         """调用 MCP 工具并返回结果。"""
-        result = await self._send_request("tools/call", {
+        result: dict[str, Any] = await self._send_request("tools/call", {
             "name": name,
             "arguments": arguments or {},
         })
-        content = result.get("content", [])
+        content: list[dict[str, Any]] = result.get("content", [])
         return "\n".join(
             c.get("text", "") for c in content if c.get("type") == "text"
         )
 
-    async def close(self):
+    async def close(self) -> None:
         """关闭 MCP 连接。"""
         if self._process:
             self._process.stdin.close()
@@ -127,32 +128,32 @@ class MCPHTTPClient:
     以避免启动时重复 HTTP 往返。
     """
 
-    def __init__(self, name: str, url: str, api_key: str = ""):
+    def __init__(self, name: str, url: str, api_key: str = "") -> None:
         """初始化 HTTP MCP 客户端。"""
-        self.name = name
-        self.url = url
-        self.api_key = api_key
-        self._req_id = 0
-        self._tools_cache: Optional[list[MCPToolSchema]] = None
-        self._cache_dir = Path(os.environ.get("MCP_CACHE_DIR", Path.home() / ".cache" / "agent-harness"))
-        self._cache_file = self._cache_dir / f"mcp_{name}_tools.json"
+        self.name: str = name
+        self.url: str = url
+        self.api_key: str = api_key
+        self._req_id: int = 0
+        self._tools_cache: list[MCPToolSchema] | None = None
+        self._cache_dir: Path = Path(os.environ.get("MCP_CACHE_DIR", str(Path.home() / ".cache" / "agent-harness")))
+        self._cache_file: Path = self._cache_dir / f"mcp_{name}_tools.json"
 
-    async def connect(self):
+    async def connect(self) -> None:
         pass  # HTTP 无状态，无需持久连接
 
-    def _load_cache(self) -> Optional[list[MCPToolSchema]]:
+    def _load_cache(self) -> list[MCPToolSchema] | None:
         """从磁盘加载缓存的工具模式（1 小时内有效）。"""
         try:
             if not self._cache_file.exists():
                 return None
-            data = json.loads(self._cache_file.read_text())
+            data: dict[str, Any] = json.loads(self._cache_file.read_text())
             if time.time() - data.get("ts", 0) > 3600:
                 return None
             return [MCPToolSchema(**t) for t in data["tools"]]
         except Exception:
             return None
 
-    def _save_cache(self, tools: list[MCPToolSchema]):
+    def _save_cache(self, tools: list[MCPToolSchema]) -> None:
         """将工具模式缓存到磁盘。"""
         try:
             self._cache_dir.mkdir(parents=True, exist_ok=True)
@@ -165,25 +166,25 @@ class MCPHTTPClient:
         except Exception:
             pass
 
-    async def _send_request(self, method: str, params: dict = None) -> dict:
+    async def _send_request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """发送 JSON-RPC 2.0 HTTP 请求。"""
         self._req_id += 1
-        request = {"jsonrpc": "2.0", "id": self._req_id, "method": method, "params": params or {}}
-        headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+        request: dict[str, Any] = {"jsonrpc": "2.0", "id": self._req_id, "method": method, "params": params or {}}
+        headers: dict[str, str] = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         async with httpx.AsyncClient(timeout=30) as client:
-            resp = await client.post(self.url, json=request, headers=headers)
+            resp: httpx.Response = await client.post(self.url, json=request, headers=headers)
         if resp.status_code != 200:
             raise ConnectionError(f"MCP HTTP {self.name}: status {resp.status_code}")
         for line in resp.text.split("\n"):
             if line.startswith("data: "):
-                data = json.loads(line[6:])
-                result = data.get("result", data)
+                data: dict[str, Any] = json.loads(line[6:])
+                result: dict[str, Any] = data.get("result", data)
                 if "error" in result:
                     raise RuntimeError(f"MCP error [{method}]: {result['error']}")
                 return result
-        body = resp.json()
+        body: dict[str, Any] = resp.json()
         if "error" in body:
             raise RuntimeError(f"MCP error [{method}]: {body['error']}")
         return body.get("result", body)
@@ -192,12 +193,12 @@ class MCPHTTPClient:
         """列出 HTTP MCP 服务器的工具。"""
         if self._tools_cache is not None:
             return self._tools_cache
-        cached = self._load_cache()
+        cached: list[MCPToolSchema] | None = self._load_cache()
         if cached:
             self._tools_cache = cached
             return cached
-        result = await self._send_request("tools/list")
-        tools = []
+        result: dict[str, Any] = await self._send_request("tools/list")
+        tools: list[MCPToolSchema] = []
         for t in result.get("tools", []):
             tools.append(MCPToolSchema(
                 name=t["name"],
@@ -208,13 +209,13 @@ class MCPHTTPClient:
         self._save_cache(tools)
         return tools
 
-    async def call_tool(self, name: str, arguments: dict = None) -> str:
+    async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> str:
         """通过 HTTP 调用 MCP 工具。"""
-        result = await self._send_request("tools/call", {"name": name, "arguments": arguments or {}})
-        content = result.get("content", [])
+        result: dict[str, Any] = await self._send_request("tools/call", {"name": name, "arguments": arguments or {}})
+        content: list[dict[str, Any]] = result.get("content", [])
         return "\n".join(c.get("text", "") for c in content if c.get("type") == "text")
 
-    async def close(self):
+    async def close(self) -> None:
         pass
 
     def is_connected(self) -> bool:
@@ -224,19 +225,19 @@ class MCPHTTPClient:
 class MCPClientManager:
     """管理多个 MCP 服务器连接，提供统一的工具访问。"""
 
-    def __init__(self):
+    def __init__(self) -> None:
         """初始化 MCP 客户端管理器。"""
         self._clients: dict[str, MCPClient | MCPHTTPClient] = {}
         self._tool_to_server: dict[str, str] = {}
 
-    def add_server(self, name: str, transport: str = "stdio", command: str = "", args: list[str] = None, url: str = "", api_key: str = ""):
+    def add_server(self, name: str, transport: str = "stdio", command: str = "", args: list[str] | None = None, url: str = "", api_key: str = "") -> None:
         """添加一个 MCP 服务器配置。"""
         if transport == "http":
             self._clients[name] = MCPHTTPClient(name=name, url=url, api_key=api_key)
         else:
             self._clients[name] = MCPClient(MCPServerInfo(name=name, command=command, args=args or []))
 
-    async def connect_all(self):
+    async def connect_all(self) -> None:
         """连接所有已注册的 MCP 服务器。"""
         for name, client in self._clients.items():
             try:
@@ -246,10 +247,10 @@ class MCPClientManager:
 
     async def discover_all_tools(self) -> list[MCPToolSchema]:
         """发现所有 MCP 服务器提供的工具。"""
-        all_tools = []
+        all_tools: list[MCPToolSchema] = []
         for server_name, client in self._clients.items():
             try:
-                tools = await client.list_tools()
+                tools: list[MCPToolSchema] = await client.list_tools()
                 for t in tools:
                     self._tool_to_server[t.name] = server_name
                 all_tools.extend(tools)
@@ -257,12 +258,12 @@ class MCPClientManager:
                 print(f"Warning: failed to discover tools from {server_name}: {e}")
         return all_tools
 
-    async def call_tool(self, name: str, arguments: dict = None) -> str:
+    async def call_tool(self, name: str, arguments: dict[str, Any] | None = None) -> str:
         """调用指定工具。"""
-        server_name = self._tool_to_server.get(name)
+        server_name: str | None = self._tool_to_server.get(name)
         if not server_name:
             return f"Error: tool '{name}' not found on any MCP server"
-        client = self._clients[server_name]
+        client: MCPClient | MCPHTTPClient = self._clients[server_name]
         try:
             return await client.call_tool(name, arguments)
         except Exception as e:
@@ -273,7 +274,7 @@ class MCPClientManager:
         await self.connect_all()
         return await self.discover_all_tools()
 
-    async def close_all(self):
+    async def close_all(self) -> None:
         """关闭所有 MCP 服务器连接。"""
         for client in self._clients.values():
             await client.close()

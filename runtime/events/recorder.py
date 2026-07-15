@@ -4,13 +4,15 @@ EventRecorder：写入具有自动递增 (thread_id, seq) 的事件
 reconstruct_state：从事件中为任意线程重建 (messages, state)
 """
 
+from __future__ import annotations
+
 import json
 import os
 import threading
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from runtime.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from runtime.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
@@ -18,24 +20,25 @@ from runtime.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage
 
 @dataclass
 class ReconstructedSession:
-    messages: list
-    state: dict
-    pending_tool_calls: list[dict]
+    messages: list[BaseMessage]
+    state: dict[str, Any]
+    pending_tool_calls: list[dict[str, Any]]
     thread_seqs: dict[str, int]
 
 
 class EventRecorder:
     """写入具有每个线程自动递增序号的事件。"""
 
-    def __init__(self, path: str, flush_interval: int = 50):
-        self.path = path
-        self._flush_interval = flush_interval
+    def __init__(self, path: str, flush_interval: int = 50) -> None:
+        self.path: str = path
+        self._flush_interval: int = flush_interval
         self._seq: dict[str, int] = defaultdict(int)
-        self._count = 0
+        self._count: int = 0
         self._buf: list[str] = []
         self._lock = threading.Lock()
+        self._f: Any = None
 
-    def record(self, event: Event, thread_id: str = "main"):
+    def record(self, event: Event, thread_id: str = "main") -> None:
         """记录一个类型化事件，自动添加线程 ID 和序号。"""
         with self._lock:
             self._seq[thread_id] += 1
@@ -46,7 +49,7 @@ class EventRecorder:
             if self._count % self._flush_interval == 0:
                 self.flush()
 
-    def record_raw(self, event_type: str, data: dict, thread_id: str = "main"):
+    def record_raw(self, event_type: str, data: dict[str, Any], thread_id: str = "main") -> None:
         """从原始字典记录事件（无类型化 Event）。
         由子 agent 的 event_sink 使用，避免跨包导入。线程安全。"""
         with self._lock:
@@ -62,7 +65,7 @@ class EventRecorder:
             if self._count % self._flush_interval == 0:
                 self.flush()
 
-    def flush(self):
+    def flush(self) -> None:
         """将缓冲区事件写入磁盘并同步。"""
         if self._buf and self._f:
             self._f.write("\n".join(self._buf) + "\n")
@@ -75,7 +78,7 @@ class EventRecorder:
         """已记录的事件总数。"""
         return self._count
 
-    def __enter__(self):
+    def __enter__(self) -> EventRecorder:
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.path, "a", encoding="utf-8")
         self._seq = self._scan_existing()
@@ -101,13 +104,13 @@ class EventRecorder:
             pass
         return seq
 
-    def __exit__(self, *args):
+    def __exit__(self, *args: Any) -> None:
         self.flush()
         if self._f:
             self._f.close()
 
 
-def load_events(path: str) -> list[dict]:
+def load_events(path: str) -> list[dict[str, Any]]:
     """从 JSONL 文件读取所有事件。"""
     events = []
     with open(path) as f:
@@ -118,14 +121,14 @@ def load_events(path: str) -> list[dict]:
     return events
 
 
-def thread_events(events: list[dict], thread_id: str = "main") -> list[dict]:
+def thread_events(events: list[dict[str, Any]], thread_id: str = "main") -> list[dict[str, Any]]:
     """筛选特定线程的事件，按序号排序。"""
     es = [e for e in events if e.get("thread_id", "main") == thread_id]
     es.sort(key=lambda e: e.get("seq", 0))
     return es
 
 
-def detect_pending_tool_calls(events: list[dict]) -> list[dict]:
+def detect_pending_tool_calls(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """扫描 llm_response 事件中缺少匹配 tool_result 的 tool_calls。"""
     tool_result_ids = {
         e.get("tool_call_id")
@@ -143,7 +146,7 @@ def detect_pending_tool_calls(events: list[dict]) -> list[dict]:
     return pending
 
 
-def strip_orphan_tool_results(events: list[dict]) -> list[dict]:
+def strip_orphan_tool_results(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """移除没有对应 tool_call 的 tool_result 事件。"""
     tool_call_ids = {
         tc.get("id")
@@ -157,7 +160,7 @@ def strip_orphan_tool_results(events: list[dict]) -> list[dict]:
     ]
 
 
-def verify_thread_seqs(events: list[dict]) -> bool:
+def verify_thread_seqs(events: list[dict[str, Any]]) -> bool:
     """检查每个线程的 seq 严格递增。"""
     threads: dict[str, int] = {}
     for e in sorted(events, key=lambda x: (x.get("thread_id", "main"), x.get("seq", 0))):
@@ -169,8 +172,8 @@ def verify_thread_seqs(events: list[dict]) -> bool:
     return True
 
 
-def _accumulate_messages(events: list[dict], thread_id: str = "main",
-                         up_to_seq: Optional[int] = None) -> list[BaseMessage]:
+def _accumulate_messages(events: list[dict[str, Any]], thread_id: str = "main",
+                         up_to_seq: int | None = None) -> list[BaseMessage]:
     """从事件重建消息列表（不含 tool_call 剥离逻辑）。"""
     messages: list[BaseMessage] = []
     for e in thread_events(events, thread_id):
@@ -202,8 +205,8 @@ def _accumulate_messages(events: list[dict], thread_id: str = "main",
     return messages
 
 
-def _accumulate_state(events: list[dict], thread_id: str = "main",
-                      up_to_seq: Optional[int] = None) -> dict:
+def _accumulate_state(events: list[dict[str, Any]], thread_id: str = "main",
+                      up_to_seq: int | None = None) -> dict[str, Any]:
     """从事件累积 llm 调用状态。"""
     state = {"llm_calls": 0, "total_tokens": 0, "tool_calls": 0,
              "errors": [], "tool_results": []}
@@ -231,7 +234,7 @@ def _accumulate_state(events: list[dict], thread_id: str = "main",
     return state
 
 
-def _calc_thread_seqs(events: list[dict]) -> dict[str, int]:
+def _calc_thread_seqs(events: list[dict[str, Any]]) -> dict[str, int]:
     """计算每个线程的最大 seq。"""
     seqs: dict[str, int] = {}
     for e in events:
@@ -242,8 +245,8 @@ def _calc_thread_seqs(events: list[dict]) -> dict[str, int]:
     return seqs
 
 
-def reconstruct_state(events: list[dict], thread_id: str = "main",
-                      up_to_seq: Optional[int] = None) -> ReconstructedSession:
+def reconstruct_state(events: list[dict[str, Any]], thread_id: str = "main",
+                      up_to_seq: int | None = None) -> ReconstructedSession:
     """从事件为给定线程重建 ReconstructedSession。
 
     先剥离孤立的 tool_result 事件，再重建消息、状态和待处理 tool_calls。

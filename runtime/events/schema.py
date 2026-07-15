@@ -11,8 +11,11 @@
 以及 run meta 中的 event_version 用于前向兼容。
 """
 
+from __future__ import annotations
+
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
+from typing import Any
 
 
 _LOCAL_TZ = datetime.now().astimezone().tzinfo
@@ -31,11 +34,11 @@ class Event:
     seq: int = 0
     ts: str = ""
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.ts:
             self.ts = _now()
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         """将事件转为字典，排除 None 和空字符串字段。"""
         return {k: v for k, v in asdict(self).items() if v is not None and v != ""}
 

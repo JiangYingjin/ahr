@@ -1,12 +1,14 @@
 """文件操作工具：在沙箱工作区中读/写/列出文件。"""
 
+from __future__ import annotations
+
 import os
 from pathlib import Path
 
 from runtime.core.types import tool
 from runtime.guardrails import is_config_protected
 
-WORKSPACE = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
+WORKSPACE: str = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
 
 
 def _safe_workspace() -> str:
@@ -15,8 +17,8 @@ def _safe_workspace() -> str:
 
 
 def _safe_path(path: str) -> tuple[str, str | None]:
-    workspace = _safe_workspace()
-    abs_path = os.path.abspath(os.path.join(workspace, path))
+    workspace: str = _safe_workspace()
+    abs_path: str = os.path.abspath(os.path.join(workspace, path))
     if not abs_path.startswith(workspace):
         return abs_path, f"Error: path must be relative to workspace ({WORKSPACE})"
     return abs_path, None
@@ -29,7 +31,7 @@ def read_file(path: str) -> str:
     Args:
         path: Absolute path (e.g. /etc/hostname) or path relative to workspace.
     """
-    abs_path = os.path.abspath(path) if path.startswith("/") else os.path.abspath(os.path.join(_safe_workspace(), path))
+    abs_path: str = os.path.abspath(path) if path.startswith("/") else os.path.abspath(os.path.join(_safe_workspace(), path))
     if not os.path.exists(abs_path):
         return f"Error: file not found: {path}"
     if not os.access(abs_path, os.R_OK):
@@ -46,6 +48,8 @@ def write_file(path: str, content: str) -> str:
         path: Path relative to workspace (absolute paths denied for security).
         content: Text content to write.
     """
+    abs_path: str
+    err: str | None
     abs_path, err = _safe_path(path)
     if err:
         return err
@@ -64,6 +68,8 @@ def list_directory(path: str = "") -> list[str]:
     Args:
         path: Directory path relative to workspace (default: root).
     """
+    abs_path: str
+    err: str | None
     abs_path, err = _safe_path(path or ".")
     if err:
         return [err]
@@ -84,7 +90,7 @@ def edit_file(path: str, old_string: str, new_string: str) -> str:
         old_string: Exact text to find (must appear exactly once).
         new_string: Text to replace it with.
     """
-    abs_path = os.path.abspath(path) if path.startswith("/") else os.path.abspath(os.path.join(_safe_workspace(), path))
+    abs_path: str = os.path.abspath(path) if path.startswith("/") else os.path.abspath(os.path.join(_safe_workspace(), path))
     if not old_string:
         return "Error: old_string must not be empty"
     if is_config_protected(abs_path):
@@ -93,15 +99,15 @@ def edit_file(path: str, old_string: str, new_string: str) -> str:
         return f"Error: file not found: {path}"
     try:
         with open(abs_path) as f:
-            content = f.read()
+            content: str = f.read()
     except Exception as exc:
         return f"Error reading file: {exc}"
-    count = content.count(old_string)
+    count: int = content.count(old_string)
     if count == 0:
         return f"Error: old_string not found in {path}"
     if count > 1:
         return f"Error: old_string found {count} times in {path} — must be unique"
-    new_content = content.replace(old_string, new_string, 1)
+    new_content: str = content.replace(old_string, new_string, 1)
     try:
         with open(abs_path, "w") as f:
             f.write(new_content)

@@ -23,9 +23,9 @@ class WorkerEventSink:
 
     子 Agent 的事件通过此 sink 写入父 JSONL 的独立 thread_id 下。
     """
-    def __init__(self, sink: Callable, worker_id: str):
-        self._sink = sink
-        self._worker_id = worker_id
+    def __init__(self, sink: Callable[[str, dict[str, Any]], Any], worker_id: str) -> None:
+        self._sink: Callable[[str, dict[str, Any]], Any] = sink
+        self._worker_id: str = worker_id
 
     def record(self, event: Any, thread_id: str = "main") -> None:
         self._sink(self._worker_id, event.to_dict() if hasattr(event, "to_dict") else {})
