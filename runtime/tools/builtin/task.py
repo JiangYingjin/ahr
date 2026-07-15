@@ -1,7 +1,6 @@
 """委派执行工具：创建子 Agent 执行复杂子任务。"""
 from __future__ import annotations
 
-import contextvars
 import threading
 from typing import Any, Callable
 
@@ -19,14 +18,13 @@ SUBAGENT_SYSTEM_PROMPT: str = (
 
 _worker_counter: int = 0
 _worker_lock: threading.Lock = threading.Lock()
-_task_event_sink: contextvars.ContextVar[Callable[[str, dict[str, Any]], Any] | None] = (
-    contextvars.ContextVar("task_event_sink", default=None)
-)
+_event_sink: Callable[[str, dict[str, Any]], Any] | None = None
 
 
 def set_event_sink(sink: Callable[[str, dict[str, Any]], Any] | None) -> None:
     """设置运行时事件记录器。由 runner.py 在运行前调用。"""
-    _task_event_sink.set(sink)
+    global _event_sink
+    _event_sink = sink
 
 
 def make_task_tool(
@@ -49,7 +47,7 @@ def make_task_tool(
             _worker_counter += 1
             worker_id: str = f"worker_{_worker_counter}"
 
-        sink: Callable[[str, dict[str, Any]], Any] | None = event_sink or _task_event_sink.get()
+        sink: Callable[[str, dict[str, Any]], Any] | None = event_sink or _event_sink
         if sink:
             sink("session_init", {
                 "type": "session_init", "thread_id": worker_id,
