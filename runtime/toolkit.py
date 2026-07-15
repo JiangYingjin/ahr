@@ -175,12 +175,8 @@ class ToolExecutor:
                 for i, tc in enumerate(message.tool_calls)]
 
     def execute(self, call: ToolCall) -> str:
-        hook_result = self.hooks.run_before(call.name, call.args)
-        if hook_result.decision == HookDecision.DENY:
-            return f"[Denied] {hook_result.detail}"
-        if hook_result.decision == HookDecision.ASK:
-            return self._ask_and_wait(call, hook_result)
-        return self._run(call)
+        """同步执行（委派给 aexecute）。"""
+        return asyncio.run(self.aexecute(call))
 
     async def aexecute(self, call: ToolCall) -> str:
         """异步执行工具：async 工具直接 await，sync 工具 fallback to_thread。"""
