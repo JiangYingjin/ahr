@@ -21,7 +21,7 @@ LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "
 
 # ── Tee ──────────────────────────────────────────────────
 
-class Tee:
+class _Tee:
     def __init__(self, path: Path, append: bool = False):
         self._orig = sys.stdout
         self._f = open(path, "a" if append else "w", encoding="utf-8")
@@ -173,7 +173,7 @@ class AgentRunner:
             except (json.JSONDecodeError, OSError):
                 pass
 
-        tee = Tee(run_dir / "run.log")
+        tee = _Tee(run_dir / "run.log")
         print(f"  run:   {run_dir.name}", file=sys.__stdout__)
         print(f"  pid:   {os.getpid()}", file=sys.__stdout__)
         print(f"  jsonl: {events_path}", file=sys.__stdout__)
@@ -253,7 +253,7 @@ class AgentRunner:
         print(f"  resume {run_dir.name}  llm_calls={state.get('llm_calls', 0)}  (continue)" if not task
               else f"  resume {run_dir.name}  llm_calls={state.get('llm_calls', 0)}  msg=\"{task}\"")
 
-        tee = Tee(run_dir / "run.log", append=True)
+        tee = _Tee(run_dir / "run.log", append=True)
         with EventRecorder(str(events_path), flush_interval=5) as rec:
             old_stdout = sys.stdout
             sys.stdout = tee
