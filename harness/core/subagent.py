@@ -205,6 +205,7 @@ class SubagentRuntime:
                     "type": "llm_response", "content": getattr(response, "content", ""),
                     "tool_calls": tc, "usage": lu or {},
                     "model": getattr(self.llm, "model_name", ""),
+                    "generation_id": getattr(self.llm, "_last_timing", {}).get("generation_id", ""),
                     "duration_ms": round(elapsed, 1),
                     "ttft_ms": getattr(self.llm, "_last_timing", {}).get("ttft_ms", 0.0),
                     "tps": getattr(self.llm, "_last_timing", {}).get("tps", 0.0),

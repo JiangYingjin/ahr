@@ -130,6 +130,7 @@ class Agent:
                     rec.record(LLMResponse(
                         content=d.get("content", ""), tool_calls=d.get("tool_calls", []),
                         usage=d.get("usage", {}), model=d.get("model", ""),
+                        generation_id=d.get("generation_id", ""),
                         duration_ms=d.get("duration_ms", 0.0),
                         ttft_ms=d.get("ttft_ms", 0.0),
                         tps=d.get("tps", 0.0),
@@ -214,6 +215,7 @@ class Agent:
             # 立即构建 tc_list，流结束后立即可用
             timing = getattr(self.llm, "_last_timing", {})
             duration_ms = timing.get("total_duration_ms", 0.0)
+            gen_id = timing.get("generation_id", "")
             lu = getattr(self.llm, "_last_usage", {})
             if lu and lu.get("total_tokens", 0) > (usage.get("total_tokens", 0) or 0):
                 usage = dict(lu)
@@ -232,6 +234,7 @@ class Agent:
                 "tool_calls": tc_list,
                 "usage": usage,
                 "model": getattr(self.llm, "model_name", ""),
+                "generation_id": gen_id,
                 "duration_ms": round(duration_ms, 1),
                 "ttft_ms": timing.get("ttft_ms", 0.0),
                 "tps": timing.get("tps", 0.0),

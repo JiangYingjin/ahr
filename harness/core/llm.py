@@ -106,12 +106,14 @@ class ChatModel:
         """同步非流式调用。"""
         resp = self._request(messages, stream=False)
         self._last_usage = resp.get("usage", {})
+        self._last_timing["generation_id"] = resp.get("id", "")
         return self._parse_response(resp)
 
     async def ainvoke(self, messages: list) -> AIMessage:
         """异步非流式调用。"""
         resp = await self._arequest(messages, stream=False)
         self._last_usage = resp.get("usage", {})
+        self._last_timing["generation_id"] = resp.get("id", "")
         return self._parse_response(resp)
 
     # ── 流式 ──────────────────────────────────────────────────────────
@@ -179,6 +181,7 @@ class ChatModel:
         usage = {}
         usage_final = {}
         yielded = False
+        gen_id = ""
         async for raw in lines:
             line = raw.decode() if isinstance(raw, bytes) else raw
             line = line.strip()
@@ -190,6 +193,8 @@ class ChatModel:
                 chunk_data = json.loads(line[6:])
             except json.JSONDecodeError:
                 continue
+            if not gen_id:
+                gen_id = chunk_data.get("id", "")
             if "usage" in chunk_data:
                 u = chunk_data["usage"]
                 usage = u
@@ -223,6 +228,7 @@ class ChatModel:
             "tps": tps,
             "output_tokens": output_tokens,
             "total_chars": total_chars,
+            "generation_id": gen_id,
         }
 
     def _process_sse_chunks(self, chunks: list[dict], req_start: float | None = None) -> Iterator[AIMessageChunk]:
@@ -235,7 +241,10 @@ class ChatModel:
         usage = {}
         usage_final = {}
         yielded = False
+        gen_id = ""
         for chunk_data in chunks:
+            if not gen_id:
+                gen_id = chunk_data.get("id", "")
             if "usage" in chunk_data:
                 u = chunk_data["usage"]
                 usage = u
@@ -269,6 +278,7 @@ class ChatModel:
             "tps": tps,
             "output_tokens": output_tokens,
             "total_chars": total_chars,
+            "generation_id": gen_id,
         }
 
     def _delta_to_chunk(self, delta: dict) -> Optional[AIMessageChunk]:
