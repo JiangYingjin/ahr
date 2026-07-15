@@ -9,10 +9,10 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Optional
-from harness.core.types import AIMessage, HumanMessage, SystemMessage, ToolMessage, tool
-from harness.core.llm import ChatModel
-from harness.toolkit import ToolCall, ToolExecutor
-from harness.context import ContextManager
+from runtime.core.types import AIMessage, HumanMessage, SystemMessage, ToolMessage, tool
+from runtime.core.llm import ChatModel
+from runtime.toolkit import ToolCall, ToolExecutor
+from runtime.context import ContextManager
 
 
 @dataclass
@@ -20,7 +20,7 @@ class SubagentResult:
     """子 Agent 执行结果，包含输出、步数、token 用量和错误信息。"""
     task: str
     output: str
-    step_count: int
+    llm_calls: int
     total_tokens: int
     input_tokens: int = 0
     output_tokens: int = 0
@@ -72,7 +72,7 @@ class SubagentRuntime:
         try:
             result = await self._arun(task, recursion_limit)
         except Exception as e:
-            result = SubagentResult(task=task, output=str(e), step_count=0, total_tokens=0, error=str(e))
+            result = SubagentResult(task=task, output=str(e), llm_calls=0, total_tokens=0, error=str(e))
 
         for entry in (result.tool_log or []):
             yield "sub_tool_call", (entry["tool"], entry.get("args", {}))
@@ -93,7 +93,7 @@ class SubagentRuntime:
             )),
             HumanMessage(content=task),
         ]
-        step_count = 0
+        llm_calls = 0
         total_tokens = 0
         prompt_tokens = 0
         completion_tokens = 0
@@ -110,7 +110,7 @@ class SubagentRuntime:
         _first_event_time = _time.monotonic()
 
         for _ in range(recursion_limit):
-            step_count += 1
+            llm_calls += 1
             if self.context_manager:
                 messages = self.context_manager.trim_messages(messages)
 
@@ -162,7 +162,7 @@ class SubagentRuntime:
                         continue
                     return SubagentResult(
                         task=task, output=f"LLM error after {llm_retries + 1} retries: {e}",
-                        step_count=step_count, total_tokens=total_tokens,
+                            llm_calls=llm_calls, total_tokens=total_tokens,
                         cost=cost, tool_log=tool_log, thread_id=worker_id,
                         error=f"llm_retry_exhausted: {e}",
                     )
@@ -177,7 +177,7 @@ class SubagentRuntime:
                             continue
                         return SubagentResult(
                             task=task, output=(response.content or "")[:50000],
-                            step_count=step_count, total_tokens=total_tokens,
+                        llm_calls=llm_calls, total_tokens=total_tokens,
                             cost=cost, tool_log=tool_log, thread_id=worker_id,
                             error=f"llm_api_error: {(response.content or '')[:200]}",
                         )
@@ -224,7 +224,7 @@ class SubagentRuntime:
                 content = response.content if hasattr(response, "content") else str(response)
                 result = SubagentResult(
                     task=task, output=content,
-                    step_count=step_count, total_tokens=total_tokens,
+                    llm_calls=llm_calls, total_tokens=total_tokens,
                     input_tokens=input_tokens, output_tokens=output_tokens,
                     cost=cost, tool_log=tool_log, thread_id=worker_id,
                 )
@@ -265,7 +265,7 @@ class SubagentRuntime:
                     event_count += 1
 
         result = SubagentResult(
-            task=task, output="(reached recursion limit)", step_count=step_count,
+            task=task, output="(reached recursion limit)", llm_calls=llm_calls,
             total_tokens=total_tokens, cost=cost, tool_log=tool_log,
             error="recursion_limit_exceeded", thread_id=worker_id,
         )

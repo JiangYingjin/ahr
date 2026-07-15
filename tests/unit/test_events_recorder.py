@@ -3,9 +3,9 @@
 import json, tempfile
 from pathlib import Path
 
-from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from harness.events.recorder import EventRecorder, load_events, reconstruct_state
-from harness.core.types import HumanMessage, AIMessage, ToolMessage, SystemMessage
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
+from runtime.core.types import HumanMessage, AIMessage, ToolMessage, SystemMessage
 
 
 class TestEventRecorder:
@@ -38,7 +38,7 @@ class TestReconstruct:
             {"type": "agent_done", "thread_id": "main", "seq": 4, "events": 3, "tool_calls": 0, "total_tokens": 0},
         ]
         s = reconstruct_state(events)
-        assert s.state["step_count"] == 1
+        assert s.state["llm_calls"] == 1
         assert len(s.messages) >= 2
 
     def test_up_to_seq(self):
@@ -46,7 +46,7 @@ class TestReconstruct:
                   {"type": "user_message", "thread_id": "m", "seq": 2, "content": "hi"},
                   {"type": "llm_response", "thread_id": "m", "seq": 3, "content": "ok", "tool_calls": []}]
         s = reconstruct_state(events, thread_id="m", up_to_seq=3)
-        assert s.state["step_count"] == 0  # llm_response excluded (seq >= 3)
+        assert s.state["llm_calls"] == 0  # llm_response excluded (seq >= 3)
 
     def test_pending_tool_calls(self):
         events = [
@@ -71,7 +71,7 @@ class TestReconstruct:
 
 class TestMockChatModel:
     def test_from_events_and_astream(self):
-        from harness.events.checkpoint import MockChatModel
+        from runtime.events.checkpoint import MockChatModel
         m = MockChatModel([{"content": "hi", "tool_calls": []}])
         assert m.replay_count == 1
         import asyncio
@@ -79,7 +79,7 @@ class TestMockChatModel:
         assert "hi" in chunks[0]
 
     def test_exhausted(self):
-        from harness.events.checkpoint import MockChatModel
+        from runtime.events.checkpoint import MockChatModel
         m = MockChatModel([])
         assert m.replay_index == m.replay_count == 0
 

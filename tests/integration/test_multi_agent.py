@@ -1,8 +1,8 @@
 """Multi-agent: SubagentRuntime delegation — minimal unique behaviors."""
 
-from harness.core.subagent import SubagentRuntime, make_task_tool
-from harness.events.checkpoint import MockChatModel
-from harness.toolkit import ToolExecutor, ToolCall
+from runtime.core.subagent import SubagentRuntime, make_task_tool
+from runtime.events.checkpoint import MockChatModel
+from runtime.toolkit import ToolExecutor, ToolCall
 from tests.unit._tools import echo
 
 

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 
 
 # ── Event assertions ──────────────────────────────────────
@@ -212,18 +212,18 @@ def make_mock_llm_responses(responses: list[dict]) -> list[dict]:
 
 
 def build_mock_chat_model(responses: list[dict]):
-    from harness.events.checkpoint import MockChatModel
+    from runtime.events.checkpoint import MockChatModel
     return MockChatModel(responses)
 
 
 def run_with_mock(runner, task: str, responses: list[dict]) -> tuple[Path, list[dict]]:
     from ahr.factory import build_runtime
     from ahr.runner import new_run_dir, write_meta
-    from harness.core.subagent import SubagentRuntime, make_task_tool
-    from harness.context import ContextManager
-    from harness.tools.builtin.file_ops import read_file, write_file, list_directory
-    from harness.tools.builtin.code_exec import run_bash
-    from harness.toolkit import HookPipeline, DenyListHook, RateLimitHook
+    from runtime.core.subagent import SubagentRuntime, make_task_tool
+    from runtime.context import ContextManager
+    from runtime.tools.builtin.file_ops import read_file, write_file, list_directory
+    from runtime.tools.builtin.code_exec import run_bash
+    from runtime.toolkit import HookPipeline, DenyListHook, RateLimitHook
 
     mock = build_mock_chat_model(responses)
     runtime = build_runtime(llm_override=mock)

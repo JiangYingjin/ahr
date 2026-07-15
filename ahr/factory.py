@@ -11,15 +11,15 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from harness.core.agent import Agent
-from harness.core.llm import get_llm
-from harness.core.subagent import SubagentRuntime, make_task_tool
-from harness.context import ContextManager
-from harness.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
-from harness.tools.builtin.file_ops import read_file, write_file, list_directory, edit_file
-from harness.tools.builtin.code_exec import run_bash
-from harness.tools.builtin.web_search import web_search, web_fetch
-from harness.tools.mcp_client import MCPClientManager
+from runtime.core.agent import Agent
+from runtime.core.llm import get_llm
+from runtime.core.subagent import SubagentRuntime, make_task_tool
+from runtime.context import ContextManager
+from runtime.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
+from runtime.tools.builtin.file_ops import read_file, write_file, list_directory, edit_file
+from runtime.tools.builtin.code_exec import run_bash
+from runtime.tools.builtin.web_search import web_search, web_fetch
+from runtime.tools.mcp_client import MCPClientManager
 
 
 CACHE_DIR = Path(os.environ.get("AHR_CACHE_DIR", str(Path.home() / ".cache" / "ahr")))

@@ -1,8 +1,8 @@
 """edit_file tool: exact string replace, uniqueness check, path handling."""
 
 import pytest
-from harness.toolkit import ToolExecutor, ToolCall
-from harness.tools.builtin.file_ops import edit_file
+from runtime.toolkit import ToolExecutor, ToolCall
+from runtime.tools.builtin.file_ops import edit_file
 
 
 def test_edit_success(tmp_path):

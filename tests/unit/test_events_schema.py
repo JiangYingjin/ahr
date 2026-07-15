@@ -4,9 +4,9 @@ import json
 import os
 import tempfile
 
-from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from harness.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events, ReconstructedSession
-from harness.core.types import HumanMessage, AIMessage, ToolMessage, SystemMessage
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from runtime.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events, ReconstructedSession
+from runtime.core.types import HumanMessage, AIMessage, ToolMessage, SystemMessage
 
 
 # ── Schema ──────────────────────────────────────────────────────

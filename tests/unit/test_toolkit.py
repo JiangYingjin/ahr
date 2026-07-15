@@ -1,7 +1,7 @@
 """Tool system: ToolExecutor, hooks — each unique behavior tested exactly once."""
 
-from harness.core.types import AIMessage, ToolMessage, HumanMessage
-from harness.toolkit import ToolExecutor, ToolCall, HookDecision
+from runtime.core.types import AIMessage, ToolMessage, HumanMessage
+from runtime.toolkit import ToolExecutor, ToolCall, HookDecision
 from tests.unit._tools import echo, failing_tool
 
 
@@ -34,7 +34,7 @@ class TestToolExecutor:
 
 
 class TestDenyListHook:
-    from harness.toolkit import DenyListHook
+    from runtime.toolkit import DenyListHook
 
     def test_allows_safe(self):
         h = self.DenyListHook()
@@ -52,7 +52,7 @@ class TestDenyListHook:
 
 
 class TestRateLimitHook:
-    from harness.toolkit import RateLimitHook
+    from runtime.toolkit import RateLimitHook
 
     def test_under_limit(self):
         h = self.RateLimitHook(max_calls=3, window_sec=60)
@@ -75,7 +75,7 @@ class TestRateLimitHook:
 
 
 class TestPlanModeHook:
-    from harness.toolkit import PlanModeHook
+    from runtime.toolkit import PlanModeHook
 
     def test_read_only_allowed(self):
         h = self.PlanModeHook(enabled=True)
@@ -95,7 +95,7 @@ class TestPlanModeHook:
 
 
 class TestAskModeHook:
-    from harness.toolkit import AskModeHook
+    from runtime.toolkit import AskModeHook
 
     def test_asks_for_write(self):
         h = self.AskModeHook(enabled=True)
@@ -109,7 +109,7 @@ class TestAskModeHook:
 
 
 class TestHookPipeline:
-    from harness.toolkit import AskModeHook, DenyListHook, HookPipeline
+    from runtime.toolkit import AskModeHook, DenyListHook, HookPipeline
 
     def test_ask_shortcircuits(self):
         """Ask takes priority over Deny in the same pipeline."""
@@ -121,13 +121,13 @@ class TestHookPipeline:
 
 class TestToolExecutorEdge:
     def test_empty_toolset(self):
-        from harness.toolkit import ToolExecutor, ToolCall
+        from runtime.toolkit import ToolExecutor, ToolCall
         exe = ToolExecutor([])
         r = exe.execute(ToolCall(name="any", args={}, id="c0"))
         assert "not found" in r
 
     def test_hooks_integration(self):
-        from harness.toolkit import ToolExecutor, ToolCall, HookPipeline, DenyListHook, HookDecision
+        from runtime.toolkit import ToolExecutor, ToolCall, HookPipeline, DenyListHook, HookDecision
         from tests.unit._tools import echo
         pipe = HookPipeline()
         pipe.register(DenyListHook())

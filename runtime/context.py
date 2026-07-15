@@ -7,7 +7,7 @@ import warnings
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from harness.core.types import BaseMessage, HumanMessage, SystemMessage
+from runtime.core.types import BaseMessage, HumanMessage, SystemMessage
 
 
 # ── Token Budget ──────────────────────────────────────────

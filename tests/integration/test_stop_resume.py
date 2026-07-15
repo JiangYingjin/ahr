@@ -9,9 +9,9 @@ from tests.framework import assert_seq_monotonic
 
 class TestStopResumeIntegration:
     def test_resume_keeps_seq_contiguous(self, runner, tmp_path):
-        from harness.events.checkpoint import MockChatModel
-        from harness.events.schema import UserMessage
-        from harness.events.recorder import EventRecorder
+        from runtime.events.checkpoint import MockChatModel
+        from runtime.events.schema import UserMessage
+        from runtime.events.recorder import EventRecorder
         from ahr.factory import build_runtime
 
         mock = MockChatModel([{"content": "Step 1", "tool_calls": []}])
@@ -26,8 +26,8 @@ class TestStopResumeIntegration:
         assert_seq_monotonic(load_events_from(ep), "main")
 
     def test_resume_discards_pending(self, runner, tmp_path):
-        from harness.events.checkpoint import MockChatModel
-        from harness.events.recorder import load_events
+        from runtime.events.checkpoint import MockChatModel
+        from runtime.events.recorder import load_events
         ep = tmp_path / "pending.jsonl"
         events = [
             {"type": "session_init", "thread_id": "main", "seq": 1, "system_prompt": "", "tools": [], "model": "mock"},

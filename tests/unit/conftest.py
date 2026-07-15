@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from tests.unit._tools import echo, failing_tool, add
-from harness.toolkit import ToolExecutor
+from runtime.toolkit import ToolExecutor
 
 
 @pytest.fixture

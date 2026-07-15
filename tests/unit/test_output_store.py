@@ -1,4 +1,4 @@
-from harness.output_store import truncate
+from runtime.output_store import truncate
 
 
 def test_short_content_unchanged():

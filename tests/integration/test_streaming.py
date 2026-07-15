@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from typing import AsyncIterator
-from harness.core.types import AIMessageChunk, tool
-from harness.core.agent import Agent
+from runtime.core.types import AIMessageChunk, tool
+from runtime.core.agent import Agent
 
 
 @tool
@@ -179,10 +179,10 @@ def test_timing_in_llm_response():
 
 def test_timing_recorded_to_jsonl(tmp_path):
     """duration_ms 应写入 JSONL 文件，可在重放时读出。"""
-    from harness.events.checkpoint import MockChatModel
-    from harness.events.recorder import EventRecorder, load_events
-    from harness.events.schema import LLMResponse
-    from harness.core.types import AIMessage
+    from runtime.events.checkpoint import MockChatModel
+    from runtime.events.recorder import EventRecorder, load_events
+    from runtime.events.schema import LLMResponse
+    from runtime.core.types import AIMessage
 
     mock = MockChatModel([{"content": "Hello", "tool_calls": []}])
     mock._last_timing = {"ttft_ms": 80.0, "total_duration_ms": 500.0, "tps": 30.0, "output_tokens": 12, "total_chars": 5}
@@ -201,8 +201,8 @@ def test_timing_recorded_to_jsonl(tmp_path):
     assert ev.get("duration_ms") == 500.0, f"duration_ms={ev.get('duration_ms')} (预期 500.0)"
 
     # 2. 通过 recorded_invoke 端到端验证
-    from harness.core.agent import Agent
-    from harness.toolkit import ToolExecutor
+    from runtime.core.agent import Agent
+    from runtime.toolkit import ToolExecutor
     from ahr.factory import build_runtime
 
     mock2 = MockChatModel([{"content": "Hi", "tool_calls": []}])

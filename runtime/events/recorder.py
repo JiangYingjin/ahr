@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from harness.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from harness.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
+from runtime.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from runtime.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
 
 
 @dataclass
@@ -204,8 +204,8 @@ def _accumulate_messages(events: list[dict], thread_id: str = "main",
 
 def _accumulate_state(events: list[dict], thread_id: str = "main",
                       up_to_seq: Optional[int] = None) -> dict:
-    """从事件累积 step 状态。"""
-    state = {"step_count": 0, "total_tokens": 0, "tool_calls": 0,
+    """从事件累积 llm 调用状态。"""
+    state = {"llm_calls": 0, "total_tokens": 0, "tool_calls": 0,
              "errors": [], "tool_results": []}
     for e in thread_events(events, thread_id):
         if up_to_seq is not None and e["seq"] >= up_to_seq:
@@ -216,7 +216,7 @@ def _accumulate_state(events: list[dict], thread_id: str = "main",
             state["tools"] = e.get("tools", [])
         elif t == "llm_response":
             usage = e.get("usage", {})
-            state["step_count"] += 1
+            state["llm_calls"] += 1
             state["total_tokens"] += (
                 usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
             )

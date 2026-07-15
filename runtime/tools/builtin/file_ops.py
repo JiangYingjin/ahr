@@ -3,8 +3,8 @@
 import os
 from pathlib import Path
 
-from harness.core.types import tool
-from harness.guardrails import is_config_protected
+from runtime.core.types import tool
+from runtime.guardrails import is_config_protected
 
 WORKSPACE = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
 

@@ -11,8 +11,8 @@ import json
 from pathlib import Path
 from typing import Any, Optional
 
-from harness.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage, StopToken
-from harness.toolkit import ToolExecutor
+from runtime.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage, StopToken
+from runtime.toolkit import ToolExecutor
 
 
 class Agent:
@@ -59,10 +59,10 @@ class Agent:
         thread_id: str = "default", stop_token: StopToken | None = None,
     ) -> tuple[int, dict]:
         """运行并自动记录事件到 EventRecorder。替换 AgentRunner._record_stream。"""
-        from harness.events.schema import LLMResponse, ToolResult
+        from runtime.events.schema import LLMResponse, ToolResult
         import asyncio, sys
 
-        step_count = 0
+        llm_calls = 0
         tool_count = 0
         tool_ids: dict[str, int] = {}
         tool_args: dict[str, str] = {}
@@ -118,7 +118,7 @@ class Agent:
 
             elif event_type == "llm_response":
                 d = data
-                step_count += 1
+                llm_calls += 1
                 u = d.get("usage", {}) or {}
                 meta["prompt_tokens"] += u.get("prompt_tokens", 0)
                 meta["completion_tokens"] += u.get("completion_tokens", 0)
@@ -143,11 +143,8 @@ class Agent:
                         rec.flush()
                 meta["events"] = event_count
 
-            elif event_type == "reasoning_end":
-                in_reasoning = False
-
         meta["total_duration_ms"] = round((_time.monotonic() - _first_event_time) * 1000, 1)
-        return step_count, meta
+        return llm_calls, meta
 
     # ── 流式事件生成器（供 TUI / CLI 使用） ──────────────────────────
 
@@ -161,8 +158,8 @@ class Agent:
         messages, state = self._init_session(task, thread_id)
         current_text = ""
 
-        for step in range(recursion_limit):
-            state["step_count"] = step + 1
+        for _turn in range(recursion_limit):
+            state["llm_calls"] = _turn + 1
 
             if self.context_manager:
                 messages = self.context_manager.trim_messages(messages)
@@ -314,7 +311,7 @@ class Agent:
             if task:
                 messages.append(HumanMessage(content=task))
             state = dict(existing["state"])
-            state["step_count"] = 0
+            state["llm_calls"] = 0
             return messages, state
 
         messages = [SystemMessage(content=self.system_prompt), HumanMessage(content=task)]
@@ -324,7 +321,7 @@ class Agent:
                 context = "\n".join(f"- {m}" for m in memories)
                 messages.append(SystemMessage(content=f"Relevant past context:\n{context}"))
         state = {
-            "task": task, "step_count": 0, "total_tokens": 0,
+            "task": task, "llm_calls": 0, "total_tokens": 0,
             "tool_results": [], "errors": [], "_usage": {},
         }
         return messages, state
@@ -364,8 +361,8 @@ class Agent:
     async def _run_tool(self, name: str, args: dict) -> tuple[str, float]:
         """执行单个工具调用，返回 (result, duration_ms)。"""
         import time as _time
-        from harness.toolkit import ToolCall
-        from harness.output_store import truncate
+        from runtime.toolkit import ToolCall
+        from runtime.output_store import truncate
         tc = ToolCall(name=name, args=args, id="")
         t0 = _time.monotonic()
         result = truncate(str(await asyncio.to_thread(self.tool_executor.execute, tc)), name)
@@ -374,8 +371,8 @@ class Agent:
     async def _prefetch_tool(self, name: str, args: dict, call_id: str, cache: dict):
         """预取工具结果，存入 cache: {call_id: (name, result, duration_ms)}。"""
         import time as _time
-        from harness.toolkit import ToolCall
-        from harness.output_store import truncate
+        from runtime.toolkit import ToolCall
+        from runtime.output_store import truncate
         tc = ToolCall(name=name, args=args, id=call_id)
         t0 = _time.monotonic()
         try:

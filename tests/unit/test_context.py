@@ -1,9 +1,9 @@
 """Context Engineering: each unique behavior tested exactly once."""
 
 from unittest.mock import MagicMock, AsyncMock
-from harness.core.types import AIMessage, HumanMessage, SystemMessage
-from harness.context import ContextManager, TokenBudget, BudgetConfig
-from harness.context import SlidingWindow, SummarizeWindow, DropToolOutputWindow
+from runtime.core.types import AIMessage, HumanMessage, SystemMessage
+from runtime.context import ContextManager, TokenBudget, BudgetConfig
+from runtime.context import SlidingWindow, SummarizeWindow, DropToolOutputWindow
 
 
 class TestContextManager:

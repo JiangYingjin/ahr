@@ -5,7 +5,7 @@ import re
 import json
 import urllib.parse
 import httpx
-from harness.core.types import tool
+from runtime.core.types import tool
 
 EXA_MCP_URL = "https://mcp.exa.ai/mcp"
 

@@ -10,11 +10,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from harness.core.types import StopToken
-from harness.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from harness.events.recorder import EventRecorder, load_events, reconstruct_state
+from runtime.core.types import StopToken
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
-from harness.core.agent import Agent
+from runtime.core.agent import Agent
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
 
@@ -248,10 +248,10 @@ class AgentRunner:
                     break
 
         runtime = self.build_runtime(mock_llm=mock_llm)
-        thread_id = f"resume_{run_dir.name[:12]}"
+        thread_id = "main"
         runtime._sessions[thread_id] = {"messages": messages, "state": state}
-        print(f"  resume {run_dir.name}  step={state.get('step_count', 0)}  (continue)" if not task
-              else f"  resume {run_dir.name}  step={state.get('step_count', 0)}  msg=\"{task}\"")
+        print(f"  resume {run_dir.name}  llm_calls={state.get('llm_calls', 0)}  (continue)" if not task
+              else f"  resume {run_dir.name}  llm_calls={state.get('llm_calls', 0)}  msg=\"{task}\"")
 
         tee = Tee(run_dir / "run.log", append=True)
         with EventRecorder(str(events_path), flush_interval=5) as rec:
@@ -315,7 +315,7 @@ class AgentRunner:
         return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)
 
     def replay(self, source_path: Path, up_to_seq: Optional[int] = None) -> RunResult:
-        from harness.events.checkpoint import MockChatModel
+        from runtime.events.checkpoint import MockChatModel
         events_path = find_events(Path(source_path))
         all_events = load_events(str(events_path))
         thread_seqs: dict[str, int] = {}

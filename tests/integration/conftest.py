@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ahr.runner import AgentRunner
-from harness.events.checkpoint import MockChatModel
+from runtime.events.checkpoint import MockChatModel
 
 
 @pytest.fixture(scope="session")

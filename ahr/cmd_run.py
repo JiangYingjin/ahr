@@ -25,7 +25,7 @@ def cmd_run(args: Namespace):
         runner.run(args.task, bg=True)
         return
     if getattr(args, "record", None):
-        from harness.core.types import StopToken
+        from runtime.core.types import StopToken
         import signal as _sig
         events_path = Path(args.record)
         run_dir = events_path.parent

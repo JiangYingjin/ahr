@@ -4,7 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 from typing import Optional
-from harness.core.types import tool
+from runtime.core.types import tool
 
 WORKSPACE = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
 

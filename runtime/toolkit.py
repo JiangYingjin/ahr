@@ -16,7 +16,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from harness.core.types import AIMessage, ToolMessage
+from runtime.core.types import AIMessage, ToolMessage
 
 # ── Hook 枚举与结果 ───────────────────────────────────────
 

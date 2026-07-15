@@ -1,6 +1,6 @@
 """Shared @tool functions for unit tests."""
 
-from harness.core.types import tool
+from runtime.core.types import tool
 
 
 @tool

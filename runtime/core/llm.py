@@ -11,7 +11,7 @@ from typing import Any, AsyncIterator, Iterator, Optional
 
 import httpx
 
-from harness.core.types import (
+from runtime.core.types import (
     AIMessage, AIMessageChunk,
 )
 
