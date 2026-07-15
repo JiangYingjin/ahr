@@ -1,6 +1,6 @@
 """Multi-agent: Agent reuse for sub-agent delegation."""
 from runtime.core.agent import Agent, AgentConfig
-from runtime.core.subagent import make_task_tool
+from runtime.tools.builtin.task import make_task_tool
 from runtime.events.checkpoint import MockChatModel
 from runtime.toolkit import ToolExecutor, ToolCall
 from tests.unit._tools import echo

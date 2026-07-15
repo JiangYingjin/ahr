@@ -13,7 +13,7 @@ from typing import Optional
 
 from runtime.core.agent import Agent, AgentConfig
 from runtime.core.llm import get_llm
-from runtime.core.subagent import make_task_tool
+from runtime.tools.builtin.task import make_task_tool
 from runtime.core.types import tool_from_info
 from runtime.context import ContextManager
 from runtime.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
