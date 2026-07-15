@@ -106,18 +106,14 @@ class ChatModel:
         """同步非流式调用。"""
         resp = self._request(messages, stream=False)
         self._last_usage = resp.get("usage", {})
-        _id = resp.get("id", "")
-        if _id.startswith("gen-"):
-            self._last_timing["generation_id"] = _id
+        self._last_timing["generation_id"] = resp.get("generation_id", "") or resp.get("id", "")
         return self._parse_response(resp)
 
     async def ainvoke(self, messages: list) -> AIMessage:
         """异步非流式调用。"""
         resp = await self._arequest(messages, stream=False)
         self._last_usage = resp.get("usage", {})
-        _id = resp.get("id", "")
-        if _id.startswith("gen-"):
-            self._last_timing["generation_id"] = _id
+        self._last_timing["generation_id"] = resp.get("generation_id", "") or resp.get("id", "")
         return self._parse_response(resp)
 
     # ── 流式 ──────────────────────────────────────────────────────────
@@ -198,9 +194,7 @@ class ChatModel:
             except json.JSONDecodeError:
                 continue
             if not gen_id:
-                _id = chunk_data.get("id", "")
-                if _id.startswith("gen-"):
-                    gen_id = _id
+                gen_id = chunk_data.get("generation_id", "") or chunk_data.get("id", "")
             if "usage" in chunk_data:
                 u = chunk_data["usage"]
                 usage = u
@@ -250,9 +244,7 @@ class ChatModel:
         gen_id = ""
         for chunk_data in chunks:
             if not gen_id:
-                _id = chunk_data.get("id", "")
-                if _id.startswith("gen-"):
-                    gen_id = _id
+                gen_id = chunk_data.get("generation_id", "") or chunk_data.get("id", "")
             if "usage" in chunk_data:
                 u = chunk_data["usage"]
                 usage = u
