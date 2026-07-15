@@ -174,10 +174,6 @@ class ToolExecutor:
         return [ToolCall(name=tc["name"], args=tc.get("args", {}), id=tc.get("id", f"call_{i}"))
                 for i, tc in enumerate(message.tool_calls)]
 
-    def execute(self, call: ToolCall) -> str:
-        """同步执行（委派给 aexecute）。"""
-        return asyncio.run(self.aexecute(call))
-
     async def aexecute(self, call: ToolCall) -> str:
         """异步执行工具：async 工具直接 await，sync 工具 fallback to_thread。"""
         hook_result = self.hooks.run_before(call.name, call.args)
@@ -258,7 +254,7 @@ class ToolExecutor:
         return default
 
     def to_tool_messages(self, message: AIMessage) -> list[ToolMessage]:
-        return [ToolMessage(content=self.execute(c), tool_call_id=c.id, name=c.name)
+        return [ToolMessage(content=asyncio.run(self.aexecute(c)), tool_call_id=c.id, name=c.name)
                 for c in self.parse_calls(message)]
 
     def has_tool_calls(self, message: AIMessage) -> bool:

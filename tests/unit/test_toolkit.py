@@ -1,5 +1,6 @@
 """Tool system: ToolExecutor, hooks — each unique behavior tested exactly once."""
 
+import asyncio
 from runtime.core.types import AIMessage, ToolMessage, HumanMessage
 from runtime.toolkit import ToolExecutor, ToolCall, HookDecision
 from tests.unit._tools import echo, failing_tool
@@ -7,17 +8,17 @@ from tests.unit._tools import echo, failing_tool
 
 class TestToolExecutor:
     def test_execute_success(self, executor):
-        assert "echo: world" in executor.execute(ToolCall(name="echo", args={"text": "world"}, id="c1"))
+        assert "echo: world" in asyncio.run(executor.aexecute(ToolCall(name="echo", args={"text": "world"}, id="c1")))
 
     def test_execute_add(self, executor):
-        assert "7" in executor.execute(ToolCall(name="add", args={"a": 3, "b": 4}, id="c2"))
+        assert "7" in asyncio.run(executor.aexecute(ToolCall(name="add", args={"a": 3, "b": 4}, id="c2")))
 
     def test_execute_not_found(self, executor):
-        assert "not found" in executor.execute(ToolCall(name="nonexistent", args={}, id="c3"))
+        assert "not found" in asyncio.run(executor.aexecute(ToolCall(name="nonexistent", args={}, id="c3")))
 
     def test_execute_retry_on_failure(self):
         fast = ToolExecutor([failing_tool], max_retries=0)
-        assert "Error" in fast.execute(ToolCall(name="failing_tool", args={}, id="c4"))
+        assert "Error" in asyncio.run(fast.aexecute(ToolCall(name="failing_tool", args={}, id="c4")))
 
     def test_parse_and_convert(self, executor):
         msg = AIMessage(content="", tool_calls=[{"name": "echo", "args": {"text": "hi"}, "id": "c5"}])
@@ -121,16 +122,18 @@ class TestHookPipeline:
 
 class TestToolExecutorEdge:
     def test_empty_toolset(self):
+        import asyncio
         from runtime.toolkit import ToolExecutor, ToolCall
         exe = ToolExecutor([])
-        r = exe.execute(ToolCall(name="any", args={}, id="c0"))
+        r = asyncio.run(exe.aexecute(ToolCall(name="any", args={}, id="c0")))
         assert "not found" in r
 
     def test_hooks_integration(self):
+        import asyncio
         from runtime.toolkit import ToolExecutor, ToolCall, HookPipeline, DenyListHook, HookDecision
         from tests.unit._tools import echo
         pipe = HookPipeline()
         pipe.register(DenyListHook())
         exe = ToolExecutor([echo], hooks=pipe)
-        r = exe.execute(ToolCall(name="echo", args={"text": "hi"}, id="c1"))
+        r = asyncio.run(exe.aexecute(ToolCall(name="echo", args={"text": "hi"}, id="c1")))
         assert "hi" in r  # safe command passes DenyListHook
