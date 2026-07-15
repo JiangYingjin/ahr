@@ -218,7 +218,7 @@ def build_mock_chat_model(responses: list[dict]):
 
 def run_with_mock(runner, task: str, responses: list[dict]) -> tuple[Path, list[dict]]:
     from ahr.factory import build_runtime
-    from ahr.runner import new_run_dir, write_meta
+    from runtime.events.store import new_run_dir, write_meta
 
     mock = build_mock_chat_model(responses)
     runtime = build_runtime(llm_override=mock)

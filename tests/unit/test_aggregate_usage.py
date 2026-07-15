@@ -2,7 +2,7 @@
 
 
 def test_duration_from_first_last_ts():
-    from ahr.runner import aggregate_usage
+    from runtime.events.store import aggregate_usage
     import json, tempfile
     from pathlib import Path
 

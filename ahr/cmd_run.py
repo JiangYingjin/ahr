@@ -6,7 +6,8 @@ from __future__ import annotations
 from argparse import Namespace
 from pathlib import Path
 
-from ahr.runner import AgentRunner, LOG_DIR, find_events
+from ahr.runner import AgentRunner
+from runtime.events.store import LOG_DIR, find_events
 
 
 def cmd_run(args: Namespace):

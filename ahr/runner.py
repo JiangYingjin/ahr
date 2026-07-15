@@ -1,23 +1,23 @@
-"""AgentRunner + run metadata helpers — 统一 run/resume/fork/replay 编排。"""
+"""AgentRunner — run/resume/fork/replay 编排。"""
 from __future__ import annotations
 
 import asyncio
 import json
 import os
 import sys
-from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
 from runtime.core.types import StopToken
-from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult
+from runtime.events.schema import SessionInit, UserMessage
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
+from runtime.events.store import (
+    LOG_DIR, RunResult, aggregate_usage, count_lines,
+    find_events, new_run_dir, write_meta, write_status,
+)
 from ahr.factory import build_runtime
 from runtime.core.agent import Agent
 from runtime.tools.builtin.task import set_event_sink
-
-LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
 
 
 # ── Tee ──────────────────────────────────────────────────
@@ -38,109 +38,7 @@ class _Tee:
         self._f.close()
 
 
-# ── Meta helpers ─────────────────────────────────────────
-
-def new_run_dir() -> Path:
-    run_id = "run_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:21]
-    path = LOG_DIR / run_id
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def find_events(run_dir: Path) -> Path:
-    return run_dir / "events.jsonl" if run_dir.is_dir() else run_dir
-
-
-def count_lines(path: Path) -> int:
-    if not path.exists():
-        return 0
-    try:
-        return sum(1 for line in open(path) if line.strip())
-    except OSError:
-        return 0
-
-
-def write_meta(run_dir: Path, info: dict):
-    (run_dir / "meta.json").write_text(
-        json.dumps({**info, "event_version": 1,
-                    "created_at": datetime.now().astimezone().isoformat()},
-                   ensure_ascii=False))
-
-
-def write_status(run_dir: Path, status: str, meta: dict):
-    parts = [status]
-    for k in ("events", "tool_calls", "prompt_tokens", "completion_tokens",
-              "cache_read_tokens", "input_tokens", "cache_rate", "cost",
-              "total_duration_ms", "pending"):
-        v = meta.get(k)
-        if v is not None:
-            parts.append(f"{k}={v}")
-    (run_dir / "status").write_text("  ".join(parts))
-    meta_path = run_dir / "meta.json"
-    if meta_path.exists():
-        current = json.loads(meta_path.read_text())
-        current.update(meta)
-        current["status"] = status
-        meta_path.write_text(json.dumps(current, ensure_ascii=False))
-
-
-def aggregate_usage(events_path: Path) -> dict:
-    if not events_path.exists():
-        return {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": 0,
-                "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "cost": 0}
-    prompt = completion = cache_read = input_t = tool_calls = events = 0
-    cost = 0.0
-    first_ts = last_ts = None
-    for line in open(events_path):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            e = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        ts_str = e.get("ts", "")
-        if ts_str:
-            try:
-                dt = datetime.fromisoformat(ts_str)
-                if first_ts is None or dt < first_ts:
-                    first_ts = dt
-                if last_ts is None or dt > last_ts:
-                    last_ts = dt
-            except (ValueError, TypeError):
-                pass
-        if e.get("type") == "llm_response":
-            events += 1
-            u = e.get("usage", {}) or {}
-            prompt += u.get("prompt_tokens", u.get("input_tokens", 0)) or 0
-            completion += u.get("completion_tokens", u.get("output_tokens", 0)) or 0
-            cache_read += u.get("cache_read_tokens", 0) or 0
-            input_t += u.get("input_tokens", 0) or 0
-            cd = u.get("cost_details") or {}
-            cost += cd.get("upstream_inference_cost", 0) or 0
-        elif e.get("type") == "tool_result":
-            events += 1
-            tool_calls += 1
-    total_duration_ms = round((last_ts - first_ts).total_seconds() * 1000, 1) if first_ts and last_ts else 0.0
-    return {
-        "events": events, "prompt_tokens": prompt, "completion_tokens": completion,
-        "tool_calls": tool_calls, "cache_read_tokens": cache_read, "input_tokens": input_t,
-        "cache_rate": round(cache_read / prompt, 4) if prompt else 0,
-        "cost": cost, "total_duration_ms": total_duration_ms,
-    }
-
-
 # ── Runner ────────────────────────────────────────────────
-
-@dataclass
-class RunResult:
-    run_dir: Path
-    events: int = 0
-    tool_calls: int = 0
-    status: str = ""
-    meta: dict = field(default_factory=dict)
-    output: str = ""
-
 
 class AgentRunner:
     def __init__(self, mode: str = "yolo"):
@@ -182,8 +80,8 @@ class AgentRunner:
         print(file=sys.__stdout__)
 
         with EventRecorder(str(events_path), flush_interval=5) as rec:
-            old_stdout = sys.stdout
             set_event_sink(lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
+            old_stdout = sys.stdout
             sys.stdout = tee
             try:
                 model = getattr(llm, "model_name", os.environ.get("MODEL_NAME", ""))
