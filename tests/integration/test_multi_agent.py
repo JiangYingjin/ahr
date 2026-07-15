@@ -22,7 +22,8 @@ def test_subagent_with_tool_call():
 
 
 def test_task_tool_integration():
+    import asyncio
     rt = SubagentRuntime(llm=MockChatModel([{"content": "sub done", "tool_calls": []}]), tools=[echo])
     task_tool = make_task_tool(rt)
-    r = ToolExecutor([task_tool]).execute(ToolCall(name="task", args={"prompt": "work"}, id="t1"))
+    r = asyncio.run(ToolExecutor([task_tool]).aexecute(ToolCall(name="task", args={"prompt": "work"}, id="t1")))
     assert "sub done" in r

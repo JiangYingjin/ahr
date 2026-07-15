@@ -392,11 +392,10 @@ class Agent:
     async def _run_tool(self, name: str, args: dict) -> tuple[str, float]:
         """执行单个工具调用，返回 (result, duration_ms)。"""
         import time as _time
-        from runtime.toolkit import ToolCall
-        from runtime.toolkit import truncate
+        from runtime.toolkit import ToolCall, truncate
         tc = ToolCall(name=name, args=args, id="")
         t0 = _time.monotonic()
-        result = truncate(str(await asyncio.to_thread(self.tool_executor.execute, tc)), name)
+        result = truncate(str(await self.tool_executor.aexecute(tc)), name)
         return result, round((_time.monotonic() - t0) * 1000, 1)
 
     async def _prefetch_tool(self, name: str, args: dict, call_id: str, cache: dict):
@@ -406,7 +405,7 @@ class Agent:
         tc = ToolCall(name=name, args=args, id=call_id)
         t0 = _time.monotonic()
         try:
-            result = truncate(str(await asyncio.to_thread(self.tool_executor.execute, tc)), name, call_id)
+            result = truncate(str(await self.tool_executor.aexecute(tc)), name, call_id)
             duration = round((_time.monotonic() - t0) * 1000, 1)
             cache[call_id] = (name, result, duration)
         except Exception as e:

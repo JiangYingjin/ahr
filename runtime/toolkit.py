@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -14,6 +15,7 @@ import traceback
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
+from inspect import iscoroutinefunction
 from pathlib import Path
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -179,15 +181,46 @@ class ToolExecutor:
             return self._ask_and_wait(call, hook_result)
         return self._run(call)
 
-    def _run(self, call: ToolCall) -> str:
+    async def aexecute(self, call: ToolCall) -> str:
+        """异步执行工具：async 工具直接 await，sync 工具 fallback to_thread。"""
+        hook_result = self.hooks.run_before(call.name, call.args)
+        if hook_result.decision == HookDecision.DENY:
+            return f"[Denied] {hook_result.detail}"
+        if hook_result.decision == HookDecision.ASK:
+            return self._ask_and_wait(call, hook_result)
+        return await self._arun(call)
+
+    async def _arun(self, call: ToolCall) -> str:
         tool = self._tools.get(call.name)
         if not tool:
             return f"Tool '{call.name}' not found. Available: {list(self._tools.keys())}"
         for attempt in range(1 + self.max_retries):
             try:
                 if attempt > 0:
+                    await asyncio.sleep(0.5 * (2 ** (attempt - 1)))
+                fn = tool._info.get("func") if hasattr(tool, "_info") else None
+                if fn and iscoroutinefunction(fn):
+                    result = await fn(**call.args)
+                else:
+                    result = await asyncio.to_thread(tool.invoke, call.args)
+                return str(result) if not isinstance(result, str) else result
+            except Exception as e:
+                last_error = f"Attempt {attempt + 1}/{1 + self.max_retries} failed: {e}\n{traceback.format_exc()[:500]}"
+        return f"Error: {last_error}"
+
+    def _run(self, call: ToolCall) -> str:
+        tool = self._tools.get(call.name)
+        if not tool:
+            return f"Tool '{call.name}' not found. Available: {list(self._tools.keys())}"
+        fn = tool._info.get("func") if hasattr(tool, "_info") else None
+        for attempt in range(1 + self.max_retries):
+            try:
+                if attempt > 0:
                     time.sleep(0.5 * (2 ** (attempt - 1)))
-                result = tool.invoke(call.args)
+                if fn and iscoroutinefunction(fn):
+                    result = asyncio.run(fn(**call.args))
+                else:
+                    result = tool.invoke(call.args)
                 return str(result) if not isinstance(result, str) else result
             except Exception as e:
                 last_error = f"Attempt {attempt + 1}/{1 + self.max_retries} failed: {e}\n{traceback.format_exc()[:500]}"

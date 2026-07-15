@@ -66,6 +66,10 @@ class SubagentRuntime:
         """同步调用子 Agent 执行任务。"""
         return asyncio.run(self._arun(task, recursion_limit))
 
+    async def ainvoke(self, task: str, recursion_limit: int = 5) -> SubagentResult:
+        """异步调用子 Agent 执行任务。"""
+        return await self._arun(task, recursion_limit)
+
     async def astream(self, task: str, recursion_limit: int = 5):
         """异步生成器，产出事件供 TUI 界面展示。"""
         result = None
@@ -289,12 +293,12 @@ class SubagentRuntime:
 
 
 def make_task_tool(subagent_runtime: SubagentRuntime):
-    """创建一个同步 `task` 工具，用于注册事件流。"""
+    """创建一个 `task` 工具（async），用于注册事件流。"""
 
     @tool
-    def task(prompt: str) -> str:
+    async def task(prompt: str) -> str:
         """委派复杂子任务给子 Agent 执行。"""
-        result = subagent_runtime.invoke(prompt)
+        result = await subagent_runtime.ainvoke(prompt)
         lines = [f"<task state=\"{'completed' if not result.error else 'failed'}\">"]
         lines.append(f"  <task_result>")
         lines.append(f"  {result.output}")
