@@ -33,7 +33,7 @@ class MockChatModel:
         from runtime.events.recorder import load_events
         return cls.from_events(load_events(path), thread_id)
 
-    def bind_tools(self, tools: list) -> "MockChatModel":
+    def with_tools(self, tools: list) -> "MockChatModel":
         """绑定工具列表（兼容 ChatModel 接口）。"""
         self._tools = tools
         return self

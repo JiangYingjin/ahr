@@ -8,54 +8,89 @@
 
 import asyncio
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
 from runtime.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage, StopToken
 from runtime.toolkit import ToolExecutor
+from runtime.events.protocol import EventSink, NullEventSink
+
+
+@dataclass
+class AgentConfig:
+    """Agent 构造配置 — 替代 14 参数散装构造。"""
+    llm: Any
+    tools: list
+    system_prompt: str = "You are a helpful AI agent with access to tools."
+    context: Optional[Any] = None
+    hooks: Optional[Any] = None
+    guardrails: Optional[Any] = None
+    sandbox: Optional[Any] = None
+    subagent_runtime: Optional[Any] = None
+    event_sink: Optional[Any] = None
+
+
+@dataclass
+class AgentResult:
+    """Agent invoke 的类型化返回值。"""
+    output: str = ""
+    llm_calls: int = 0
+    total_tokens: int = 0
+    tool_results: list[dict] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    usage: dict = field(default_factory=dict)
+    duration_ms: float = 0.0
 
 
 class Agent:
     """Agent 主类：异步 ReAct 循环，集成工具调用、记忆、护栏和沙箱。"""
-    def __init__(
-        self,
-        tools: list,
-        llm: Any,
-        system_prompt: str = "You are a helpful AI agent with access to tools.",
-        context_manager: Optional[Any] = None,
-        memory_manager: Optional[Any] = None,
-        input_validator: Optional[Any] = None,
-        output_validator: Optional[Any] = None,
-        sandbox: Optional[Any] = None,
-        subagent_runtime: Optional[Any] = None,
-        hooks: Optional[Any] = None,
-    ):
-        self.tools = tools
-        self.llm = llm
-        self.tool_executor = ToolExecutor(tools, hooks=hooks)
-        self.system_prompt = system_prompt
-        self.context_manager = context_manager
-        self.memory_manager = memory_manager
-        self.input_validator = input_validator
-        self.output_validator = output_validator
-        self.sandbox = sandbox
-        self.subagent_runtime = subagent_runtime
+    def __init__(self, config: AgentConfig):
+        self.config = config
+        self.tools = config.tools
+        self.llm = config.llm
+        self.tool_executor = ToolExecutor(config.tools, hooks=config.hooks)
+        self.system_prompt = config.system_prompt
+        self.context_manager = config.context
+        self.sandbox = config.sandbox
+        self.input_validator = getattr(config.guardrails, "input", None) if config.guardrails else None
+        self.output_validator = getattr(config.guardrails, "output", None) if config.guardrails else None
+        self.subagent_runtime = config.subagent_runtime
+        self._event_sink = config.event_sink
         self._sessions: dict[str, dict] = {}
+        self._lock = asyncio.Lock()
+
+        if config.guardrails:
+            self.input_validator = getattr(config.guardrails, "input", None)
+            self.output_validator = getattr(config.guardrails, "output", None)
 
     # ── 公共 invoke / ainvoke（消费 astream_events） ──────────────────
 
-    def invoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> dict:
+    def invoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> AgentResult:
         """同步入口：将任务委派给 ainvoke。"""
         return asyncio.run(self.ainvoke(task, thread_id, recursion_limit))
 
-    async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> dict:
-        """异步入口：消费 astream_events 并返回最终状态。"""
+    async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> AgentResult:
+        """异步入口：消费 astream_events 并返回 AgentResult。"""
+        last_output = ""
+        state = {}
         async for event_type, data in self.astream_events(task, thread_id, recursion_limit):
-            if event_type in ("agent_done", "done"):
-                return data[1] if event_type == "agent_done" else data
+            if event_type == "agent_done":
+                last_output, state = data
+            elif event_type == "done":
+                state = data
+        return AgentResult(
+            output=last_output,
+            llm_calls=state.get("llm_calls", 0),
+            total_tokens=state.get("total_tokens", 0),
+            tool_results=state.get("tool_results", []),
+            errors=state.get("errors", []),
+            usage=state.get("_usage", {}),
+            duration_ms=state.get("_usage", {}).get("total_duration_ms", 0.0),
+        )
 
     async def recorded_invoke(
-        self, task: str, rec, run_dir: Path | None = None,
+        self, task: str, sink: EventSink = NullEventSink(), run_dir: Path | None = None,
         thread_id: str = "default", stop_token: StopToken | None = None,
     ) -> tuple[int, dict]:
         """运行并自动记录事件到 EventRecorder。替换 AgentRunner._record_stream。"""
@@ -109,10 +144,10 @@ class Agent:
                 print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
                 for line in str(content)[:200].splitlines():
                     print(f"     {line}", flush=True)
-                if rec:
-                    rec.record(ToolResult(content=str(content), tool=tool_name,
-                                          tool_call_id=call_id, success=not str(content).startswith("Error"),
-                                          duration_ms=dur))
+                if sink:
+                    sink.record(ToolResult(content=str(content), tool=tool_name,
+                                           tool_call_id=call_id, success=not str(content).startswith("Error"),
+                                           duration_ms=dur))
                     event_count += 1
                 meta["tool_calls"] += 1
 
@@ -126,8 +161,8 @@ class Agent:
                 meta["cache_read_tokens"] += u.get("cache_read_tokens", 0)
                 cd = u.get("cost_details") or {}
                 meta["cost"] += cd.get("upstream_inference_cost", 0) or 0
-                if rec:
-                    rec.record(LLMResponse(
+                if sink:
+                    sink.record(LLMResponse(
                         content=d.get("content", ""), tool_calls=d.get("tool_calls", []),
                         usage=d.get("usage", {}), model=d.get("model", ""),
                         generation_id=d.get("generation_id", ""),
@@ -140,7 +175,7 @@ class Agent:
                     ))
                     event_count += 1
                     if d.get("tool_calls"):
-                        rec.flush()
+                        sink.flush()
                 meta["events"] = event_count
 
         meta["total_duration_ms"] = round((_time.monotonic() - _first_event_time) * 1000, 1)
@@ -155,7 +190,7 @@ class Agent:
         recursion_limit: int = 5,
     ):
         """异步 ReAct 主循环，以事件流形式逐步产出 token、工具调用和结果。"""
-        messages, state = self._init_session(task, thread_id)
+        messages, state = await self._init_session(task, thread_id)
         current_text = ""
 
         for _turn in range(recursion_limit):
@@ -169,7 +204,7 @@ class Agent:
                 yield "agent_done", ("", state)
                 break
 
-            llm = self.llm.bind_tools(self.tool_executor._tools.values())
+            llm = self.llm.with_tools(self.tool_executor._tools.values())
             accumulated = ""
             accumulated_reasoning = ""
             usage: dict = {}
@@ -212,11 +247,11 @@ class Agent:
                 if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
                     usage = dict(chunk.usage_metadata)
 
-            # 立即构建 tc_list，流结束后立即可用
-            timing = getattr(self.llm, "_last_timing", {})
+            # 从实际使用的 llm 副本读取 timing/usage（with_tools 返回新实例）
+            timing = getattr(llm, "_last_timing", {})
             duration_ms = timing.get("total_duration_ms", 0.0)
             gen_id = timing.get("generation_id", "")
-            lu = getattr(self.llm, "_last_usage", {})
+            lu = getattr(llm, "_last_usage", {})
             if lu and lu.get("total_tokens", 0) > (usage.get("total_tokens", 0) or 0):
                 usage = dict(lu)
             state["total_tokens"] += usage.get("total_tokens", 0)
@@ -234,7 +269,7 @@ class Agent:
                 "reasoning": accumulated_reasoning,
                 "tool_calls": tc_list,
                 "usage": usage,
-                "model": getattr(self.llm, "model_name", ""),
+                "model": getattr(llm, "model_name", ""),
                 "generation_id": gen_id,
                 "duration_ms": round(duration_ms, 1),
                 "ttft_ms": timing.get("ttft_ms", 0.0),
@@ -263,7 +298,7 @@ class Agent:
             messages.append(response)
 
             if not tc_list:
-                state["_usage"] = self._get_usage_stats()
+                state["_usage"] = self._get_usage_stats(llm)
                 self._sessions[thread_id] = {"messages": messages, "state": state}
                 yield "agent_done", (current_text, state)
                 break
@@ -303,28 +338,24 @@ class Agent:
 
     # ── 内部方法 ──────────────────────────────────────────────────────
 
-    def _init_session(self, task: str, thread_id: str):
+    async def _init_session(self, task: str, thread_id: str):
         """初始化或恢复会话状态。"""
-        existing = self._sessions.get(thread_id)
-        if existing:
-            messages = list(existing["messages"])
-            if task:
-                messages.append(HumanMessage(content=task))
-            state = dict(existing["state"])
-            state["llm_calls"] = 0
-            return messages, state
+        async with self._lock:
+            existing = self._sessions.get(thread_id)
+            if existing:
+                messages = list(existing["messages"])
+                if task:
+                    messages.append(HumanMessage(content=task))
+                state = dict(existing["state"])
+                state["llm_calls"] = 0
+                return messages, state
 
-        messages = [SystemMessage(content=self.system_prompt), HumanMessage(content=task)]
-        if self.memory_manager:
-            memories = self.memory_manager.get_recent(thread_id=thread_id)
-            if memories:
-                context = "\n".join(f"- {m}" for m in memories)
-                messages.append(SystemMessage(content=f"Relevant past context:\n{context}"))
-        state = {
-            "task": task, "llm_calls": 0, "total_tokens": 0,
-            "tool_results": [], "errors": [], "_usage": {},
-        }
-        return messages, state
+            messages = [SystemMessage(content=self.system_prompt), HumanMessage(content=task)]
+            state = {
+                "task": task, "llm_calls": 0, "total_tokens": 0,
+                "tool_results": [], "errors": [], "_usage": {},
+            }
+            return messages, state
 
     def _check_input_blocked(self, messages: list, state: dict) -> bool:
         """检查输入是否被护栏拦截。"""
@@ -337,9 +368,9 @@ class Agent:
                 return True
         return False
 
-    def _get_usage_stats(self) -> dict:
+    def _get_usage_stats(self, llm=None) -> dict:
         """获取最近的 token 用量和耗时统计。"""
-        lu = getattr(self.llm, "_last_usage", {})
+        lu = getattr(llm if llm else self.llm, "_last_usage", {})
         stats = {}
         if lu:
             stats.update({
@@ -349,7 +380,7 @@ class Agent:
                 "cost": lu.get("cost_details", {}).get("upstream_inference_cost", 0),
                 "cache_read_tokens": lu.get("cache_read_tokens", 0),
             })
-        lt = getattr(self.llm, "_last_timing", {})
+        lt = getattr(llm if llm else self.llm, "_last_timing", {})
         if lt:
             stats.update({
                 "ttft_ms": lt.get("ttft_ms", 0.0),

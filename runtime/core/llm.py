@@ -81,11 +81,12 @@ class ChatModel:
         self._last_usage: dict = {}
         self._last_timing: dict = {}
 
-    def bind_tools(self, tools: list) -> "ChatModel":
-        """绑定工具列表到模型，供后续对话使用。"""
-        schemas = [_to_openai_schema(t) for t in tools]
-        object.__setattr__(self, "_tools", schemas)
-        return self
+    def with_tools(self, tools: list) -> "ChatModel":
+        """返回绑定工具集的新实例，不修改原实例。"""
+        new = ChatModel.__new__(ChatModel)
+        new.__dict__.update(self.__dict__)
+        new._tools = [_to_openai_schema(t) for t in tools]
+        return new
 
     # ── 非流式 ────────────────────────────────────────────────────
 

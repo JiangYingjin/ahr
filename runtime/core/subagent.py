@@ -118,7 +118,7 @@ class SubagentRuntime:
             response = None
             for retry in range(1 + llm_retries):
                 t0 = time.perf_counter()
-                llm_with_tools = self.llm.bind_tools(self.tool_executor._tools.values())
+                llm_with_tools = self.llm.with_tools(self.tool_executor._tools.values())
                 try:
                     accumulated = ""
                     accumulated_reasoning = ""
@@ -148,7 +148,7 @@ class SubagentRuntime:
                                 pass
                     if tc_list:
                         response.tool_calls = tc_list
-                    um = getattr(self.llm, "_last_usage", {})
+                    um = getattr(llm_with_tools, "_last_usage", {})
                     if um:
                         response.usage_metadata = {
                             "input_tokens": um.get("prompt_tokens", 0),
@@ -190,7 +190,8 @@ class SubagentRuntime:
             if um:
                 total_tokens += um.get("total_tokens", 0)
                 output_tokens += um.get("output_tokens", 0)
-            lu = getattr(self.llm, "_last_usage", {})
+            lu = getattr(llm_with_tools, "_last_usage", {})
+            lt = getattr(llm_with_tools, "_last_timing", {})
             if lu:
                 prompt_tokens += lu.get("prompt_tokens", 0)
                 completion_tokens += lu.get("completion_tokens", 0)
@@ -210,11 +211,11 @@ class SubagentRuntime:
                     "type": "llm_response", "content": getattr(response, "content", ""),
                     "reasoning": accumulated_reasoning,
                     "tool_calls": tc, "usage": lu or {},
-                    "model": getattr(self.llm, "model_name", ""),
-                    "generation_id": getattr(self.llm, "_last_timing", {}).get("generation_id", ""),
+                    "model": getattr(llm_with_tools, "model_name", ""),
+                    "generation_id": lt.get("generation_id", ""),
                     "duration_ms": round(elapsed, 1),
-                    "ttft_ms": getattr(self.llm, "_last_timing", {}).get("ttft_ms", 0.0),
-                    "tps": getattr(self.llm, "_last_timing", {}).get("tps", 0.0),
+                    "ttft_ms": lt.get("ttft_ms", 0.0),
+                    "tps": lt.get("tps", 0.0),
                     "cache_rate": round(lu.get("cache_read_tokens", 0) / lu.get("prompt_tokens", 1), 4) if lu and lu.get("prompt_tokens") else 0,
                     "cost": (lu.get("cost_details", {}) or {}).get("upstream_inference_cost", 0) or 0,
                 })
