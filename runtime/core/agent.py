@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, Optional
 
 from runtime.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage, StopToken
-from runtime.toolkit import ToolExecutor
+from runtime.toolkit import ToolExecutor, truncate
 from runtime.events.protocol import EventSink, NullEventSink
 
 
@@ -354,7 +354,7 @@ class Agent:
                 tasks: list[asyncio.Task[tuple[dict[str, Any], str, float]]] = [_exec_one(tc) for tc in tc_list]
                 for tc, result, dur in await asyncio.gather(*tasks):
                     yield "tool_result", (tc["name"], result, tc["id"], dur)
-                    state["tool_results"] += [{"tool": tc["name"], "content": result[:2000]}]
+                    state["tool_results"] += [{"tool": tc["name"], "content": truncate(result)}]
                     messages.append(ToolMessage(content=result, tool_call_id=tc["id"], name=tc["name"]))
             else:
                 for tc in tc_list:
@@ -365,7 +365,7 @@ class Agent:
                     else:
                         result, dur = await self._run_tool(tc["name"], tc["args"])
                     yield "tool_result", (tc["name"], result, call_id, dur)
-                    state["tool_results"] += [{"tool": tc["name"], "content": result[:2000]}]
+                    state["tool_results"] += [{"tool": tc["name"], "content": truncate(result)}]
                     messages.append(ToolMessage(content=result, tool_call_id=call_id, name=tc["name"]))
 
             if self.context_manager:
