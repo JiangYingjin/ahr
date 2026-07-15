@@ -368,8 +368,7 @@ class Agent:
         from harness.tools.output_store import truncate
         tc = ToolCall(name=name, args=args, id="")
         t0 = _time.monotonic()
-        result = str(await asyncio.to_thread(self.tool_executor.execute, tc))
-        result = truncate(result, name, "")
+        result = truncate(str(await asyncio.to_thread(self.tool_executor.execute, tc)), name)
         return result, round((_time.monotonic() - t0) * 1000, 1)
 
     async def _prefetch_tool(self, name: str, args: dict, call_id: str, cache: dict):
@@ -380,8 +379,7 @@ class Agent:
         tc = ToolCall(name=name, args=args, id=call_id)
         t0 = _time.monotonic()
         try:
-            result = await asyncio.to_thread(self.tool_executor.execute, tc)
-            result = truncate(str(result), name, call_id)
+            result = truncate(str(await asyncio.to_thread(self.tool_executor.execute, tc)), name, call_id)
             duration = round((_time.monotonic() - t0) * 1000, 1)
             cache[call_id] = (name, result, duration)
         except Exception as e:
