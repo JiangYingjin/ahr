@@ -35,10 +35,10 @@ def make_task_tool(llm, tools, hooks=None, context_manager=None, event_sink=None
     """
     @tool
     async def task(prompt: str) -> str:
-        """委派复杂子任务给子 Agent 执行。返回带工具调用日志的 XML 结果。
+        """Delegate a sub-task to a sub-agent.
 
         Args:
-            prompt: 子任务的详细描述。
+            prompt: Detailed description of the sub-task.
         """
         global _worker_counter
         with _worker_lock:
