@@ -218,7 +218,7 @@ def build_mock_chat_model(responses: list[dict]):
 
 def run_with_mock(runner, task: str, responses: list[dict]) -> tuple[Path, list[dict]]:
     from ahr.factory import build_runtime
-    from ahr.utils.meta import new_run_dir, write_meta
+    from ahr.runner import new_run_dir, write_meta
     from harness.core.subagent import SubagentRuntime, make_task_tool
     from harness.context import ContextManager
     from harness.tools.builtin.file_ops import read_file, write_file, list_directory

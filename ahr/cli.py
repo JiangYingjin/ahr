@@ -3,18 +3,16 @@
 import argparse
 import sys
 
-from ahr.commands.run import cmd_run
-from ahr.commands.ps import cmd_ps
+from ahr.cmd_run import cmd_run
+from ahr.cmd_ps import cmd_ps
 from ahr.tui import repl as cmd_tui
-from ahr.commands.debug import cmd_debug
-from ahr.commands.stop import cmd_stop
-from ahr.commands.resume import cmd_resume
-from ahr.commands.approval import cmd_approve, cmd_reject
-from ahr.commands.show import cmd_show
+from ahr.cmd_debug import cmd_debug
+from ahr.cmd_stop import cmd_stop
+from ahr.cmd_approval import cmd_approve, cmd_reject
+from ahr.cmd_show import cmd_show
 
 
 def main():
-    """主入口：解析命令行参数并分派到对应子命令。"""
     parser = argparse.ArgumentParser(description="Agent Harness Runtime")
     sub = parser.add_subparsers(dest="command")
 
@@ -30,12 +28,11 @@ def main():
                        help="yolo=全自动, plan=只读, ask=写/执行需确认")
 
     sub.add_parser("tui", help="交互式 REPL（类似 miniClaudeCode）")
-
     sub.add_parser("ps", help="列出运行中的运行并显示实时状态")
 
     approve_p = sub.add_parser("approve", help="批准/拒绝待处理的工具调用")
     approve_p.add_argument("run_id", help="运行目录名称")
-    approve_p.add_argument("--id", help="索引或逗号分隔的索引（如 1,3,5）")
+    approve_p.add_argument("--id", help="索引或逗号分隔的索引")
     approve_p.add_argument("--feedback", help="可选的反馈消息")
 
     reject_p = sub.add_parser("reject", help="拒绝待处理的工具调用")
@@ -54,8 +51,7 @@ def main():
     resume_p.add_argument("task", nargs="?", default="", help="可选的用户消息")
 
     debug_p = sub.add_parser("debug", help="检查运行时内部状态")
-    debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime", "config"],
-                         help="要检查的内容")
+    debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime", "config"], help="要检查的内容")
 
     args = parser.parse_args()
     if args.command == "run":

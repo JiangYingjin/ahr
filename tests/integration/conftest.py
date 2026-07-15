@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ahr.core.runner import AgentRunner
+from ahr.runner import AgentRunner
 from harness.events.checkpoint import MockChatModel
 
 
