@@ -23,4 +23,4 @@ def test_truncate_writes_file(tmp_path):
     os.environ["AHR_LOG_DIR"] = str(tmp_path)
     r = truncate("x" * 200000, "run_bash", max_lines=10, max_bytes=100)
     assert "output truncated" in r
-    assert list((tmp_path / "tool-output" / "managed").iterdir())
+    assert list((tmp_path / "tool-output").iterdir())

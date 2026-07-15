@@ -14,7 +14,7 @@ RETENTION_DAYS = 7
 
 def _path() -> Path:
     base = Path(os.environ.get("AHR_LOG_DIR", Path.home() / "log" / "ahr"))
-    return base / "tool-output" / "managed"
+    return base / "tool-output"
 
 
 def truncate(content: str, tool: str = "", tool_call_id: str = "",
