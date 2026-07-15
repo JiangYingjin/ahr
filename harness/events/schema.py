@@ -36,8 +36,8 @@ class Event:
             self.ts = _now()
 
     def to_dict(self) -> dict:
-        """将事件转为字典，排除 None 值字段。"""
-        return {k: v for k, v in asdict(self).items() if v is not None}
+        """将事件转为字典，排除 None 和空字符串字段。"""
+        return {k: v for k, v in asdict(self).items() if v is not None and v != ""}
 
     def to_jsonl(self) -> str:
         """将事件序列化为 JSONL 格式字符串。"""
