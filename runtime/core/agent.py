@@ -33,7 +33,7 @@ class AgentConfig:
 
 @dataclass
 class AgentResult:
-    """Agent invoke 的类型化返回值。"""
+    """Agent invoke 的类型化返回值。SubagentResult 已废弃，统一使用此类。"""
     output: str = ""
     llm_calls: int = 0
     total_tokens: int = 0
@@ -41,6 +41,8 @@ class AgentResult:
     errors: list[str] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
     duration_ms: float = 0.0
+    task: str = ""
+    thread_id: str = "default"
 
 
 class Agent:

@@ -3,36 +3,14 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Callable, Optional
 
-from runtime.core.agent import Agent, AgentConfig
+from runtime.core.agent import Agent, AgentConfig, AgentResult
 from runtime.core.types import tool
+from runtime.events.protocol import WorkerEventSink
 
-
-@dataclass
-class SubagentResult:
-    """子 Agent 执行结果。"""
-    task: str
-    output: str
-    llm_calls: int
-    total_tokens: int
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cost: float = 0.0
-    tool_log: list[dict] = field(default_factory=list)
-    error: Optional[str] = None
-    thread_id: str = ""
-
-
-class _WorkerEventSink:
-    """将 Agent 的 EventSink.record(Event, thread_id) 转为 event_sink(worker_id, dict)。"""
-    def __init__(self, sink: Callable, worker_id: str):
-        self._sink = sink
-        self._worker_id = worker_id
-    def record(self, event, thread_id="main"):
-        self._sink(self._worker_id, event.to_dict() if hasattr(event, "to_dict") else {})
-    def flush(self):
-        pass
+# 向后兼容别名
+SubagentResult = AgentResult
 
 
 class SubagentRuntime:
@@ -72,43 +50,28 @@ class SubagentRuntime:
             })
         return worker_id
 
-    async def ainvoke(self, task: str, recursion_limit: int = 5) -> SubagentResult:
+    async def ainvoke(self, task: str, recursion_limit: int = 5) -> AgentResult:
         worker_id = self._spawn(task, list(self._agent.tools))
         if self.event_sink:
-            self._agent._event_sink = _WorkerEventSink(self.event_sink, worker_id)
+            self._agent._event_sink = WorkerEventSink(self.event_sink, worker_id)
         r = await self._agent.ainvoke(task, worker_id, recursion_limit)
-        tool_log = [
-            {"tool": t["tool"], "args": t.get("args", {}), "result": t.get("content", "")}
-            for t in r.tool_results
-        ] if r.tool_results else []
-        return SubagentResult(
-            task=task, output=r.output,
-            llm_calls=r.llm_calls, total_tokens=r.total_tokens,
-            input_tokens=r.usage.get("input_tokens", 0) if r.usage else 0,
-            output_tokens=r.usage.get("completion_tokens", 0) if r.usage else 0,
-            cost=r.usage.get("cost_details", {}).get("upstream_inference_cost", 0) if r.usage else 0,
-            tool_log=tool_log,
-            error=r.errors[0] if r.errors else None,
-            thread_id=worker_id,
-        )
+        r.task = task
+        r.thread_id = worker_id
+        return r
 
     async def astream(self, task: str, recursion_limit: int = 5):
         worker_id = self._spawn(task, list(self._agent.tools))
         if self.event_sink:
-            self._agent._event_sink = _WorkerEventSink(self.event_sink, worker_id)
+            self._agent._event_sink = WorkerEventSink(self.event_sink, worker_id)
         async for event_type, data in self._agent.astream_events(task, worker_id, recursion_limit):
             if event_type in ("agent_done", "done"):
                 state = data[1] if event_type == "agent_done" else data
-                tool_log = [
-                    {"tool": t["tool"], "args": {}, "result": t.get("content", "")}
-                    for t in state.get("tool_results", [])
-                ]
-                yield "sub_done", SubagentResult(
-                    task=task, output=state.get("task", ""),
+                yield "sub_done", AgentResult(
+                    task=task, thread_id=worker_id,
+                    output=state.get("output", ""),
                     llm_calls=state.get("llm_calls", 0),
                     total_tokens=state.get("total_tokens", 0),
-                    tool_log=tool_log,
-                    thread_id=worker_id,
+                    tool_results=state.get("tool_results", []),
                 )
                 break
 
@@ -118,13 +81,13 @@ def make_task_tool(subagent_runtime: SubagentRuntime):
     async def task(prompt: str) -> str:
         """委派复杂子任务给子 Agent 执行。"""
         result = await subagent_runtime.ainvoke(prompt)
-        lines = [f"<task state=\"{'completed' if not result.error else 'failed'}\">"]
+        lines = [f"<task state=\"{'completed' if not result.errors else 'failed'}\">"]
         lines.append(f"  <task_result>")
         lines.append(f"  {result.output}")
         lines.append(f"  </task_result>")
-        if result.tool_log:
+        if result.tool_results:
             lines.append(f"  <log>")
-            for entry in result.tool_log:
+            for entry in result.tool_results:
                 args_str = str(entry.get("args", {}))
                 if len(args_str) > 80:
                     args_str = args_str[:80] + "..."

@@ -1,7 +1,7 @@
 """Event store protocols — typed contracts for event persistence."""
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol
 
 
 class EventSink(Protocol):
@@ -14,5 +14,21 @@ class NullEventSink:
     """空实现：TUI 等无需持久化的场景。"""
     def record(self, event: Any, thread_id: str = "main") -> None:
         pass
+    def flush(self) -> None:
+        pass
+
+
+class WorkerEventSink:
+    """桥接：将 EventSink.record(Event, thread_id) 转发为 (worker_id, dict)。
+
+    子 Agent 的事件通过此 sink 写入父 JSONL 的独立 thread_id 下。
+    """
+    def __init__(self, sink: Callable, worker_id: str):
+        self._sink = sink
+        self._worker_id = worker_id
+
+    def record(self, event: Any, thread_id: str = "main") -> None:
+        self._sink(self._worker_id, event.to_dict() if hasattr(event, "to_dict") else {})
+
     def flush(self) -> None:
         pass
