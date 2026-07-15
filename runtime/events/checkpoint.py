@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any, AsyncIterator, Optional
 
-from runtime.core.types import AIMessageChunk, BaseMessage
+from runtime.core.types import AssistantMessageChunk, BaseMessage
 
 
 class MockChatModel:
@@ -40,15 +40,15 @@ class MockChatModel:
         self._tools = tools
         return self
 
-    async def astream(self, messages: list[BaseMessage]) -> AsyncIterator[AIMessageChunk]:
-        """模拟流式响应：按索引从记录中依次返回 AIMessageChunk。"""
+    async def astream(self, messages: list[BaseMessage]) -> AsyncIterator[AssistantMessageChunk]:
+        """模拟流式响应：按索引从记录中依次返回 AssistantMessageChunk。"""
         if self._idx >= len(self._responses):
-            yield AIMessageChunk(content="[replay exhausted]")
+            yield AssistantMessageChunk(content="[replay exhausted]")
             return
         resp = self._responses[self._idx]
         self._idx += 1
 
-        chunk = AIMessageChunk(content=resp.get("content", ""))
+        chunk = AssistantMessageChunk(content=resp.get("content", ""))
         tc = resp.get("tool_calls", [])
         if tc:
             chunk.tool_call_chunks = [

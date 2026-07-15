@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import AsyncIterator
-from runtime.core.types import AIMessageChunk, tool
+from runtime.core.types import AssistantMessageChunk, tool
 from runtime.core.agent import Agent, AgentConfig
 
 
@@ -21,13 +21,13 @@ def _make_mock(replies_per_call: list[list[tuple[str, list[dict]]]]):
         def with_tools(self, t):
             self._tools = t
             return self
-        async def astream(self, messages) -> AsyncIterator[AIMessageChunk]:
+        async def astream(self, messages) -> AsyncIterator[AssistantMessageChunk]:
             try:
                 replies = next(calls)
             except StopIteration:
                 return
             for content, tcc in replies:
-                yield AIMessageChunk(content=content, tool_call_chunks=tcc)
+                yield AssistantMessageChunk(content=content, tool_call_chunks=tcc)
 
     return _Mock()
 

@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator, Optional
 import httpx
 
 from runtime.core.types import (
-    AssistantMessage, AIMessageChunk,
+    AssistantMessage, AssistantMessageChunk,
 )
 
 
@@ -112,7 +112,7 @@ class ChatModel:
         self._last_timing["generation_id"] = resp.get("generation_id", "") or resp.get("id", "")
         return self._parse_response(resp)
 
-    async def astream(self, messages: list) -> AsyncIterator[AIMessageChunk]:
+    async def astream(self, messages: list) -> AsyncIterator[AssistantMessageChunk]:
         """异步流式调用 LLM，逐 chunk 产出。"""
         import time
         req_start: float = time.monotonic()
@@ -128,31 +128,7 @@ class ChatModel:
 
     # ── SSE 解析 ──────────────────────────────────────────────────────
 
-    @staticmethod
-    def _parse_sse_lines(lines: Iterator[bytes | str]) -> list[dict]:
-        """纯函数解析 SSE 行序列，返回原始 JSON chunk 列表。"""
-        chunks: list[dict] = []
-        for line in lines:
-            if not line:
-                continue
-            decoded: str = line.decode() if isinstance(line, bytes) else line
-            decoded = decoded.strip()
-            if not decoded or decoded.startswith(":") or decoded == "data: [DONE]":
-                continue
-            if not decoded.startswith("data: "):
-                continue
-            try:
-                chunks.append(json.loads(decoded[6:]))
-            except json.JSONDecodeError:
-                pass
-        return chunks
-
-    def _parse_sse(self, lines: Iterator[bytes | str], req_start: float | None = None) -> Iterator[AIMessageChunk]:
-        """解析 SSE 行流，产出消息块并记录用量。"""
-        chunks: list[dict] = self._parse_sse_lines(list(lines))
-        return self._process_sse_chunks(chunks, req_start)
-
-    async def _parse_sse_async(self, lines: AsyncIterator[bytes | str], req_start: float | None = None) -> AsyncIterator[AIMessageChunk]:
+    async def _parse_sse_async(self, lines: AsyncIterator[bytes | str], req_start: float | None = None) -> AsyncIterator[AssistantMessageChunk]:
         """异步逐行解析 SSE 流，chunk 到即产出，记录 TTFT/总耗时/TPS。"""
         import time
         if req_start is None:
@@ -185,7 +161,7 @@ class ChatModel:
             if not choices:
                 continue
             delta: dict = choices[0].get("delta", {})
-            msg: Optional[AIMessageChunk] = self._delta_to_chunk(delta)
+            msg: Optional[AssistantMessageChunk] = self._delta_to_chunk(delta)
             if msg:
                 now: float = time.monotonic()
                 if first_token_time is None:
@@ -194,7 +170,7 @@ class ChatModel:
                 yield msg
                 yielded = True
         if not yielded:
-            yield AIMessageChunk(content="")
+            yield AssistantMessageChunk(content="")
         total_duration: float = time.monotonic() - req_start
         total_duration_ms: float = round(total_duration * 1000, 1)
         ttft: float = first_token_time - req_start if first_token_time else 0.0
@@ -212,58 +188,8 @@ class ChatModel:
             "generation_id": gen_id,
         }
 
-    def _process_sse_chunks(self, chunks: list[dict], req_start: float | None = None) -> Iterator[AIMessageChunk]:
-        """处理原始 SSE JSON chunks，产出消息块并记录用量和耗时。"""
-        import time
-        if req_start is None:
-            req_start = time.monotonic()
-        first_token_time: float | None = None
-        total_chars: int = 0
-        usage: dict = {}
-        usage_final: dict = {}
-        yielded: bool = False
-        gen_id: str = ""
-        for chunk_data in chunks:
-            if not gen_id:
-                gen_id = chunk_data.get("generation_id", "") or chunk_data.get("id", "")
-            if "usage" in chunk_data:
-                u: dict = chunk_data["usage"]
-                usage = u
-                if u.get("prompt_tokens", 0) > 0 or u.get("total_tokens", 0) > 0:
-                    usage_final = u
-            choices: list = chunk_data.get("choices", [])
-            if not choices:
-                continue
-            delta: dict = choices[0].get("delta", {})
-            msg: Optional[AIMessageChunk] = self._delta_to_chunk(delta)
-            if msg:
-                now: float = time.monotonic()
-                if first_token_time is None:
-                    first_token_time = now
-                total_chars += len(msg.content or "")
-                yield msg
-                yielded = True
-        if not yielded:
-            yield AIMessageChunk(content="")
-        total_duration: float = time.monotonic() - req_start
-        total_duration_ms: float = round(total_duration * 1000, 1)
-        ttft: float = first_token_time - req_start if first_token_time else 0.0
-        ttft_ms: float = round(ttft * 1000, 1)
-        output_tokens: int = (usage_final or usage).get("completion_tokens", 0) or (usage_final or usage).get("output_tokens", 0) or 0
-        decode_duration: float = total_duration - ttft
-        tps: float = round(output_tokens / decode_duration, 1) if decode_duration > 0 and output_tokens > 0 else 0.0
-        self._last_usage = usage_final if usage_final else usage
-        self._last_timing = {
-            "ttft_ms": ttft_ms,
-            "total_duration_ms": total_duration_ms,
-            "tps": tps,
-            "output_tokens": output_tokens,
-            "total_chars": total_chars,
-            "generation_id": gen_id,
-        }
-
-    def _delta_to_chunk(self, delta: dict) -> Optional[AIMessageChunk]:
-        """将 SSE delta 转为 AIMessageChunk。"""
+    def _delta_to_chunk(self, delta: dict) -> Optional[AssistantMessageChunk]:
+        """将 SSE delta 转为 AssistantMessageChunk。"""
         content = delta.get("content", "") or ""
         reasoning = delta.get("reasoning", "") or ""
         tool_call_chunks = []
@@ -279,7 +205,7 @@ class ChatModel:
         kw = {"content": content, "tool_call_chunks": tool_call_chunks}
         if reasoning:
             kw.setdefault("additional_kwargs", {})["reasoning"] = reasoning
-        return AIMessageChunk(**kw)
+        return AssistantMessageChunk(**kw)
 
     # ── HTTP 核心 ──────────────────────────────────────────────────────
 

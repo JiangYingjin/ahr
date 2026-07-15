@@ -34,7 +34,7 @@ class AssistantMessage(BaseMessage):
 
     @property
     def type(self) -> str:
-        return "ai"
+        return "assistant"
 
 
 # 向后兼容别名
@@ -42,14 +42,14 @@ class AssistantMessage(BaseMessage):
 
 
 @dataclass
-class AIMessageChunk(BaseMessage):
+class AssistantMessageChunk(BaseMessage):
     tool_call_chunks: list[dict[str, Any]] | None = None
     usage_metadata: dict[str, Any] | None = None
     additional_kwargs: dict[str, Any] | None = None
 
     @property
     def type(self) -> str:
-        return "ai"
+        return "assistant"
 
 
 @dataclass
@@ -217,5 +217,5 @@ class StopToken:
 
 __all__ = [
     "BaseMessage", "UserMessage", "AssistantMessage", "ToolMessage", "SystemMessage",
-    "AIMessageChunk", "tool", "ToolInfo", "tool_from_info", "StopToken",
+    "AssistantMessageChunk", "tool", "ToolInfo", "tool_from_info", "StopToken",
 ]
