@@ -13,7 +13,7 @@ from typing import Optional
 
 from runtime.core.agent import Agent, AgentConfig
 from runtime.core.llm import get_llm
-from runtime.core.subagent import SubagentRuntime, make_task_tool
+from runtime.core.subagent import make_task_tool
 from runtime.core.types import tool_from_info
 from runtime.context import ContextManager
 from runtime.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
@@ -112,10 +112,8 @@ def _build_agent(mode: str, llm_override=None) -> Agent:
     tools.extend(_discover_mcp_tools())
     hooks = _build_hooks(mode)
     llm = llm_override or get_llm()
-    sub_llm = llm_override or get_llm()
-    sub_runtime = SubagentRuntime(llm=sub_llm, tools=tools, context_manager=ContextManager(), hooks=hooks)
-    tools.append(make_task_tool(sub_runtime))
-    return Agent(AgentConfig(llm=llm, tools=tools, context=ContextManager(), subagent_runtime=sub_runtime, hooks=hooks))
+    tools.append(make_task_tool(llm, tools, hooks=hooks, context_manager=ContextManager()))
+    return Agent(AgentConfig(llm=llm, tools=tools, context=ContextManager(), hooks=hooks))
 
 
 # ── 缓存层 ────────────────────────────────────────────────

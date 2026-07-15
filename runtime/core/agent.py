@@ -27,7 +27,6 @@ class AgentConfig:
     hooks: Optional[Any] = None
     guardrails: Optional[Any] = None
     sandbox: Optional[Any] = None
-    subagent_runtime: Optional[Any] = None
     event_sink: Optional[Any] = None
 
 
@@ -57,7 +56,6 @@ class Agent:
         self.sandbox = config.sandbox
         self.input_validator = getattr(config.guardrails, "input", None) if config.guardrails else None
         self.output_validator = getattr(config.guardrails, "output", None) if config.guardrails else None
-        self.subagent_runtime = config.subagent_runtime
         self._event_sink = config.event_sink
         self._sessions: dict[str, dict] = {}
         self._lock = asyncio.Lock()

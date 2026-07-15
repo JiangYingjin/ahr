@@ -181,9 +181,6 @@ class AgentRunner:
         print(file=sys.__stdout__)
 
         with EventRecorder(str(events_path), flush_interval=5) as rec:
-            sub = getattr(runtime, "subagent_runtime", None)
-            if sub:
-                sub.event_sink = lambda tid, d: rec.record_raw(d.get("type", "?"), d, thread_id=tid)
             old_stdout = sys.stdout
             sys.stdout = tee
             try:

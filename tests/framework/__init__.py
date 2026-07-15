@@ -219,28 +219,12 @@ def build_mock_chat_model(responses: list[dict]):
 def run_with_mock(runner, task: str, responses: list[dict]) -> tuple[Path, list[dict]]:
     from ahr.factory import build_runtime
     from ahr.runner import new_run_dir, write_meta
-    from runtime.core.subagent import SubagentRuntime, make_task_tool
-    from runtime.context import ContextManager
-    from runtime.tools.builtin.file_ops import read_file, write_file, list_directory
-    from runtime.tools.builtin.code_exec import run_bash
-    from runtime.toolkit import HookPipeline, DenyListHook, RateLimitHook
 
     mock = build_mock_chat_model(responses)
     runtime = build_runtime(llm_override=mock)
     run_dir = new_run_dir()
     events_path = run_dir / "events.jsonl"
     write_meta(run_dir, {"run_id": run_dir.name, "model": "mock"})
-
-    sub_llm = mock
-    sub_ctx = ContextManager()
-    tools = [read_file, write_file, list_directory, run_bash]
-    hooks = HookPipeline()
-    hooks.register(DenyListHook())
-    hooks.register(RateLimitHook(max_calls=100, window_sec=60.0))
-    sub_runtime = SubagentRuntime(llm=sub_llm, tools=tools, context_manager=sub_ctx, hooks=hooks)
-    tools.append(make_task_tool(sub_runtime))
-    setattr(runtime, "subagent_runtime", sub_runtime)
-    setattr(runtime, "tools", tools)
 
     runner.run(task, run_dir=run_dir, events_path=events_path, runtime=runtime)
     loaded = [json.loads(line) for line in open(events_path) if line.strip()]

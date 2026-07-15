@@ -68,9 +68,9 @@ def _debug_mcp(runtime):
     else:
         found = next((p for p in [str(Path.home() / ".config/ahr/mcp.json"), "mcp-config.json"] if Path(p).exists()), None)
         print(f"  config: {found}" if found else "  config: (not set)")
-    sub = getattr(runtime, "subagent_runtime", None)
-    if sub and hasattr(sub, "tool_executor"):
-        mcp_tools = [n for n in getattr(sub.tool_executor, "_tools", {}) if any(k in n.lower() for k in ("search", "fetch", "mcp"))]
+    te = getattr(runtime, "tool_executor", None)
+    if te:
+        mcp_tools = [n for n in getattr(te, "_tools", {}) if any(k in n.lower() for k in ("search", "fetch", "mcp"))]
         if mcp_tools:
             print(f"\n  MCP-discovered tools ({len(mcp_tools)}):")
             for n in mcp_tools:
