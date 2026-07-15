@@ -61,6 +61,11 @@ def make_task_tool(
             worker_id: str = f"worker_{_worker_counter}"
 
         sink: Callable[[str, dict[str, Any]], Any] | None = event_sink or _task_event_sink.get()
+        if sink:
+            sink("session_init", {
+                "type": "session_init", "thread_id": worker_id,
+                "system_prompt": prompt, "tools": [getattr(t, "name", str(t)) for t in tools],
+            })
         sub: Agent = Agent(AgentConfig(
             llm=llm, tools=tools,
             hooks=hooks, context=context_manager,
