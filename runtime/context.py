@@ -41,9 +41,16 @@ class TokenBudget:
 
     def count(self, messages: list[BaseMessage]) -> int:
         total = self.config.system_prompt_tokens
-        for m in messages:
-            content = m.content if isinstance(m.content, str) else str(m.content)
-            total += len(content) // 2 + 50
+        try:
+            import tiktoken
+            enc = tiktoken.get_encoding("cl100k_base")
+            for m in messages:
+                content = m.content if isinstance(m.content, str) else str(m.content)
+                total += len(enc.encode(content))
+        except Exception:
+            for m in messages:
+                content = m.content if isinstance(m.content, str) else str(m.content)
+                total += len(content) // 2 + 50
         return total
 
     def _count(self, messages: list[BaseMessage]) -> int:

@@ -11,9 +11,10 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from runtime.core.agent import Agent
+from runtime.core.agent import Agent, AgentConfig
 from runtime.core.llm import get_llm
 from runtime.core.subagent import SubagentRuntime, make_task_tool
+from runtime.core.types import tool_from_info
 from runtime.context import ContextManager
 from runtime.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
 from runtime.tools.builtin.file_ops import read_file, write_file, list_directory, edit_file
@@ -82,12 +83,25 @@ def _discover_mcp_tools(cfg_path: Optional[str] = None) -> list:
             mcp.add_server(name, transport="http", url=opts.get("url", ""), api_key=opts.get("api_key", ""))
     try:
         schemas = asyncio.run(asyncio.wait_for(mcp._init_async(), timeout=15))
-        mcp_tools = {s.name: s for s in schemas}
     except Exception:
         return []
 
-    discovered = []
-    return discovered
+    tools = []
+    for s in schemas:
+        def _make_fn(mc, mcp_name):
+            def _call(**kwargs):
+                return asyncio.run(mc.call_tool(mcp_name, kwargs))
+            _call.__name__ = mcp_name
+            return _call
+        fn = _make_fn(mcp, s.name)
+        fn.__doc__ = s.description or s.name
+        tools.append(tool_from_info({
+            "name": s.name,
+            "description": s.description or s.name,
+            "args_schema": s.input_schema if isinstance(s.input_schema, dict) else {"type": "object", "properties": {}},
+            "func": fn,
+        }))
+    return tools
 
 
 # ── Agent 构建 ────────────────────────────────────────────
@@ -101,7 +115,7 @@ def _build_agent(mode: str, llm_override=None) -> Agent:
     sub_llm = llm_override or get_llm()
     sub_runtime = SubagentRuntime(llm=sub_llm, tools=tools, context_manager=ContextManager(), hooks=hooks)
     tools.append(make_task_tool(sub_runtime))
-    return Agent(tools=tools, llm=llm, context_manager=ContextManager(), subagent_runtime=sub_runtime, hooks=hooks)
+    return Agent(AgentConfig(llm=llm, tools=tools, context=ContextManager(), subagent_runtime=sub_runtime, hooks=hooks))
 
 
 # ── 缓存层 ────────────────────────────────────────────────
