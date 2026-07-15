@@ -131,6 +131,7 @@ class Agent:
                         content=d.get("content", ""), tool_calls=d.get("tool_calls", []),
                         usage=d.get("usage", {}), model=d.get("model", ""),
                         generation_id=d.get("generation_id", ""),
+                        reasoning=d.get("reasoning", ""),
                         duration_ms=d.get("duration_ms", 0.0),
                         ttft_ms=d.get("ttft_ms", 0.0),
                         tps=d.get("tps", 0.0),
@@ -173,6 +174,7 @@ class Agent:
 
             llm = self.llm.bind_tools(self.tool_executor._tools.values())
             accumulated = ""
+            accumulated_reasoning = ""
             usage: dict = {}
             _tc_buffers: dict = {}
             _prefetch_cache: dict = {}
@@ -187,6 +189,7 @@ class Agent:
                 akw = chunk.additional_kwargs or {}
                 reasoning = akw.get("reasoning", "") if isinstance(akw, dict) else ""
                 if reasoning:
+                    accumulated_reasoning += reasoning
                     yield "reasoning", reasoning
 
                 for tc in chunk.tool_call_chunks or []:
@@ -231,6 +234,7 @@ class Agent:
             # llm_response 在流结束后立即产出，不等 tool prefetch
             yield "llm_response", {
                 "content": accumulated,
+                "reasoning": accumulated_reasoning,
                 "tool_calls": tc_list,
                 "usage": usage,
                 "model": getattr(self.llm, "model_name", ""),

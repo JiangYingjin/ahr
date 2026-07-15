@@ -121,10 +121,15 @@ class SubagentRuntime:
                 llm_with_tools = self.llm.bind_tools(self.tool_executor._tools.values())
                 try:
                     accumulated = ""
+                    accumulated_reasoning = ""
                     _tc_buffers: dict = {}
                     async for chunk in llm_with_tools.astream(messages):
                         if chunk.content:
                             accumulated += chunk.content
+                        akw = chunk.additional_kwargs or {}
+                        r = akw.get("reasoning", "") if isinstance(akw, dict) else ""
+                        if r:
+                            accumulated_reasoning += r
                         for tc in chunk.tool_call_chunks or []:
                             idx = tc.get("index", 0)
                             if idx not in _tc_buffers:
@@ -203,6 +208,7 @@ class SubagentRuntime:
                         tc.append({"name": t["name"], "args": t.get("args", {}), "id": t.get("id", "")})
                 self.event_sink(worker_id, {
                     "type": "llm_response", "content": getattr(response, "content", ""),
+                    "reasoning": accumulated_reasoning,
                     "tool_calls": tc, "usage": lu or {},
                     "model": getattr(self.llm, "model_name", ""),
                     "generation_id": getattr(self.llm, "_last_timing", {}).get("generation_id", ""),
