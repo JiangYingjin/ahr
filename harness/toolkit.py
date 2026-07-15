@@ -16,7 +16,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from harness.core.types import AIMessage, ToolMessage, tool_from_info
+from harness.core.types import AIMessage, ToolMessage
 
 # ── Hook 枚举与结果 ───────────────────────────────────────
 
@@ -149,38 +149,6 @@ class HookPipeline:
         return HookResult(HookDecision.ALLOW)
 
 
-# ── 工具注册表 ────────────────────────────────────────────
-
-
-BUILTIN_TOOLS: list[Callable] = []
-
-
-def _init_builtins():
-    from harness.tools.builtin.file_ops import read_file, write_file, list_directory
-    from harness.tools.builtin.code_exec import run_bash
-    BUILTIN_TOOLS.extend([read_file, write_file, list_directory, run_bash])
-
-
-class ToolRegistry:
-    def __init__(self):
-        if not BUILTIN_TOOLS:
-            _init_builtins()
-        self._tools: dict[str, Callable] = {t.name: t for t in BUILTIN_TOOLS}
-
-    def register(self, fn: Callable):
-        self._tools[fn.name] = fn
-
-    def get(self, name: str) -> Callable | None:
-        return self._tools.get(name)
-
-    def all(self) -> list[Callable]:
-        return list(self._tools.values())
-
-    def api_schemas(self) -> list[dict]:
-        return [tool_from_info({"name": t.name, "description": t.description, "args_schema": t.args_schema, "func": t})
-                for t in self._tools.values()]
-
-
 # ── 工具调用 ──────────────────────────────────────────────
 
 
@@ -264,8 +232,8 @@ class ToolExecutor:
 
 
 __all__ = [
-    "ToolExecutor", "ToolCall", "ToolRegistry",
+    "ToolExecutor", "ToolCall",
     "HookPipeline", "HookDecision", "HookResult",
     "DenyListHook", "RateLimitHook", "PlanModeHook", "AskModeHook", "SizeLimitHook",
-    "ToolHook", "READ_ONLY_TOOLS", "BUILTIN_TOOLS",
+    "ToolHook", "READ_ONLY_TOOLS",
 ]

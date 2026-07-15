@@ -1,6 +1,4 @@
-"""AgentRunner — 统一 run/resume/fork/replay 编排。
-
-将所有 _cmd_* 函数的编排逻辑集中到这里。CLI handler 只做参数解析 + 委托。"""
+"""AgentRunner — 统一 run/resume/fork/replay 编排。"""
 from __future__ import annotations
 
 import asyncio
@@ -34,41 +32,20 @@ class RunResult:
 
 
 class AgentRunner:
-    """Unified runner for all execution modes.
-
-    Usage::
-
-        runner = AgentRunner(mode="yolo")
-        result = runner.run("write hello to file", bg=False)
-
-        result = runner.resume("/path/to/run_dir")
-        result = runner.fork("/path/to/source", "main:5", "new task")
-        result = runner.replay("/path/to/events.jsonl")
-    """
-
     def __init__(self, mode: str = "yolo"):
         self.mode = mode
 
     def build_runtime(self, mock_llm=None) -> Agent:
         return build_runtime(llm_override=mock_llm, mode=self.mode)
 
-    # ── Core async event loop ──────────────────────────────────────────
-
-    # ── Run modes ─────────────────────────────────────────────────────
-
     def run(self, task: str, bg: bool = False,
             run_dir: Optional[Path] = None,
             events_path: Optional[Path] = None,
             runtime=None) -> RunResult:
-        """Normal execution — create new run dir, record, finish."""
         if bg:
             return self._run_background(task)
 
-        stop_token = StopToken()
-
-        if events_path and run_dir:
-            pass  # use provided paths (e.g. --record subprocess)
-        else:
+        if not (events_path and run_dir):
             run_dir = new_run_dir()
             events_path = run_dir / "events.jsonl"
             write_meta(run_dir, {"run_id": run_dir.name,
@@ -78,7 +55,6 @@ class AgentRunner:
                                   "cache_rate": 0, "tool_calls": 0})
         runtime = runtime or self.build_runtime()
 
-        # Update model name from real LLM
         llm = getattr(runtime, "llm", None)
         real_model = getattr(llm, "model_name", "") if llm else ""
         if real_model:
@@ -114,8 +90,7 @@ class AgentRunner:
                 print(f"  model:  {model}")
                 _, meta = asyncio.run(runtime.recorded_invoke(task, rec, run_dir=run_dir))
                 rec.record(AgentDone(
-                    events=meta["events"],
-                    tool_calls=meta["tool_calls"],
+                    events=meta["events"], tool_calls=meta["tool_calls"],
                     total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
                     prompt_tokens=meta["prompt_tokens"],
                     completion_tokens=meta["completion_tokens"],
@@ -136,7 +111,6 @@ class AgentRunner:
                          tool_calls=meta["tool_calls"], status="done", meta=meta)
 
     def _run_background(self, task: str) -> RunResult:
-        """Launch a background subprocess."""
         import subprocess
         run_dir = new_run_dir()
         events_path = run_dir / "events.jsonl"
@@ -158,27 +132,17 @@ class AgentRunner:
 
     def resume(self, events_path: Path, run_dir: Path, task: str = "",
                mock_llm=None) -> RunResult:
-        """Resume execution — reconstruct state, let LLM re-evaluate.
-
-        Unlike the old behavior, we do NOT auto-replay pending tool calls.
-        If the user stopped the run, the pending calls likely represent a
-        wrong trajectory. Instead we strip them and inject a system note
-        so the LLM re-evaluates what to do next.
-        """
         all_events = load_events(str(events_path))
         session = reconstruct_state(all_events)
         messages, state = session.messages, session.state
         pending_tc = session.pending_tool_calls
 
-        # Strip pending tool_calls from the last AIMessage
-        # The LLM can infer from context what happened and re-evaluate naturally.
         if pending_tc:
             pending_summary = "; ".join(
                 f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
                 for tc in pending_tc
             )
             print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded (user stopped): {pending_summary}")
-
             for msg in reversed(messages):
                 if hasattr(msg, "tool_calls") and msg.tool_calls:
                     msg.tool_calls = [
@@ -225,7 +189,6 @@ class AgentRunner:
                          tool_calls=total_tc, status="done", meta=meta)
 
     def fork(self, source_path: Path, at: str, task: str) -> RunResult:
-        """Fork from a specific (thread_id, seq) into a new run."""
         events_path = find_events(source_path)
         all_events = load_events(str(events_path))
         thread_id, seq_str = at.split(":")
@@ -235,12 +198,9 @@ class AgentRunner:
 
         new_dir = new_run_dir()
         new_events = new_dir / "events.jsonl"
-        write_meta(new_dir, {
-            "run_id": new_dir.name, "model": state.get("model", ""),
-            "parent": source_path.name, "fork_at": {thread_id: fork_seq},
-        })
+        write_meta(new_dir, {"run_id": new_dir.name, "model": state.get("model", ""),
+                              "parent": source_path.name, "fork_at": {thread_id: fork_seq}})
 
-        # Copy events up to fork point
         copied = 0
         with open(new_events, "w") as f:
             for e in all_events:
@@ -259,8 +219,7 @@ class AgentRunner:
             rec.record(UserMessage(content=task))
             _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
             rec.record(AgentDone(
-                events=meta["events"] + 1,
-                tool_calls=meta["tool_calls"],
+                events=meta["events"] + 1, tool_calls=meta["tool_calls"],
                 total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
             ))
         actual = count_lines(new_events)
@@ -270,12 +229,9 @@ class AgentRunner:
                          tool_calls=meta["tool_calls"], status="done", meta=meta)
 
     def replay(self, source_path: Path, up_to_seq: Optional[int] = None) -> RunResult:
-        """Replay recorded events using MockChatModel."""
         from harness.events.checkpoint import MockChatModel
-
         events_path = find_events(Path(source_path))
         all_events = load_events(str(events_path))
-        # Determine max seq per thread — find the actual events to replay
         thread_seqs: dict[str, int] = {}
         for e in all_events:
             tid = e.get("thread_id", "main")
@@ -283,17 +239,14 @@ class AgentRunner:
             thread_seqs[tid] = max(thread_seqs.get(tid, 0), seq)
 
         run_dir = events_path.parent
-        total = 0
         lines = count_lines(events_path)
         print(f"  replay: {lines} events from {run_dir.name}")
 
+        total = 0
         for tid, max_seq in sorted(thread_seqs.items()):
             mock = MockChatModel.from_events(all_events, thread_id=tid)
             runtime = self.build_runtime(mock_llm=mock)
-            if up_to_seq:
-                session = reconstruct_state(all_events, thread_id=tid, up_to_seq=up_to_seq)
-            else:
-                session = reconstruct_state(all_events, thread_id=tid)
+            session = reconstruct_state(all_events, thread_id=tid, up_to_seq=up_to_seq)
             runtime._sessions[tid] = {"messages": session.messages, "state": session.state}
             async def _count():
                 c = 0
@@ -304,6 +257,3 @@ class AgentRunner:
 
         print(f"  replayed {total} steps across {len(thread_seqs)} threads")
         return RunResult(run_dir=run_dir, status="replay_done", meta={"replayed_steps": total})
-
-
-__all__ = ["AgentRunner", "RunResult", "count_lines", "find_events", "new_run_dir", "write_meta", "write_status"]

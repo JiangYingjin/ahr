@@ -3,8 +3,8 @@
 from pathlib import Path
 import json
 
-from tests.framework.helpers import load_events_from
-from tests.framework.assertions import assert_seq_monotonic
+from tests.framework import load_events_from
+from tests.framework import assert_seq_monotonic
 
 
 class TestStopResumeIntegration:

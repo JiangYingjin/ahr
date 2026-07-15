@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.framework.assertions import (
+from tests.framework import (
     assert_event_types, assert_seq_monotonic, assert_no_orphan_tool_results,
     assert_no_errors, assert_meta_matches_events, assert_meta_present,
 )

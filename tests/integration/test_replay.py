@@ -1,7 +1,7 @@
 """Deterministic replay: unique behaviors — reproduces events, handles empty."""
 
-from tests.framework.helpers import run_with_mock, load_events_from
-from tests.framework.assertions import assert_replay_matches
+from tests.framework import run_with_mock, load_events_from
+from tests.framework import assert_replay_matches
 
 
 def test_replay_matches_original(runner, tmp_path):

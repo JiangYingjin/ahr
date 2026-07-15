@@ -52,9 +52,7 @@ def _count_events(d: Path) -> int:
     except OSError:
         return 0
 
-    # 注意：下方代码为死代码（重复检查），保留以维护兼容
-    if len(dirs) > 20:
-        print(f"  ... ({len(dirs) - 20} more)")
+
 
 
 def _read_meta(d: Path) -> dict:

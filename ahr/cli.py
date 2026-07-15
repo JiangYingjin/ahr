@@ -9,8 +9,7 @@ from ahr.tui import repl as cmd_tui
 from ahr.commands.debug import cmd_debug
 from ahr.commands.stop import cmd_stop
 from ahr.commands.resume import cmd_resume
-from ahr.commands.approve import cmd_approve
-from ahr.commands.reject import cmd_reject
+from ahr.commands.approval import cmd_approve, cmd_reject
 from ahr.commands.show import cmd_show
 
 

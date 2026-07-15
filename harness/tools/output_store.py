@@ -3,18 +3,11 @@
 from __future__ import annotations
 
 import os
-import time
 import uuid
 from pathlib import Path
 
 DEFAULT_MAX_LINES = 2000
 DEFAULT_MAX_BYTES = 50 * 1024
-RETENTION_DAYS = 7
-
-
-def _path() -> Path:
-    base = Path(os.environ.get("AHR_LOG_DIR", Path.home() / "log" / "ahr"))
-    return base / "tool-output"
 
 
 def truncate(content: str, tool: str = "", tool_call_id: str = "",
@@ -24,15 +17,9 @@ def truncate(content: str, tool: str = "", tool_call_id: str = "",
     if len(lines) <= max_lines and len(content.encode("utf-8")) <= max_bytes:
         return content
 
-    store = _path()
+    store = Path(os.environ.get("AHR_LOG_DIR", Path.home() / "log" / "ahr")) / "tool-output"
     store.mkdir(parents=True, exist_ok=True)
-    # cleanup expired
-    now = time.time()
-    for f in store.iterdir():
-        if f.suffix == ".txt" and now - f.stat().st_mtime > RETENTION_DAYS * 86400:
-            f.unlink()
-
-    fp = store / f"{time.strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:12]}.txt"
+    fp = store / f"{uuid.uuid4().hex[:16]}.txt"
     fp.write_text(content, encoding="utf-8")
 
     hl = max(1, max_lines // 2)

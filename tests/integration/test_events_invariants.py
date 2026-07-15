@@ -4,8 +4,8 @@ from pathlib import Path
 import json
 import json
 
-from tests.framework.assertions import assert_event_types, assert_seq_monotonic, assert_no_orphan_tool_results
-from tests.framework.helpers import run_with_mock, load_events_from
+from tests.framework import assert_event_types, assert_seq_monotonic, assert_no_orphan_tool_results
+from tests.framework import run_with_mock, load_events_from
 
 
 class TestEventInvariants:
@@ -34,7 +34,7 @@ class TestMetaConsistency:
 
     def test_meta_has_required_fields(self, runner, tmp_path):
         run_dir, events = run_with_mock(runner, "test", [{"content": "ok", "tool_calls": []}])
-        from tests.framework.assertions import assert_meta_present
+        from tests.framework import assert_meta_present
         assert_meta_present(run_dir / "meta.json")
 
     def test_meta_full_cross_check(self, runner, tmp_path):
@@ -48,7 +48,7 @@ class TestMetaConsistency:
              "usage": {"prompt_tokens": 200, "completion_tokens": 80, "cache_read_tokens": 0, "input_tokens": 200,
                        "cost_details": {"upstream_inference_cost": 0.002}}},
         ])
-        from tests.framework.assertions import assert_meta_matches_events, assert_cross_validate, assert_meta_present
+        from tests.framework import assert_meta_matches_events, assert_cross_validate, assert_meta_present
         assert_meta_present(run_dir / "meta.json")
         assert_meta_matches_events(run_dir / "events.jsonl", run_dir / "meta.json")
         meta = json.loads(open(run_dir / "meta.json").read())
