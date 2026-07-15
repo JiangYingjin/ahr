@@ -4,10 +4,12 @@
 - 行数 <= max_lines 且 字节 <= max_bytes → 原样返回
 - 超出任一限制 → 写入磁盘，返回头尾预览 + 路径标记
 - LLM 可通过 read_file 读取完整文件
+- 每次写入时自动清理 7 天前的过期文件
 """
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import uuid
@@ -24,6 +26,18 @@ def _storage_root() -> Path:
     return base / STORAGE_DIR / "managed"
 
 
+def _auto_cleanup():
+    """清理过期文件，每次 truncate 写入时调用。"""
+    store = _storage_root()
+    if not store.exists():
+        return
+    now = time.time()
+    for f in store.iterdir():
+        if f.suffix in (".txt", ".json") and f.is_file():
+            if now - f.stat().st_mtime > RETENTION_DAYS * 86400:
+                f.unlink()
+
+
 def truncate(content: str, tool: str, tool_call_id: str,
              max_lines: int = DEFAULT_MAX_LINES,
              max_bytes: int = DEFAULT_MAX_BYTES) -> str:
@@ -37,9 +51,10 @@ def truncate(content: str, tool: str, tool_call_id: str,
     if len(lines) <= max_lines and size <= max_bytes:
         return content
 
-    # Write full output to disk
     store = _storage_root()
     store.mkdir(parents=True, exist_ok=True)
+    _auto_cleanup()
+
     uid = uuid.uuid4().hex[:12]
     timestamp = time.strftime("%Y%m%d%H%M%S")
     file_id = f"{timestamp}_{uid}"
@@ -47,13 +62,11 @@ def truncate(content: str, tool: str, tool_call_id: str,
     meta_path = store / f"{file_id}.json"
 
     content_path.write_text(content, encoding="utf-8")
-    import json
     meta_path.write_text(json.dumps({
         "id": file_id, "tool": tool, "tool_call_id": tool_call_id,
         "size": size, "lines": len(lines), "created": time.time(),
     }, ensure_ascii=False))
 
-    # Build preview: head + marker + tail
     head_lines = max(1, max_lines // 2)
     tail_lines = max(1, max_lines - head_lines)
     head = "\n".join(lines[:head_lines]) if head_lines > 0 else ""
@@ -61,18 +74,3 @@ def truncate(content: str, tool: str, tool_call_id: str,
     marker = (f"\n\n... output truncated; "
               f"full content available at {content_path.resolve()} ...\n\n")
     return f"{head}{marker}{tail}"
-
-
-def cleanup(max_age_days: int = RETENTION_DAYS) -> int:
-    """Remove tool-output files older than max_age_days. Returns count removed."""
-    store = _storage_root()
-    if not store.exists():
-        return 0
-    now = time.time()
-    removed = 0
-    for f in store.iterdir():
-        if f.suffix in (".txt", ".json") and f.is_file():
-            if now - f.stat().st_mtime > max_age_days * 86400:
-                f.unlink()
-                removed += 1
-    return removed

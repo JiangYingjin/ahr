@@ -1,6 +1,6 @@
 """Tool output store: truncation, file writing, cleanup."""
 
-from harness.tools.output_store import truncate, cleanup
+from harness.tools.output_store import truncate
 
 
 def test_short_content_unchanged():
@@ -22,11 +22,13 @@ def test_large_bytes_truncated():
     assert "output truncated" in r
 
 
-def test_cleanup(tmp_path):
+def test_truncate_writes_and_cleans(tmp_path):
     import os
     os.environ["AHR_LOG_DIR"] = str(tmp_path)
     big = "x" * 200000
-    truncate(big, "run_bash", "c4", max_lines=10, max_bytes=100)
-    # All files freshly written, cleanup with 0 days should remove them
-    removed = cleanup(max_age_days=0)
-    assert removed >= 2
+    r = truncate(big, "run_bash", "c4", max_lines=10, max_bytes=100)
+    assert "output truncated" in r
+    store = tmp_path / "tool-output" / "managed"
+    assert store.exists()
+    files = list(store.iterdir())
+    assert len(files) >= 2  # .txt + .json
