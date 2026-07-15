@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from runtime.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
-from runtime.core.types import BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage
+from runtime.core.types import BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage
 
 
 @dataclass
@@ -183,12 +183,12 @@ def _accumulate_messages(events: list[dict[str, Any]], thread_id: str = "main",
         if t == "session_init":
             messages = [SystemMessage(content=e.get("system_prompt", ""))]
         elif t == "user_message":
-            messages.append(HumanMessage(content=e.get("content", "")))
+            messages.append(UserMessage(content=e.get("content", "")))
         elif t == "llm_response":
             content = e.get("content", "")
             tc = e.get("tool_calls", [])
             usage = e.get("usage", {})
-            msg = AIMessage(content=content, tool_calls=tc or None)
+            msg = AssistantMessage(content=content, tool_calls=tc or None)
             if usage:
                 msg.usage_metadata = {
                     "input_tokens": usage.get("input_tokens", 0),

@@ -182,7 +182,7 @@ def test_timing_recorded_to_jsonl(tmp_path):
     from runtime.events.checkpoint import MockChatModel
     from runtime.events.recorder import EventRecorder, load_events
     from runtime.events.schema import LLMResponse
-    from runtime.core.types import AIMessage
+    from runtime.core.types import AssistantMessage
 
     mock = MockChatModel([{"content": "Hello", "tool_calls": []}])
     mock._last_timing = {"ttft_ms": 80.0, "total_duration_ms": 500.0, "tps": 30.0, "output_tokens": 12, "total_chars": 5}

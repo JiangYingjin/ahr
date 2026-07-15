@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncGenerator, Optional
 
-from runtime.core.types import AIMessage, HumanMessage, ToolMessage, SystemMessage, StopToken
+from runtime.core.types import AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken
 from runtime.toolkit import ToolExecutor, truncate
 from runtime.events.protocol import EventSink, NullEventSink
 
@@ -315,7 +315,7 @@ class Agent:
             if _tool_tasks:
                 await asyncio.gather(*_tool_tasks.values(), return_exceptions=True)
 
-            response: AIMessage = AIMessage(content=accumulated)
+            response: AssistantMessage = AssistantMessage(content=accumulated)
             if tc_list:
                 response.tool_calls = tc_list
 
@@ -324,7 +324,7 @@ class Agent:
                 msg: str
                 valid, msg = self.output_validator.validate(response.content)
                 if not valid:
-                    messages.append(AIMessage(content=f"[Output blocked] {msg}"))
+                    messages.append(AssistantMessage(content=f"[Output blocked] {msg}"))
                     state["errors"] = state["errors"] + [msg]
                     self._sessions[thread_id] = {"messages": messages, "state": state}
                     yield "agent_done", (current_text, state)
@@ -384,12 +384,12 @@ class Agent:
             if existing:
                 messages: list[Any] = list(existing["messages"])
                 if task:
-                    messages.append(HumanMessage(content=task))
+                    messages.append(UserMessage(content=task))
                 state: dict = dict(existing["state"])
                 state["llm_calls"] = 0
                 return messages, state
 
-            messages = [SystemMessage(content=self.system_prompt), HumanMessage(content=task)]
+            messages = [SystemMessage(content=self.system_prompt), UserMessage(content=task)]
             state = {
                 "task": task, "llm_calls": 0, "total_tokens": 0,
                 "tool_results": [], "errors": [], "_usage": {},
@@ -404,7 +404,7 @@ class Agent:
             msg: str
             valid, msg = self.input_validator.validate(content)
             if not valid:
-                messages.append(AIMessage(content=f"[Input blocked] {msg}"))
+                messages.append(AssistantMessage(content=f"[Input blocked] {msg}"))
                 state["errors"] = state["errors"] + [msg]
                 return True
         return False

@@ -19,7 +19,7 @@ from inspect import iscoroutinefunction
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from runtime.core.types import AIMessage, ToolInfo, ToolMessage
+from runtime.core.types import AssistantMessage, ToolInfo, ToolMessage
 
 # ── Hook 枚举与结果 ───────────────────────────────────────
 
@@ -168,7 +168,7 @@ class ToolExecutor:
         self.max_retries: int = max_retries
         self.hooks: HookPipeline = hooks or HookPipeline()
 
-    def parse_calls(self, message: AIMessage) -> list[ToolCall]:
+    def parse_calls(self, message: AssistantMessage) -> list[ToolCall]:
         if not hasattr(message, "tool_calls") or not message.tool_calls:
             return []
         return [ToolCall(name=tc["name"], args=tc.get("args", {}), id=tc.get("id", f"call_{i}"))
@@ -253,12 +253,12 @@ class ToolExecutor:
             pass
         return default
 
-    def to_tool_messages(self, message: AIMessage) -> list[ToolMessage]:
+    def to_tool_messages(self, message: AssistantMessage) -> list[ToolMessage]:
         return [ToolMessage(content=asyncio.run(self.aexecute(c)), tool_call_id=c.id, name=c.name)
                 for c in self.parse_calls(message)]
 
-    def has_tool_calls(self, message: AIMessage) -> bool:
-        return isinstance(message, AIMessage) and bool(getattr(message, "tool_calls", None))
+    def has_tool_calls(self, message: AssistantMessage) -> bool:
+        return isinstance(message, AssistantMessage) and bool(getattr(message, "tool_calls", None))
 
 
 __all__ = [

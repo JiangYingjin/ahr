@@ -2,8 +2,8 @@
 
 5 种事件类型，完整捕获 Agent 状态转移：
   session_init  → 设置 system_prompt、tools、model
-  user_message  → 追加 HumanMessage
-  llm_response  → 追加 AIMessage（content + tool_calls + usage）
+  user_message  → 追加 UserMessage
+  llm_response  → 追加 AssistantMessage（content + tool_calls + usage）
   tool_result   → 追加 ToolMessage（content + name + tool_call_id）
   agent_done    → 用聚合统计标记完成
 

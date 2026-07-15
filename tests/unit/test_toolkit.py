@@ -1,7 +1,7 @@
 """Tool system: ToolExecutor, hooks — each unique behavior tested exactly once."""
 
 import asyncio
-from runtime.core.types import AIMessage, ToolMessage, HumanMessage
+from runtime.core.types import AssistantMessage, ToolMessage, UserMessage
 from runtime.toolkit import ToolExecutor, ToolCall, HookDecision
 from tests.unit._tools import echo, failing_tool
 
@@ -21,17 +21,17 @@ class TestToolExecutor:
         assert "Error" in asyncio.run(fast.aexecute(ToolCall(name="failing_tool", args={}, id="c4")))
 
     def test_parse_and_convert(self, executor):
-        msg = AIMessage(content="", tool_calls=[{"name": "echo", "args": {"text": "hi"}, "id": "c5"}])
+        msg = AssistantMessage(content="", tool_calls=[{"name": "echo", "args": {"text": "hi"}, "id": "c5"}])
         assert len(executor.parse_calls(msg)) == 1
         msgs = executor.to_tool_messages(msg)
         assert len(msgs) == 1 and isinstance(msgs[0], ToolMessage)
 
     def test_parse_empty(self, executor):
-        assert executor.parse_calls(AIMessage(content="no tools")) == []
+        assert executor.parse_calls(AssistantMessage(content="no tools")) == []
 
     def test_has_tool_calls(self, executor):
-        assert executor.has_tool_calls(AIMessage(content="", tool_calls=[{"name": "x", "args": {}, "id": "c6"}]))
-        assert not executor.has_tool_calls(HumanMessage(content="hi"))
+        assert executor.has_tool_calls(AssistantMessage(content="", tool_calls=[{"name": "x", "args": {}, "id": "c6"}]))
+        assert not executor.has_tool_calls(UserMessage(content="hi"))
 
 
 class TestDenyListHook:

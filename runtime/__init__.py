@@ -2,7 +2,7 @@
 from runtime.core.agent import Agent, AgentConfig, AgentResult
 from runtime.core.llm import ChatModel, get_llm
 from runtime.core.types import (
-    BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage,
+    BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage,
     AIMessageChunk, StopToken, tool, ToolInfo, tool_from_info,
 )
 from runtime.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone

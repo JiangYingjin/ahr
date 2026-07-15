@@ -7,7 +7,7 @@ import warnings
 from dataclasses import dataclass
 from typing import Any
 
-from runtime.core.types import BaseMessage, HumanMessage, SystemMessage
+from runtime.core.types import BaseMessage, UserMessage, SystemMessage
 
 
 # ── Token Budget ──────────────────────────────────────────
@@ -113,7 +113,7 @@ class SummarizeWindow:
         if len(messages) <= self.summarize_after:
             return messages
         summary = self._cached_summary or "[Context summarized]"
-        return [messages[0], HumanMessage(content=f"[Context summary]\n{summary}")] + messages[-(self.summarize_after - 2):]
+        return [messages[0], UserMessage(content=f"[Context summary]\n{summary}")] + messages[-(self.summarize_after - 2):]
 
     def schedule(self, messages: list[BaseMessage]) -> None:
         if len(messages) <= self.summarize_after:
@@ -137,7 +137,7 @@ class SummarizeWindow:
                   "- Output concise but complete — aim for 200-400 words\n\n"
                   f"Conversation to summarize ({len(messages)} turns):\n" + "\n".join(conversation))
         try:
-            response = await self.llm.ainvoke([HumanMessage(content=prompt)])
+            response = await self.llm.ainvoke([UserMessage(content=prompt)])
             self._cached_summary = (response.content or "")[:2000]
         except Exception as e:
             self._cached_summary = f"[Summary failed: {e}]"

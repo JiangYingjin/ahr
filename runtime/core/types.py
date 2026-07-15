@@ -20,14 +20,14 @@ class BaseMessage:
 
 
 @dataclass
-class HumanMessage(BaseMessage):
+class UserMessage(BaseMessage):
     @property
     def type(self) -> str:
-        return "human"
+        return "user"
 
 
 @dataclass
-class AIMessage(BaseMessage):
+class AssistantMessage(BaseMessage):
     tool_calls: list[dict[str, Any]] | None = None
     usage_metadata: dict[str, Any] | None = None
     additional_kwargs: dict[str, Any] | None = None
@@ -35,6 +35,10 @@ class AIMessage(BaseMessage):
     @property
     def type(self) -> str:
         return "ai"
+
+
+# 向后兼容别名
+
 
 
 @dataclass
@@ -212,6 +216,6 @@ class StopToken:
 
 
 __all__ = [
-    "BaseMessage", "HumanMessage", "AIMessage", "ToolMessage", "SystemMessage",
+    "BaseMessage", "UserMessage", "AssistantMessage", "ToolMessage", "SystemMessage",
     "AIMessageChunk", "tool", "ToolInfo", "tool_from_info", "StopToken",
 ]

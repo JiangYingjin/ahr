@@ -2,13 +2,13 @@
 from .agent import Agent
 from .llm import ChatModel, get_llm
 from .types import (
-    BaseMessage, HumanMessage, AIMessage, ToolMessage, SystemMessage,
+    BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage,
     AIMessageChunk, StopToken, tool, ToolInfo, tool_from_info,
 )
 
 __all__ = [
     "Agent", "ChatModel", "get_llm",
     "StopToken",
-    "BaseMessage", "HumanMessage", "AIMessage", "ToolMessage", "SystemMessage",
+    "BaseMessage", "UserMessage", "AssistantMessage", "ToolMessage", "SystemMessage",
     "AIMessageChunk", "tool", "ToolInfo", "tool_from_info",
 ]

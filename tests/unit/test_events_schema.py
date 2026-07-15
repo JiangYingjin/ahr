@@ -6,7 +6,7 @@ import tempfile
 
 from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events, ReconstructedSession
-from runtime.core.types import HumanMessage, AIMessage, ToolMessage, SystemMessage
+from runtime.core.types import AssistantMessage, ToolMessage, SystemMessage
 
 
 # ── Schema ──────────────────────────────────────────────────────

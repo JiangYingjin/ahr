@@ -7,12 +7,12 @@
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator, Iterator, Optional
+from typing import Any, AsyncIterator, Optional
 
 import httpx
 
 from runtime.core.types import (
-    AIMessage, AIMessageChunk,
+    AssistantMessage, AIMessageChunk,
 )
 
 
@@ -91,10 +91,10 @@ class ChatModel:
     # ── 非流式 ────────────────────────────────────────────────────
 
     @staticmethod
-    def _parse_response(resp: dict) -> AIMessage:
+    def _parse_response(resp: dict) -> AssistantMessage:
         """从 API 响应中提取消息、工具调用和用量。"""
         choice = resp["choices"][0]["message"]
-        msg = AIMessage(content=choice.get("content", "") or "")
+        msg = AssistantMessage(content=choice.get("content", "") or "")
         msg.usage_metadata = dict(resp.get("usage", {}))
         if choice.get("tool_calls"):
             msg.tool_calls = [
@@ -103,34 +103,14 @@ class ChatModel:
             ]
         return msg
 
-    def invoke(self, messages: list) -> AIMessage:
-        """同步非流式调用。"""
-        resp: dict = self._request(messages, stream=False)
-        self._last_usage = resp.get("usage", {})
-        self._last_timing["generation_id"] = resp.get("generation_id", "") or resp.get("id", "")
-        return self._parse_response(resp)
+    # ── 流式 ──────────────────────────────────────────────────────────
 
-    async def ainvoke(self, messages: list) -> AIMessage:
+    async def ainvoke(self, messages: list) -> AssistantMessage:
         """异步非流式调用。"""
         resp: dict = await self._arequest(messages, stream=False)
         self._last_usage = resp.get("usage", {})
         self._last_timing["generation_id"] = resp.get("generation_id", "") or resp.get("id", "")
         return self._parse_response(resp)
-
-    # ── 流式 ──────────────────────────────────────────────────────────
-
-    def stream(self, messages: list) -> Iterator[AIMessageChunk]:
-        """同步流式调用 LLM，逐 chunk 产出。"""
-        import time
-        req_start: float = time.monotonic()
-        body: dict = self._build_body(messages, stream=True)
-        with httpx.Client(timeout=120) as client:
-            with client.stream(
-                "POST", f"{self.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-                json=body,
-            ) as resp:
-                yield from self._parse_sse(resp.iter_lines(), req_start)
 
     async def astream(self, messages: list) -> AsyncIterator[AIMessageChunk]:
         """异步流式调用 LLM，逐 chunk 产出。"""
@@ -314,18 +294,6 @@ class ChatModel:
         if self._tools:
             body["tools"] = self._tools
         return body
-
-    def _request(self, messages: list, stream: bool) -> dict:
-        """同步发送 HTTP 请求到 OpenAI 兼容 API。"""
-        body: dict = self._build_body(messages, stream)
-        resp: httpx.Response = httpx.post(
-            f"{self.base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-            json=body,
-            timeout=120,
-        )
-        resp.raise_for_status()
-        return resp.json()
 
     async def _arequest(self, messages: list, stream: bool) -> dict:
         """异步发送 HTTP 请求到 OpenAI 兼容 API。"""
