@@ -64,11 +64,7 @@ class Agent:
             self.input_validator = getattr(config.guardrails, "input", None)
             self.output_validator = getattr(config.guardrails, "output", None)
 
-    # ── 公共 invoke / ainvoke（消费 astream_events） ──────────────────
-
-    def invoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> AgentResult:
-        """同步入口：将任务委派给 ainvoke。"""
-        return asyncio.run(self.ainvoke(task, thread_id, recursion_limit))
+    # ── 异步 invoke（消费 astream_events） ─────────────────────────
 
     async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> AgentResult:
         """异步入口：消费 astream_events 并返回 AgentResult。"""
