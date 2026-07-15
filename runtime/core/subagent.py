@@ -2,15 +2,11 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from runtime.core.agent import Agent, AgentConfig, AgentResult
 from runtime.core.types import tool
 from runtime.events.protocol import WorkerEventSink
-
-# 向后兼容别名
-SubagentResult = AgentResult
 
 
 class SubagentRuntime:
@@ -55,7 +51,7 @@ class SubagentRuntime:
         if self.event_sink:
             self._agent._event_sink = WorkerEventSink(self.event_sink, worker_id)
         r = await self._agent.ainvoke(task, worker_id, recursion_limit)
-        r.task = task
+        r.prompt = task
         r.thread_id = worker_id
         return r
 
@@ -67,7 +63,7 @@ class SubagentRuntime:
             if event_type in ("agent_done", "done"):
                 state = data[1] if event_type == "agent_done" else data
                 yield "sub_done", AgentResult(
-                    task=task, thread_id=worker_id,
+                    prompt=task, thread_id=worker_id,
                     output=state.get("output", ""),
                     llm_calls=state.get("llm_calls", 0),
                     total_tokens=state.get("total_tokens", 0),

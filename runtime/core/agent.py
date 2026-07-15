@@ -41,8 +41,8 @@ class AgentResult:
     errors: list[str] = field(default_factory=list)
     usage: dict = field(default_factory=dict)
     duration_ms: float = 0.0
-    task: str = ""
-    thread_id: str = "default"
+    prompt: str = ""
+    thread_id: str = "main"
 
 
 class Agent:
