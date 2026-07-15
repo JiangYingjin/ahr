@@ -1,4 +1,5 @@
-"""task 工具 — 每次调用创建一个子 Agent 执行委派任务。"""
+"""委派执行工具：创建子 Agent 执行复杂子任务。"""
+
 from __future__ import annotations
 
 import threading
@@ -20,9 +21,25 @@ _worker_lock = threading.Lock()
 
 
 def make_task_tool(llm, tools, hooks=None, context_manager=None, event_sink=None):
-    """创建 `task` 工具。每次调用创建一个子 Agent，返回格式化的 XML 结果。"""
+    """创建 task 工具。
+
+    每次调用创建独立子 Agent 实例执行委派任务，返回格式化的 XML 结果。
+    子 Agent 共享主 Agent 的 LLM、工具和钩子，但使用独立的提示词和线程 ID。
+
+    Args:
+        llm: 共享的 ChatModel 实例。
+        tools: 工具列表（不含 task 自身）。
+        hooks: HookPipeline 实例。
+        context_manager: ContextManager 实例。
+        event_sink: 父事件记录器回调 (worker_id, dict) → None。
+    """
     @tool
     async def task(prompt: str) -> str:
+        """委派复杂子任务给子 Agent 执行。返回带工具调用日志的 XML 结果。
+
+        Args:
+            prompt: 子任务的详细描述。
+        """
         global _worker_counter
         with _worker_lock:
             _worker_counter += 1
