@@ -70,8 +70,8 @@ class LLMResponse(Event):
     type: str = "llm_response"
     content: str = ""
     reasoning: str = ""
-    tool_calls: list[dict] = field(default_factory=list)
-    usage: dict = field(default_factory=dict)
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    usage: dict[str, Any] = field(default_factory=dict)
     model: str = ""
     generation_id: str = ""
     duration_ms: float = 0.0

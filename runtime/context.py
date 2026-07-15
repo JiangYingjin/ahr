@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import warnings
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from runtime.core.types import BaseMessage, UserMessage, SystemMessage
@@ -182,7 +183,30 @@ class ContextManager:
         return self.budget.truncate_tool_output(text)
 
 
+# ── AGENTS.md 加载 ───────────────────────────────────────
+
+
+def build_agent_instructions(paths: list[Path]) -> str:
+    """读取 AGENTS.md 文件并格式化为指令块。
+
+    每个文件输出格式：
+      Instructions from: {path}
+      {content}
+
+    多个文件以空行分隔。
+    """
+    blocks: list[str] = []
+    for path in paths:
+        try:
+            content: str = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        blocks.append(f"Instructions from: {path}\n{content}")
+    return "\n\n".join(blocks)
+
+
 __all__ = [
     "ContextManager", "TokenBudget", "BudgetConfig", "TruncationConfig",
     "SlidingWindow", "SummarizeWindow", "DropToolOutputWindow",
+    "build_agent_instructions",
 ]
