@@ -365,20 +365,24 @@ class Agent:
         """执行单个工具调用，返回 (result, duration_ms)。"""
         import time as _time
         from harness.toolkit import ToolCall
+        from harness.tools.output_store import truncate
         tc = ToolCall(name=name, args=args, id="")
         t0 = _time.monotonic()
         result = str(await asyncio.to_thread(self.tool_executor.execute, tc))
+        result = truncate(result, name, "")
         return result, round((_time.monotonic() - t0) * 1000, 1)
 
     async def _prefetch_tool(self, name: str, args: dict, call_id: str, cache: dict):
         """预取工具结果，存入 cache: {call_id: (name, result, duration_ms)}。"""
         import time as _time
         from harness.toolkit import ToolCall
+        from harness.tools.output_store import truncate
         tc = ToolCall(name=name, args=args, id=call_id)
         t0 = _time.monotonic()
         try:
             result = await asyncio.to_thread(self.tool_executor.execute, tc)
+            result = truncate(str(result), name, call_id)
             duration = round((_time.monotonic() - t0) * 1000, 1)
-            cache[call_id] = (name, str(result), duration)
+            cache[call_id] = (name, result, duration)
         except Exception as e:
             cache[call_id] = (name, f"Error: {e}")
