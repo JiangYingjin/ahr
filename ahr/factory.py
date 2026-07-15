@@ -1,10 +1,8 @@
-"""运行时构建器 — 带缓存和延迟导入的 Agent 构造。"""
+"""运行时构建器 — Agent 构造（~18μs/次，无需缓存）。"""
 
 from __future__ import annotations
 
 import asyncio
-import functools
-import hashlib
 import json
 import os
 import sys
@@ -116,26 +114,6 @@ def _build_agent(mode: str, llm_override=None) -> Agent:
     return Agent(AgentConfig(llm=llm, tools=tools, context=ContextManager(), hooks=hooks))
 
 
-# ── 缓存层 ────────────────────────────────────────────────
-
-
-def _env_key() -> str:
-    env_path = Path.cwd() / ".env"
-    if env_path.exists():
-        return hashlib.md5(env_path.read_bytes()).hexdigest()[:12]
-    return "default"
-
-
-@functools.lru_cache(maxsize=4)
-def _build_runtime_once(env_key: str = "", mode: str = "yolo"):
-    return _build_agent(mode)
-
-
-def build_runtime(llm_override=None, mode: str = "yolo"):
-    """构建 Agent 运行时。mode: yolo | plan | ask。
-
-    若传 llm_override（如 MockChatModel），构建回放模式的 Agent；
-    否则从缓存中取（按 .env 哈希 + mode 缓存）。"""
-    if llm_override is not None:
-        return _build_agent(mode, llm_override=llm_override)
-    return _build_runtime_once(_env_key(), mode)
+def build_runtime(llm_override=None, mode: str = "yolo") -> Agent:
+    """构建 Agent 运行时。mode: yolo | plan | ask。"""
+    return _build_agent(mode, llm_override=llm_override)
