@@ -28,7 +28,9 @@ class WorkerEventSink:
         self._worker_id: str = worker_id
 
     def record(self, event: Any, thread_id: str = "main") -> None:
-        self._sink(self._worker_id, event.to_dict() if hasattr(event, "to_dict") else {})
+        d: dict[str, Any] = event.to_dict() if hasattr(event, "to_dict") else {}
+        d["thread_id"] = self._worker_id
+        self._sink(self._worker_id, d)
 
     def flush(self) -> None:
         pass

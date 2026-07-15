@@ -58,7 +58,7 @@ class EventRecorder:
             record = {
                 "type": event_type, "thread_id": thread_id,
                 "seq": self._seq[thread_id], "ts": datetime.now().astimezone().isoformat(),
-                **{k: v for k, v in data.items() if k != "type"},
+                **{k: v for k, v in data.items() if k not in ("type", "seq")},
             }
             self._buf.append(json.dumps(record, ensure_ascii=False, default=str))
             self._count += 1

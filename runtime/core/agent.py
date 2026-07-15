@@ -90,6 +90,7 @@ class Agent:
     async def recorded_invoke(
         self, task: str, sink: EventSink = NullEventSink(), run_dir: Path | None = None,
         thread_id: str = "default", stop_token: StopToken | None = None,
+        quiet: bool = False,
     ) -> tuple[int, dict]:
         """运行并自动记录事件到 EventRecorder。替换 AgentRunner._record_stream。"""
         from runtime.events.schema import LLMResponse, ToolResult
@@ -102,11 +103,13 @@ class Agent:
         in_reasoning: bool = False
         stream_started: bool = False
         event_count: int = 0
-        meta: dict = {"events": 0, "tool_calls": 0, "prompt_tokens": 0,
+        meta: dict = {"events": 0, "tool_calls": 0, "last_output": "",
+                "prompt_tokens": 0,
                 "completion_tokens": 0, "cache_read_tokens": 0,
                 "input_tokens": 0, "cache_rate": 0, "cost": 0}
         import time as _time
         _first_event_time: float = _time.monotonic()
+        _print = lambda *a, **kw: None if quiet else print(*a, **kw)
 
         async for event_type, data in self.astream_events(task, thread_id):
             if stop_token and stop_token.is_set:
@@ -114,19 +117,19 @@ class Agent:
 
             if event_type == "token":
                 if in_reasoning:
-                    print("", flush=True); in_reasoning = False
+                    _print("", flush=True); in_reasoning = False
                 if not stream_started:
-                    print("  ", end="", flush=True); stream_started = True
-                print(data[0], end="", flush=True)
+                    _print("  ", end="", flush=True); stream_started = True
+                _print(data[0], end="", flush=True)
 
             elif event_type == "reasoning":
                 if not in_reasoning:
-                    print("\n  🧠 ", end="", flush=True); in_reasoning = True
-                print(data, end="", flush=True)
+                    _print("\n  🧠 ", end="", flush=True); in_reasoning = True
+                _print(data, end="", flush=True)
 
             elif event_type == "tool_start":
                 if in_reasoning:
-                    print("", flush=True); in_reasoning = False
+                    _print("", flush=True); in_reasoning = False
                 name: str = data[0]
                 targs: dict | None = data[1]
                 call_id: str = data[2] if len(data) >= 3 else ""
@@ -134,7 +137,7 @@ class Agent:
                 if call_id:
                     tool_ids[call_id] = tool_count
                     tool_args[call_id] = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
-                print(f"\n\n  🔧 [{tool_count}] {name}({tool_args.get(call_id, '')})", flush=True)
+                _print(f"\n\n  🔧 [{tool_count}] {name}({tool_args.get(call_id, '')})", flush=True)
 
             elif event_type == "tool_result":
                 tool_name: str = data[0]
@@ -143,9 +146,9 @@ class Agent:
                 dur: float = data[3] if len(data) >= 4 else 0.0
                 n: int = tool_ids.pop(call_id, tool_count) if call_id else tool_count
                 args_str: str = tool_args.pop(call_id, "") if call_id else ""
-                print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
+                _print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
                 for line in str(content)[:200].splitlines():
-                    print(f"     {line}", flush=True)
+                    _print(f"     {line}", flush=True)
                 if sink:
                     sink.record(ToolResult(content=str(content), tool=tool_name,
                                            tool_call_id=call_id, success=not str(content).startswith("Error"),
@@ -179,6 +182,9 @@ class Agent:
                     if d.get("tool_calls"):
                         sink.flush()
                 meta["events"] = event_count
+
+            elif event_type == "agent_done":
+                meta["last_output"], _state = data
 
         meta["total_duration_ms"] = round((_time.monotonic() - _first_event_time) * 1000, 1)
         return llm_calls, meta
