@@ -7,17 +7,19 @@ from tests.unit._tools import echo
 
 
 def test_subagent_returns_output():
+    import asyncio
     rt = SubagentRuntime(llm=MockChatModel([{"content": "done", "tool_calls": []}]), tools=[echo])
-    r = rt.invoke("do")
+    r = asyncio.run(rt.ainvoke("do"))
     assert r.error is None and "done" in r.output
 
 
 def test_subagent_with_tool_call():
+    import asyncio
     rt = SubagentRuntime(llm=MockChatModel([
         {"content": "", "tool_calls": [{"name": "echo", "args": {"text": "hi"}, "id": "c1"}]},
         {"content": "tool executed", "tool_calls": []},
     ]), tools=[echo])
-    r = rt.invoke("say hi")
+    r = asyncio.run(rt.ainvoke("say hi"))
     assert r.error is None and len(r.tool_log) == 1
 
 

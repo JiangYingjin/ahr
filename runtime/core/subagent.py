@@ -62,10 +62,6 @@ class SubagentRuntime:
             })
         return worker_id
 
-    def invoke(self, task: str, recursion_limit: int = 5) -> SubagentResult:
-        """同步调用子 Agent 执行任务。"""
-        return asyncio.run(self._arun(task, recursion_limit))
-
     async def ainvoke(self, task: str, recursion_limit: int = 5) -> SubagentResult:
         """异步调用子 Agent 执行任务。"""
         return await self._arun(task, recursion_limit)
