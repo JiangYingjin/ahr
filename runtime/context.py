@@ -137,8 +137,10 @@ class SummarizeWindow:
                   "- Output concise but complete — aim for 200-400 words\n\n"
                   f"Conversation to summarize ({len(messages)} turns):\n" + "\n".join(conversation))
         try:
-            response = await self.llm.ainvoke([UserMessage(content=prompt)])
-            self._cached_summary = (response.content or "")[:2000]
+            full: str = ""
+            async for chunk in self.llm.astream([UserMessage(content=prompt)]):
+                full += chunk.content or ""
+            self._cached_summary = full[:2000]
         except Exception as e:
             self._cached_summary = f"[Summary failed: {e}]"
 

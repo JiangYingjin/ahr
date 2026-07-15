@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator, Optional
 import httpx
 
 from runtime.core.types import (
-    AssistantMessage, AssistantMessageChunk,
+    AssistantMessageChunk,
 )
 
 
@@ -88,29 +88,7 @@ class ChatModel:
         new._tools = [_to_openai_schema(t) for t in tools]
         return new
 
-    # ── 非流式 ────────────────────────────────────────────────────
-
-    @staticmethod
-    def _parse_response(resp: dict) -> AssistantMessage:
-        """从 API 响应中提取消息、工具调用和用量。"""
-        choice = resp["choices"][0]["message"]
-        msg = AssistantMessage(content=choice.get("content", "") or "")
-        msg.usage_metadata = dict(resp.get("usage", {}))
-        if choice.get("tool_calls"):
-            msg.tool_calls = [
-                {"name": tc["function"]["name"], "args": json.loads(tc["function"]["arguments"]), "id": tc["id"]}
-                for tc in choice["tool_calls"]
-            ]
-        return msg
-
     # ── 流式 ──────────────────────────────────────────────────────────
-
-    async def ainvoke(self, messages: list) -> AssistantMessage:
-        """异步非流式调用。"""
-        resp: dict = await self._arequest(messages, stream=False)
-        self._last_usage = resp.get("usage", {})
-        self._last_timing["generation_id"] = resp.get("generation_id", "") or resp.get("id", "")
-        return self._parse_response(resp)
 
     async def astream(self, messages: list) -> AsyncIterator[AssistantMessageChunk]:
         """异步流式调用 LLM，逐 chunk 产出。"""
@@ -220,18 +198,6 @@ class ChatModel:
         if self._tools:
             body["tools"] = self._tools
         return body
-
-    async def _arequest(self, messages: list, stream: bool) -> dict:
-        """异步发送 HTTP 请求到 OpenAI 兼容 API。"""
-        body: dict = self._build_body(messages, stream)
-        async with httpx.AsyncClient(timeout=120) as client:
-            resp: httpx.Response = await client.post(
-                f"{self.base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
-                json=body,
-            )
-        resp.raise_for_status()
-        return resp.json()
 
 
 # ── 工厂函数 ──────────────────────────────────────────────────────────────

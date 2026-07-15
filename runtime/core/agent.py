@@ -3,19 +3,19 @@
 零外部框架依赖。使用 ChatModel 进行 LLM
 调用、自定义消息类型，以及手动异步 ReAct while 循环。
 
-所有 LLM 调用通过流式 astream_events 生成器进行。
-非流式 invoke/ainvoke 从中消费，消除重复路径。"""
+所有 LLM 调用通过流式 astream_events 生成器进行。"""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncGenerator, Optional
 
 from runtime.core.types import AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken
-from runtime.toolkit import ToolExecutor, truncate
+from runtime.toolkit import ToolExecutor, ToolCall, truncate
 from runtime.events.protocol import EventSink, NullEventSink
 
 
@@ -62,10 +62,6 @@ class Agent:
         self._sessions: dict[str, dict] = {}
         self._lock: asyncio.Lock = asyncio.Lock()
 
-        if config.guardrails:
-            self.input_validator = getattr(config.guardrails, "input", None)
-            self.output_validator = getattr(config.guardrails, "output", None)
-
     # ── 异步 invoke（消费 astream_events） ─────────────────────────
 
     async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> AgentResult:
@@ -94,7 +90,6 @@ class Agent:
     ) -> tuple[int, dict]:
         """运行并自动记录事件到 EventRecorder。替换 AgentRunner._record_stream。"""
         from runtime.events.schema import LLMResponse, ToolResult, AgentDone
-        import asyncio, sys
 
         llm_calls: int = 0
         tool_count: int = 0
@@ -107,8 +102,7 @@ class Agent:
                 "prompt_tokens": 0,
                 "completion_tokens": 0, "cache_read_tokens": 0,
                 "input_tokens": 0, "cache_rate": 0, "cost": 0}
-        import time as _time
-        _first_event_time: float = _time.monotonic()
+        _first_event_time: float = time.monotonic()
         _print = lambda *a, **kw: None if quiet else print(*a, **kw)
 
         async for event_type, data in self.astream_events(task, thread_id):
@@ -197,11 +191,11 @@ class Agent:
                         cache_read_tokens=u.get("cache_read_tokens", 0),
                         cache_rate=round(u.get("cache_read_tokens", 0) / max(u.get("prompt_tokens", 1), 1), 4),
                         cost=u.get("cost", 0),
-                        total_duration_ms=round((_time.monotonic() - _first_event_time) * 1000, 1),
+                        total_duration_ms=round((time.monotonic() - _first_event_time) * 1000, 1),
                         errors=_state.get("errors", []),
                     ))
 
-        meta["total_duration_ms"] = round((_time.monotonic() - _first_event_time) * 1000, 1)
+        meta["total_duration_ms"] = round((time.monotonic() - _first_event_time) * 1000, 1)
         return llm_calls, meta
 
     # ── 流式事件生成器（供 TUI / CLI 使用） ──────────────────────────
@@ -338,35 +332,23 @@ class Agent:
                 yield "agent_done", (current_text, state)
                 break
 
-            if len(tc_list) > 1:
-                async def _exec_one(tc: dict[str, Any]) -> tuple[dict[str, Any], str, float]:
-                    cid: str = tc["id"]
-                    if cid in _tool_tasks:
-                        await _tool_tasks[cid]
-                    if cid in _prefetch_cache:
-                        _tname: str
-                        r: str
-                        dur: float
-                        _tname, r, dur = _prefetch_cache.pop(cid)
-                    else:
-                        r, dur = await self._run_tool(tc["name"], tc["args"])
-                    return tc, r, dur
-                tasks: list[asyncio.Task[tuple[dict[str, Any], str, float]]] = [_exec_one(tc) for tc in tc_list]
-                for tc, result, dur in await asyncio.gather(*tasks):
-                    yield "tool_result", (tc["name"], result, tc["id"], dur)
-                    state["tool_results"] += [{"tool": tc["name"], "content": truncate(result)}]
-                    messages.append(ToolMessage(content=result, tool_call_id=tc["id"], name=tc["name"]))
-            else:
-                for tc in tc_list:
-                    call_id = tc["id"]
-                    if call_id in _prefetch_cache:
-                        tname: str
-                        tname, result, dur = _prefetch_cache.pop(call_id)
-                    else:
-                        result, dur = await self._run_tool(tc["name"], tc["args"])
-                    yield "tool_result", (tc["name"], result, call_id, dur)
-                    state["tool_results"] += [{"tool": tc["name"], "content": truncate(result)}]
-                    messages.append(ToolMessage(content=result, tool_call_id=call_id, name=tc["name"]))
+            async def _exec_one(tc: dict[str, Any]) -> tuple[dict[str, Any], str, float]:
+                cid: str = tc["id"]
+                if cid in _tool_tasks:
+                    await _tool_tasks[cid]
+                if cid in _prefetch_cache:
+                    _tname: str
+                    r: str
+                    dur: float
+                    _tname, r, dur = _prefetch_cache.pop(cid)
+                else:
+                    r, dur = await self._run_tool(tc["name"], tc["args"])
+                return tc, r, dur
+            tasks: list[asyncio.Task[tuple[dict[str, Any], str, float]]] = [_exec_one(tc) for tc in tc_list]
+            for tc, result, dur in await asyncio.gather(*tasks):
+                yield "tool_result", (tc["name"], result, tc["id"], dur)
+                state["tool_results"] += [{"tool": tc["name"], "content": truncate(result)}]
+                messages.append(ToolMessage(content=result, tool_call_id=tc["id"], name=tc["name"]))
 
             if self.context_manager:
                 self.context_manager.schedule_summarize(messages)
@@ -432,22 +414,18 @@ class Agent:
 
     async def _run_tool(self, name: str, args: dict[str, Any]) -> tuple[str, float]:
         """执行单个工具调用，返回 (result, duration_ms)。"""
-        import time as _time
-        from runtime.toolkit import ToolCall, truncate
         tc: ToolCall = ToolCall(name=name, args=args, id="")
-        t0: float = _time.monotonic()
+        t0: float = time.monotonic()
         result: str = truncate(str(await self.tool_executor.aexecute(tc)), name)
-        return result, round((_time.monotonic() - t0) * 1000, 1)
+        return result, round((time.monotonic() - t0) * 1000, 1)
 
     async def _prefetch_tool(self, name: str, args: dict[str, Any], call_id: str, cache: dict[str, tuple[str, str, float]]) -> None:
         """预取工具结果，存入 cache: {call_id: (name, result, duration_ms)}。"""
-        import time as _time
-        from runtime.toolkit import ToolCall, truncate
         tc: ToolCall = ToolCall(name=name, args=args, id=call_id)
-        t0: float = _time.monotonic()
+        t0: float = time.monotonic()
         try:
             result: str = truncate(str(await self.tool_executor.aexecute(tc)), name, call_id)
-            duration: float = round((_time.monotonic() - t0) * 1000, 1)
+            duration: float = round((time.monotonic() - t0) * 1000, 1)
             cache[call_id] = (name, result, duration)
         except Exception as e:
             cache[call_id] = (name, f"Error: {e}")
