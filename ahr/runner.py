@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Optional
 
 from runtime.core.types import StopToken
-from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
 from runtime.core.agent import Agent
@@ -193,14 +193,6 @@ class AgentRunner:
                 print(f"  task:   {task}")
                 print(f"  model:  {model}")
                 _, meta = asyncio.run(runtime.recorded_invoke(task, rec, run_dir=run_dir))
-                rec.record(AgentDone(
-                    events=meta["events"], tool_calls=meta["tool_calls"],
-                    total_tokens=meta["prompt_tokens"] + meta["completion_tokens"],
-                    prompt_tokens=meta["prompt_tokens"], completion_tokens=meta["completion_tokens"],
-                    input_tokens=meta["input_tokens"], cache_read_tokens=meta["cache_read_tokens"],
-                    cache_rate=round(meta["cache_read_tokens"] / meta["prompt_tokens"], 4) if meta["prompt_tokens"] else 0,
-                    cost=meta.get("cost", 0), total_duration_ms=meta.get("total_duration_ms", 0.0),
-                ))
             finally:
                 print()
                 sys.stdout = old_stdout
@@ -261,9 +253,6 @@ class AgentRunner:
                 if task:
                     rec.record(UserMessage(content=task))
                 _, meta = asyncio.run(runtime.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id=thread_id))
-                rec.record(AgentDone(events=meta["events"] + (1 if task else 0),
-                                      tool_calls=meta["tool_calls"],
-                                      total_tokens=meta["prompt_tokens"] + meta["completion_tokens"]))
             finally:
                 print()
                 sys.stdout = old_stdout
@@ -308,8 +297,6 @@ class AgentRunner:
             set_event_sink(lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
             rec.record(UserMessage(content=task))
             _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
-            rec.record(AgentDone(events=meta["events"] + 1, tool_calls=meta["tool_calls"],
-                                  total_tokens=meta["prompt_tokens"] + meta["completion_tokens"]))
         actual = count_lines(new_events)
         write_status(new_dir, "done", {"events": actual})
         print(f"  {rec.count} events → {new_events}")

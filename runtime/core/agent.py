@@ -93,7 +93,7 @@ class Agent:
         quiet: bool = False,
     ) -> tuple[int, dict]:
         """运行并自动记录事件到 EventRecorder。替换 AgentRunner._record_stream。"""
-        from runtime.events.schema import LLMResponse, ToolResult
+        from runtime.events.schema import LLMResponse, ToolResult, AgentDone
         import asyncio, sys
 
         llm_calls: int = 0
@@ -185,6 +185,21 @@ class Agent:
 
             elif event_type == "agent_done":
                 meta["last_output"], _state = data
+                if sink:
+                    u: dict = meta
+                    sink.record(AgentDone(
+                        thread_id=thread_id, events=meta["events"],
+                        tool_calls=meta["tool_calls"],
+                        total_tokens=u.get("prompt_tokens", 0) + u.get("completion_tokens", 0),
+                        prompt_tokens=u.get("prompt_tokens", 0),
+                        completion_tokens=u.get("completion_tokens", 0),
+                        input_tokens=u.get("input_tokens", 0),
+                        cache_read_tokens=u.get("cache_read_tokens", 0),
+                        cache_rate=round(u.get("cache_read_tokens", 0) / max(u.get("prompt_tokens", 1), 1), 4),
+                        cost=u.get("cost", 0),
+                        total_duration_ms=round((_time.monotonic() - _first_event_time) * 1000, 1),
+                        errors=_state.get("errors", []),
+                    ))
 
         meta["total_duration_ms"] = round((_time.monotonic() - _first_event_time) * 1000, 1)
         return llm_calls, meta
