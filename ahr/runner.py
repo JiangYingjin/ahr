@@ -15,6 +15,7 @@ from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolRes
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from ahr.factory import build_runtime
 from runtime.core.agent import Agent
+from runtime.tools.builtin.task import set_event_sink
 
 LOG_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
 
@@ -182,6 +183,7 @@ class AgentRunner:
 
         with EventRecorder(str(events_path), flush_interval=5) as rec:
             old_stdout = sys.stdout
+            set_event_sink(lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
             sys.stdout = tee
             try:
                 model = getattr(llm, "model_name", os.environ.get("MODEL_NAME", ""))
@@ -252,6 +254,7 @@ class AgentRunner:
 
         tee = _Tee(run_dir / "run.log", append=True)
         with EventRecorder(str(events_path), flush_interval=5) as rec:
+            set_event_sink(lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
             old_stdout = sys.stdout
             sys.stdout = tee
             try:
@@ -302,6 +305,7 @@ class AgentRunner:
         print(f"  fork {source_path.name}@{at} → {new_dir.name} ({copied} events copied)")
 
         with EventRecorder(str(new_events), flush_interval=5) as rec:
+            set_event_sink(lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
             rec.record(UserMessage(content=task))
             _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
             rec.record(AgentDone(events=meta["events"] + 1, tool_calls=meta["tool_calls"],
