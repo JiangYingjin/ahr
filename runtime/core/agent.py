@@ -212,40 +212,48 @@ class Agent:
             _prefetch_cache: dict = {}
             _tool_tasks: dict = {}
 
-            async for chunk in llm.astream(messages):
-                if chunk.content:
-                    accumulated += chunk.content
-                    current_text = accumulated
-                    yield "token", (chunk.content, accumulated)
+            for _retry in range(3):
+                try:
+                    async for chunk in llm.astream(messages):
+                        if chunk.content:
+                            accumulated += chunk.content
+                            current_text = accumulated
+                            yield "token", (chunk.content, accumulated)
 
-                akw = chunk.additional_kwargs or {}
-                reasoning = akw.get("reasoning", "") if isinstance(akw, dict) else ""
-                if reasoning:
-                    accumulated_reasoning += reasoning
-                    yield "reasoning", reasoning
+                        akw = chunk.additional_kwargs or {}
+                        reasoning = akw.get("reasoning", "") if isinstance(akw, dict) else ""
+                        if reasoning:
+                            accumulated_reasoning += reasoning
+                            yield "reasoning", reasoning
 
-                for tc in chunk.tool_call_chunks or []:
-                    idx = tc.get("index", 0)
-                    if idx not in _tc_buffers:
-                        _tc_buffers[idx] = {"name": "", "args": "", "id": ""}
-                    b = _tc_buffers[idx]
-                    if tc.get("id"): b["id"] = tc["id"]
-                    if tc.get("name"): b["name"] = tc["name"]
-                    if tc.get("args"): b["args"] += tc["args"]
-                    if (b["name"] and b["id"] and b["args"].strip().startswith("{")
-                            and b["args"].strip().endswith("}") and b["id"] not in _tool_tasks):
-                        try:
-                            parsed_args = json.loads(b["args"])
-                            call_id = b["id"]
-                            _tool_tasks[call_id] = asyncio.create_task(
-                                self._prefetch_tool(b["name"], parsed_args, call_id, _prefetch_cache)
-                            )
-                            yield "tool_start", (b["name"], parsed_args, b["id"])
-                        except json.JSONDecodeError:
-                            pass
+                        for tc in chunk.tool_call_chunks or []:
+                            idx = tc.get("index", 0)
+                            if idx not in _tc_buffers:
+                                _tc_buffers[idx] = {"name": "", "args": "", "id": ""}
+                            b = _tc_buffers[idx]
+                            if tc.get("id"): b["id"] = tc["id"]
+                            if tc.get("name"): b["name"] = tc["name"]
+                            if tc.get("args"): b["args"] += tc["args"]
+                            if (b["name"] and b["id"] and b["args"].strip().startswith("{")
+                                    and b["args"].strip().endswith("}") and b["id"] not in _tool_tasks):
+                                try:
+                                    parsed_args = json.loads(b["args"])
+                                    call_id = b["id"]
+                                    _tool_tasks[call_id] = asyncio.create_task(
+                                        self._prefetch_tool(b["name"], parsed_args, call_id, _prefetch_cache)
+                                    )
+                                    yield "tool_start", (b["name"], parsed_args, b["id"])
+                                except json.JSONDecodeError:
+                                    pass
 
-                if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
-                    usage = dict(chunk.usage_metadata)
+                        if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
+                            usage = dict(chunk.usage_metadata)
+                    break  # LLM 流成功，跳出 retry 循环
+                except Exception:
+                    if _retry < 2:
+                        await asyncio.sleep(1.0 * (2 ** _retry))
+                        continue
+                    raise
 
             # 从实际使用的 llm 副本读取 timing/usage（with_tools 返回新实例）
             timing = getattr(llm, "_last_timing", {})
