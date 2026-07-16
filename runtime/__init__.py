@@ -1,5 +1,5 @@
 """Agent Harness Runtime — standalone Agent engine."""
-from runtime.core.agent import Agent, AgentConfig, AgentResult
+from runtime.core.agent import Agent, AgentResult
 from runtime.core.llm import LLMClient, get_llm
 from runtime.core.types import (
     BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage,

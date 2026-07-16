@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from runtime.core.agent import Agent, AgentConfig
+from runtime.core.agent import Agent
 from runtime.core.llm import get_llm
 from runtime.tools.builtin.task import make_task_tool
 from runtime.tools.builtin.skill import make_skill_tool
@@ -137,7 +137,7 @@ def build_runtime(llm_override=None, mode: str = "yolo") -> Agent:
     if skills:
         tools.append(make_skill_tool(skills))
     tools.append(make_task_tool(llm, tools, hooks=hooks, context_manager=ContextManager()))
-    return Agent(AgentConfig(
+    return Agent(
         llm=llm, tools=tools, context=ContextManager(), hooks=hooks,
         system_prompt=_build_system_prompt(),
-    ))
+    )

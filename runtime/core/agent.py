@@ -12,7 +12,7 @@ import json
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, AsyncGenerator, Optional
+from typing import Any, AsyncGenerator
 
 from runtime.core.types import AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken
 from runtime.core.executor import ToolExecutor, ToolCall, truncate
@@ -20,20 +20,8 @@ from runtime.events.protocol import EventSink, NullEventSink
 
 
 @dataclass
-class AgentConfig:
-    """Agent 构造配置 — 替代 14 参数散装构造。"""
-    llm: Any
-    tools: list[Any]
-    system_prompt: str = "You are a helpful AI agent with access to tools."
-    context: Optional[Any] = None
-    hooks: Optional[Any] = None
-    guardrails: Optional[Any] = None
-    event_sink: Optional[Any] = None
-
-
-@dataclass
 class AgentResult:
-    """Agent invoke 的类型化返回值。SubagentResult 已废弃，统一使用此类。"""
+    """Agent invoke 的类型化返回值。"""
     output: str = ""
     llm_calls: int = 0
     total_tokens: int = 0
@@ -47,16 +35,25 @@ class AgentResult:
 
 class Agent:
     """Agent 主类：异步 ReAct 循环，集成工具调用、记忆、护栏和沙箱。"""
-    def __init__(self, config: AgentConfig) -> None:
-        self.config: AgentConfig = config
-        self.tools: list[Any] = config.tools
-        self.llm: Any = config.llm
-        self.tool_executor: ToolExecutor = ToolExecutor(config.tools, hooks=config.hooks)
-        self.system_prompt: str = config.system_prompt
-        self.context_manager: Any = config.context
-        self.input_validator: Any = getattr(config.guardrails, "input", None) if config.guardrails else None
-        self.output_validator: Any = getattr(config.guardrails, "output", None) if config.guardrails else None
-        self._event_sink: Any = config.event_sink
+
+    def __init__(
+        self,
+        llm: Any,
+        tools: list[Any],
+        system_prompt: str = "You are a helpful AI agent with access to tools.",
+        hooks: Any = None,
+        context: Any = None,
+        guardrails: Any = None,
+        event_sink: Any = None,
+    ) -> None:
+        self.tools: list[Any] = tools
+        self.llm: Any = llm
+        self.tool_executor: ToolExecutor = ToolExecutor(tools, hooks=hooks)
+        self.system_prompt: str = system_prompt
+        self.context_manager: Any = context
+        self.input_validator: Any = getattr(guardrails, "input", None) if guardrails else None
+        self.output_validator: Any = getattr(guardrails, "output", None) if guardrails else None
+        self._event_sink: Any = event_sink
         self._sessions: dict[str, dict] = {}
         self._lock: asyncio.Lock = asyncio.Lock()
 

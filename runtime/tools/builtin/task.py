@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 from typing import Any, Callable
 
-from runtime.core.agent import Agent, AgentConfig
+from runtime.core.agent import Agent
 from runtime.core.types import tool, ToolInfo
 from runtime.events.protocol import WorkerEventSink, NullEventSink
 
@@ -54,11 +54,11 @@ def make_task_tool(
                 "system_prompt": prompt, "tools": [getattr(t, "name", str(t)) for t in tools],
             })
 
-        sub: Agent = Agent(AgentConfig(
+        sub: Agent = Agent(
             llm=llm, tools=tools,
             hooks=hooks, context=context_manager,
             system_prompt=SUBAGENT_SYSTEM_PROMPT,
-        ))
+        )
         ws: WorkerEventSink | None = WorkerEventSink(sink, worker_id) if sink else None
         _, meta = await sub.recorded_invoke(prompt, sink=ws or NullEventSink(), thread_id=worker_id, quiet=True)
 
