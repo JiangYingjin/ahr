@@ -72,10 +72,10 @@ def test_prefetch_during_stream():
 
     all_text = "".join(
         e[1][0] if isinstance(e[1], tuple) else ""
-        for e in events if e[0] == "token"
+        for e in events if e[0] == "content"
     )
     assert "and get a response" in all_text, (
-        "流不应被中断，tool call 后的 token 也应被消费"
+        "流不应被中断，tool call 后的 content 也应被消费"
     )
     assert "I'll ping the server" in all_text
 
@@ -136,9 +136,9 @@ def test_multiple_tool_calls_parallel_prefetch():
 
     all_text = "".join(
         e[1][0] if isinstance(e[1], tuple) else ""
-        for e in events if e[0] == "token"
+        for e in events if e[0] == "content"
     )
-    assert "done" in all_text, "tool call 后的 token 也应被消费"
+    assert "done" in all_text, "tool call 后的 content 也应被消费"
 
 
 def test_timing_in_llm_response():

@@ -117,7 +117,7 @@ def _run_interactive(agent, task: str, thread_id: str):
     async def _stream():
         nonlocal in_reasoning, cursor_saved, response_text
         async for event_type, data in agent.astream_events(task, thread_id):
-            if event_type == "token":
+            if event_type == "content":
                 if in_reasoning:
                     console.print("\n")
                     in_reasoning = False

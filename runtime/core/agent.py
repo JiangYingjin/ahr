@@ -92,7 +92,7 @@ class Agent:
             if stop_token and stop_token.is_set:
                 break
 
-            if event_type == "token":
+            if event_type == "content":
                 if in_reasoning:
                     _print("", flush=True); in_reasoning = False
                 if not stream_started:
@@ -241,7 +241,7 @@ class Agent:
                         if chunk.content:
                             accumulated += chunk.content
                             current_text = accumulated
-                            yield "token", (chunk.content, accumulated)
+                            yield "content", (chunk.content, accumulated)
 
                         akw: dict[str, Any] = chunk.additional_kwargs or {}
                         reasoning: str = akw.get("reasoning", "") if isinstance(akw, dict) else ""
