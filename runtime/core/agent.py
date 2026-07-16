@@ -84,7 +84,8 @@ class Agent:
         meta: dict = {"events": 0, "tool_calls": 0, "last_output": "",
                 "prompt_tokens": 0,
                 "completion_tokens": 0, "cache_read_tokens": 0,
-                "input_tokens": 0, "cache_rate": 0, "cost": 0}
+                "input_tokens": 0, "cache_rate": 0, "cost": 0,
+                "tool_log": []}
         _first_event_time: float = time.monotonic()
         _print = lambda *a, **kw: None if quiet else print(*a, **kw)
 
@@ -114,6 +115,7 @@ class Agent:
                 if call_id:
                     tool_ids[call_id] = tool_count
                     tool_args[call_id] = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
+                meta["tool_log"].append({"name": name, "args": targs or {}, "seq": tool_count})
                 _print(f"\n\n  🔧 [{tool_count}] {name}({tool_args.get(call_id, '')})", flush=True)
 
             elif event_type == "tool_result":
@@ -124,6 +126,11 @@ class Agent:
                 n: int = tool_ids.pop(call_id, tool_count) if call_id else tool_count
                 args_str: str = tool_args.pop(call_id, "") if call_id else ""
                 _print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
+                for entry in meta["tool_log"]:
+                    if entry["name"] == tool_name and entry.get("seq") == n:
+                        entry["result_preview"] = str(content)[:200]
+                        entry["success"] = not str(content).startswith("Error")
+                        break
                 for line in str(content)[:200].splitlines():
                     _print(f"     {line}", flush=True)
                 if sink:

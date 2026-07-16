@@ -58,8 +58,19 @@ def make_task_tool(
         lines.append(f"  <task_result>")
         lines.append(f"  {meta.get('last_output', '')}")
         lines.append(f"  </task_result>")
-        if meta.get("tool_calls", 0) > 0:
+        tool_log: list = meta.get("tool_log", [])
+        if tool_log:
             lines.append(f"  <log>")
+            for entry in tool_log:
+                name = entry.get("name", "?")
+                args = entry.get("args", {})
+                ok = entry.get("success", True)
+                preview = entry.get("result_preview", "")
+                status = "✅" if ok else "❌"
+                lines.append(f"    [{entry.get('seq', '?')}] {status} {name}({', '.join(f'{k}={v!r}' for k, v in args.items())})")
+                if preview:
+                    lines.append(f"      {preview}")
+            lines.append(f"  </log>")
         lines.append(f"</task>")
         return "\n".join(lines)
 
