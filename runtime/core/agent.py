@@ -124,7 +124,7 @@ class AgentRuntime:
                     tool_ids[call_id] = tool_count
                     tool_args[call_id] = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
                 meta["tool_log"].append({"name": name, "args": targs or {}, "seq": tool_count})
-                _print(f"\n\n  ── {name}({tool_args.get(call_id, '')}) ──", flush=True)
+                _print(f"\n  ── {name}({tool_args.get(call_id, '')}) ──", flush=True)
 
             elif event_type == "tool_result":
                 tool_name: str = data[0]
