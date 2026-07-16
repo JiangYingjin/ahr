@@ -18,10 +18,10 @@ from runtime.factory import build_runtime
 from runtime.settings import settings
 
 BANNER = r"""
-  ╔══════════════════════════════════╗
-  ║  AHR  Agent Harness Runtime     ║
-  ║  Multi-turn Interactive REPL    ║
-  ╚══════════════════════════════════╝
+  ╔══════════════════════════════╗
+  ║  AHR  Agent Harness Runtime ║
+  ║  REPL                       ║
+  ╚══════════════════════════════╝
   Commands:
     /tools   — list all tools
     /mode    — show/change mode (yolo|plan|ask)

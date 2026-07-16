@@ -1,7 +1,6 @@
 """ahr 的 CLI 入口点。"""
 
 import argparse
-import sys
 
 from ahr.cmd_run import cmd_run
 from ahr.cmd_ps import cmd_ps
@@ -65,8 +64,7 @@ def main():
     elif args.command == "debug":
         cmd_debug(args)
     else:
-        parser.print_help()
-        sys.exit(1)
+        cmd_tui()
 
 
 if __name__ == "__main__":
