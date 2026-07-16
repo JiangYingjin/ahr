@@ -9,7 +9,7 @@ from typing import Optional
 
 from runtime.factory import build_runtime
 from runtime.events.runs import run_session, resume_session, fork_session
-from runtime.events.store import RunResult, new_run_dir, find_events, resolve_run_dir
+from runtime.events.store import new_run_dir, find_events, resolve_run_dir
 
 
 class _Tee:
@@ -28,14 +28,14 @@ class _Tee:
         self._f.close()
 
 
-def _run_foreground(runtime, task: str, run_dir: Optional[Path] = None) -> RunResult:
+def _run_foreground(runtime, task: str, run_dir: Optional[Path] = None) -> None:
     if run_dir is None:
         run_dir = new_run_dir()
     tee = _Tee(run_dir / "run.log")
     old = sys.stdout
     sys.stdout = tee
     try:
-        return run_session(runtime, task, run_dir, verbose=True)
+        run_session(runtime, task, run_dir, verbose=True)
     finally:
         sys.stdout = old
 
