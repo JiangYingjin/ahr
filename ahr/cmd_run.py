@@ -51,8 +51,14 @@ def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:
     from runtime.factory import build_runtime
     from runtime.events.runs import run_session
     run_dir = Path(run_dir_str)
-    runtime = build_runtime(mode=mode)
-    run_session(runtime, task, run_dir, verbose=False)
+    tee = _Tee(run_dir / "run.log")
+    old, sys.stdout = sys.stdout, tee
+    try:
+        runtime = build_runtime(mode=mode)
+        run_session(runtime, task, run_dir, verbose=False)
+    finally:
+        sys.stdout = old
+        tee.close()
 
 
 def cmd_run(args: Namespace):
