@@ -28,7 +28,6 @@ class AgentConfig:
     context: Optional[Any] = None
     hooks: Optional[Any] = None
     guardrails: Optional[Any] = None
-    sandbox: Optional[Any] = None
     event_sink: Optional[Any] = None
 
 
@@ -55,7 +54,6 @@ class Agent:
         self.tool_executor: ToolExecutor = ToolExecutor(config.tools, hooks=config.hooks)
         self.system_prompt: str = config.system_prompt
         self.context_manager: Any = config.context
-        self.sandbox: Any = config.sandbox
         self.input_validator: Any = getattr(config.guardrails, "input", None) if config.guardrails else None
         self.output_validator: Any = getattr(config.guardrails, "output", None) if config.guardrails else None
         self._event_sink: Any = config.event_sink
