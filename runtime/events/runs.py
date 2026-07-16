@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import sys
 from pathlib import Path
 from typing import Any, Optional
@@ -14,7 +15,7 @@ from runtime.events.schema import SessionInit, UserMessage
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from runtime.events.store import (
     RunResult, aggregate_usage, count_lines,
-    find_events, new_run_dir, write_meta, write_status,
+    find_events, new_run_dir, read_meta, write_meta, write_status,
 )
 from runtime.tools.builtin.task import set_event_sink
 
@@ -188,3 +189,27 @@ def fork_session(
     finally:
         if log_file:
             sys.stdout = old
+
+
+def stop_session(run_dir: Path, verbose: bool = True) -> str:
+    meta = read_meta(run_dir)
+    pid = meta.get("pid")
+    if not pid:
+        if verbose:
+            print("  (no PID recorded)")
+        return "no_pid"
+    try:
+        os.kill(pid, signal.SIGTERM)
+        write_status(run_dir, "stopped", meta)
+        if verbose:
+            print(f"  ✅ stopped PID {pid}")
+        return f"stopped_pid:{pid}"
+    except ProcessLookupError:
+        write_status(run_dir, "stopped (process gone)", meta)
+        if verbose:
+            print(f"  (PID {pid} not running — status updated)")
+        return "process_gone"
+    except PermissionError:
+        if verbose:
+            print(f"  Error: permission denied to kill PID {pid}")
+        return "permission_denied"

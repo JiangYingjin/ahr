@@ -45,6 +45,16 @@ def write_meta(run_dir: Path, info: dict) -> None:
                    ensure_ascii=False))
 
 
+def read_meta(run_dir: Path) -> dict:
+    p = run_dir / "meta.json"
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text())
+    except Exception:
+        return {}
+
+
 def write_status(run_dir: Path, status: str, meta: dict) -> None:
     parts: list[str] = [status]
     for k in ("events", "tool_calls", "prompt_tokens", "completion_tokens",
