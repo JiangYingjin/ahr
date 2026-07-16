@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
-from runtime.core.agent import AgentEngine
+from runtime.core.agent import AgentRuntime
 from runtime.events.schema import SessionInit, UserMessage
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from runtime.events.store import (
@@ -39,7 +39,7 @@ class _Tee:
 
 
 def _inject_sink(
-    runtime: AgentEngine,
+    runtime: AgentRuntime,
     sink_fn: Callable[[str, dict[str, Any]], Any] | None,
 ) -> None:
     """为 runtime 的 task 工具设置事件 sink。"""
@@ -47,7 +47,7 @@ def _inject_sink(
 
 
 async def run_session(
-    runtime: AgentEngine,
+    runtime: AgentRuntime,
     task: str,
     run_dir: Path | None = None,
     verbose: bool = True,
@@ -87,7 +87,7 @@ async def run_session(
 
 
 async def resume_session(
-    runtime: AgentEngine,
+    runtime: AgentRuntime,
     events_path: Path,
     run_dir: Path,
     task: str = "",
@@ -148,7 +148,7 @@ async def resume_session(
 
 
 async def fork_session(
-    runtime: AgentEngine,
+    runtime: AgentRuntime,
     source_path: Path,
     at: str,
     task: str,

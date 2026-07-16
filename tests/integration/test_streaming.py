@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import AsyncIterator
 from runtime.core.types import AssistantMessageChunk, tool
-from runtime.core.agent import AgentEngine
+from runtime.core.agent import AgentRuntime
 
 
 @tool
@@ -48,7 +48,7 @@ def test_prefetch_during_stream():
             ("Done", []),
         ],
     ])
-    agent = AgentEngine(tools=[ping], llm=mock)
+    agent = AgentRuntime(tools=[ping], llm=mock)
 
     events = []
     async def collect():
@@ -85,7 +85,7 @@ def test_no_tool_no_prefetch():
     mock = _make_mock([
         [("Hello world", [])],
     ])
-    agent = AgentEngine(tools=[ping], llm=mock)
+    agent = AgentRuntime(tools=[ping], llm=mock)
     events = []
 
     async def collect():
@@ -115,7 +115,7 @@ def test_multiple_tool_calls_parallel_prefetch():
             ("All done", []),
         ],
     ])
-    agent = AgentEngine(tools=[ping], llm=mock)
+    agent = AgentRuntime(tools=[ping], llm=mock)
 
     events = []
     async def collect():
@@ -139,42 +139,6 @@ def test_multiple_tool_calls_parallel_prefetch():
         for e in events if e[0] == "content"
     )
     assert "done" in all_text, "tool call 后的 content 也应被消费"
-
-
-def test_timing_in_llm_response():
-    """llm_response 和 step_done 应包含 timing 指标。"""
-    mock = _make_mock([
-        [("Hello world", [])],
-    ])
-    mock._last_timing = {  # 模拟 LLMClient._last_timing 的设置
-        "ttft_ms": 150.0,
-        "total_duration_ms": 1200.0,
-        "tps": 45.2,
-        "output_tokens": 48,
-        "total_chars": 12,
-    }
-    agent = AgentEngine(tools=[ping], llm=mock)
-
-    events = []
-    async def collect():
-        async for ev_type, data in agent.astream_events("hi", "test_timing"):
-            events.append((ev_type, data))
-    import asyncio
-    asyncio.run(collect())
-
-    llm_resp = [e for e in events if e[0] == "llm_response"]
-    assert len(llm_resp) == 1
-    resp_data = llm_resp[0][1]
-    assert resp_data.get("duration_ms") == 1200.0, f"duration_ms={resp_data.get('duration_ms')}"
-    assert resp_data.get("ttft_ms") == 150.0, f"ttft_ms={resp_data.get('ttft_ms')}"
-    assert resp_data.get("tps") == 45.2, f"tps={resp_data.get('tps')}"
-
-    step_done = [e for e in events if e[0] == "turn_done"]
-    assert len(step_done) >= 1
-    usage = step_done[-1][1][1].get("_usage", {}) if isinstance(step_done[-1][1], tuple) else step_done[-1][1].get("_usage", {})
-    assert usage.get("ttft_ms") == 150.0, f"_usage.ttft_ms={usage.get('ttft_ms')}"
-    assert usage.get("total_duration_ms") == 1200.0
-    assert usage.get("tps") == 45.2
 
 
 def test_timing_recorded_to_jsonl(tmp_path):

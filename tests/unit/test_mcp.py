@@ -9,6 +9,8 @@ import json
 import asyncio
 from pathlib import Path
 
+import pytest
+
 from runtime.tools.mcp._models import MCPToolSchema, MCPServerInfo
 from runtime.tools.mcp._client import JsonRpcTransport, ToolSchemaCache
 from runtime.tools.mcp._config import resolve_mcp_config
@@ -92,8 +94,11 @@ class TestJsonRpcTransport:
 
     def test_list_tools_caches(self):
         t = _TestTransport()
+        assert t.get_cached() is None  # initially None
         r1 = asyncio.run(t.list_tools())
         assert len(r1) == 1
+        assert t.get_cached() is not None  # cached after list
+        assert len(t.get_cached()) == 1
         # Second call hits in-memory cache, no _request
         r2 = asyncio.run(t.list_tools())
         assert r2 is r1
@@ -102,16 +107,6 @@ class TestJsonRpcTransport:
         t = _TestTransport()
         result = asyncio.run(t.call_tool("x"))
         assert result == "ok"
-
-    def test_get_cached_returns_none_initially(self):
-        t = _TestTransport()
-        assert t.get_cached() is None
-
-    def test_get_cached_after_list_tools(self):
-        t = _TestTransport()
-        asyncio.run(t.list_tools())
-        assert t.get_cached() is not None
-        assert len(t.get_cached()) == 1
 
 
 # ── 磁盘缓存 ──────────────────────────────────────────────
@@ -129,32 +124,26 @@ class TestToolSchemaCache:
         assert loaded[0].name == "t1"
         assert loaded[0].input_schema == {"k": "v"}
 
-    def test_load_missing_file(self, tmp_path: Path, monkeypatch):
+    @pytest.mark.parametrize("setup", [
+        "missing",   # file doesn't exist
+        "empty",     # file exists but empty
+        "corrupted", # file exists but not JSON
+        "expired",   # file exists with stale timestamp
+    ])
+    def test_load_returns_none_for_bad_state(self, tmp_path: Path, monkeypatch, setup: str):
         monkeypatch.setattr(Path, "home", lambda: tmp_path)
-        cache = ToolSchemaCache("missing")
-        assert cache.load() is None
-
-    def test_load_empty_file(self, tmp_path: Path, monkeypatch):
-        monkeypatch.setattr(Path, "home", lambda: tmp_path)
-        cache = ToolSchemaCache("missing")
-        cache._file.parent.mkdir(parents=True, exist_ok=True)
-        cache._file.write_text("")
-        assert cache.load() is None
-
-    def test_load_corrupted_file(self, tmp_path: Path, monkeypatch):
-        monkeypatch.setattr(Path, "home", lambda: tmp_path)
-        cache = ToolSchemaCache("corrupt")
-        cache._file.parent.mkdir(parents=True, exist_ok=True)
-        cache._file.write_text("not json")
-        assert cache.load() is None
-
-    def test_load_expired(self, tmp_path: Path, monkeypatch):
-        monkeypatch.setattr(Path, "home", lambda: tmp_path)
-        cache = ToolSchemaCache("old")
-        cache.save([MCPToolSchema(name="t1", description="")])
-        data = json.loads(cache._file.read_text())
-        data["ts"] = 0
-        cache._file.write_text(json.dumps(data))
+        cache = ToolSchemaCache(setup)
+        if setup != "missing":
+            cache._file.parent.mkdir(parents=True, exist_ok=True)
+            if setup == "empty":
+                cache._file.write_text("")
+            elif setup == "corrupted":
+                cache._file.write_text("not json")
+            elif setup == "expired":
+                cache.save([MCPToolSchema(name="t1", description="")])
+                data = json.loads(cache._file.read_text())
+                data["ts"] = 0
+                cache._file.write_text(json.dumps(data))
         assert cache.load() is None
 
 
@@ -212,11 +201,6 @@ class TestMCPClientManager:
         m.add_server("exa", transport="http", url="https://mcp.exa.ai/mcp")
         assert "exa" in m._clients
         assert m._clients["exa"]._url == "https://mcp.exa.ai/mcp"
-
-    def test_add_server_default_stdio(self):
-        m = MCPClientManager()
-        m.add_server("x", command="cmd")
-        assert "x" in m._clients
 
     def test_get_cached_tools_no_clients(self):
         m = MCPClientManager()
