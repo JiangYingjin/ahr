@@ -52,7 +52,7 @@ def repl():
 
     while True:
         try:
-            line = Prompt.ask(f"[bold]{mode}[/bold]").strip()
+            line = Prompt.ask("[bold]>[/bold]").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("\nGoodbye!")
             break
@@ -94,6 +94,7 @@ def repl():
             console.print("\n[yellow](interrupted)[/yellow]")
         except Exception as exc:
             console.print(f"\n[red]Error:[/red] {exc}")
+        console.print()
 
 
 def _run_interactive(agent, task: str, thread_id: str):
