@@ -1,26 +1,16 @@
-"""AgentRunner — run/resume/fork/replay 编排。"""
+"""AgentRunner — CLI 编排。事件记录逻辑委托 runtime/events/runs.py。"""
 from __future__ import annotations
 
-import asyncio
-import json
 import os
 import sys
 from pathlib import Path
 from typing import Optional
 
-from runtime.core.types import StopToken
-from runtime.events.schema import SessionInit, UserMessage
-from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
-from runtime.events.store import (
-    LOG_DIR, RunResult, aggregate_usage, count_lines,
-    find_events, new_run_dir, write_meta, write_status,
-)
-from runtime.factory import build_runtime
 from runtime.core.agent import Agent
-from runtime.tools.builtin.task import set_event_sink
+from runtime.factory import build_runtime
+from runtime.events.runs import run_session, resume_session, fork_session, replay_session
+from runtime.events.store import RunResult, new_run_dir, write_meta
 
-
-# ── Tee ──────────────────────────────────────────────────
 
 class _Tee:
     def __init__(self, path: Path, append: bool = False):
@@ -38,66 +28,37 @@ class _Tee:
         self._f.close()
 
 
-# ── Runner ────────────────────────────────────────────────
-
 class AgentRunner:
     def __init__(self, mode: str = "yolo"):
         self.mode = mode
         self.runtime: Agent = build_runtime(mode=mode)
 
     def run(self, task: str, bg: bool = False,
-            run_dir: Optional[Path] = None,
-            events_path: Optional[Path] = None,
-            runtime=None) -> RunResult:
+            run_dir: Optional[Path] = None) -> RunResult:
         if bg:
             return self._run_background(task)
 
-        if not (events_path and run_dir):
+        if run_dir is None:
             run_dir = new_run_dir()
-            events_path = run_dir / "events.jsonl"
-            write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""),
-                                  "events": 0, "prompt_tokens": 0, "completion_tokens": 0,
-                                  "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
-        runtime = runtime or self.runtime
-
-        llm = getattr(runtime, "llm", None)
-        real_model = getattr(llm, "model_name", "") if llm else ""
-        if real_model:
-            try:
-                m = json.loads((run_dir / "meta.json").read_text())
-                m["model"] = real_model
-                (run_dir / "meta.json").write_text(json.dumps(m, ensure_ascii=False))
-            except (json.JSONDecodeError, OSError):
-                pass
-
         tee = _Tee(run_dir / "run.log")
+
         print(f"  run:   {run_dir.name}", file=sys.__stdout__)
         print(f"  pid:   {os.getpid()}", file=sys.__stdout__)
-        print(f"  jsonl: {events_path}", file=sys.__stdout__)
+        print(f"  jsonl: {run_dir / 'events.jsonl'}", file=sys.__stdout__)
         print(f"  log:   {run_dir / 'run.log'}", file=sys.__stdout__)
         print(file=sys.__stdout__)
+        print(f"  task:   {task}", file=sys.__stdout__)
 
-        with EventRecorder(str(events_path), flush_interval=5) as rec:
-            set_event_sink(lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
-            old_stdout = sys.stdout
-            sys.stdout = tee
-            try:
-                model = getattr(llm, "model_name", os.environ.get("MODEL_NAME", ""))
-                rec.record(SessionInit(system_prompt=getattr(runtime, "system_prompt", ""),
-                                        tools=[t.name for t in getattr(runtime, "tools", [])], model=model))
-                rec.record(UserMessage(content=task))
-                print(f"  task:   {task}")
-                print(f"  model:  {model}")
-                _, meta = asyncio.run(runtime.recorded_invoke(task, rec, run_dir=run_dir))
-            finally:
-                print()
-                sys.stdout = old_stdout
+        old = sys.stdout
+        sys.stdout = tee
+        try:
+            result = run_session(self.runtime, task, run_dir)
+        finally:
+            print(file=sys.__stdout__)
+            sys.stdout = old
 
-        meta.update(aggregate_usage(events_path))
-        write_status(run_dir, "done", meta)
-        print(f"  done:  {rec.count} events recorded", file=sys.__stdout__)
-        return RunResult(run_dir=run_dir, events=meta["events"],
-                         tool_calls=meta["tool_calls"], status="done", meta=meta)
+        print(f"  done:  {result.events} events recorded", file=sys.__stdout__)
+        return result
 
     def _run_background(self, task: str) -> RunResult:
         import subprocess
@@ -118,112 +79,53 @@ class AgentRunner:
         return RunResult(run_dir=run_dir, status="bg")
 
     def resume(self, events_path: Path, run_dir: Path, task: str = "", mock_llm=None) -> RunResult:
+        from runtime.events.recorder import load_events, reconstruct_state
         all_events = load_events(str(events_path))
         session = reconstruct_state(all_events)
-        messages, state = session.messages, session.state
         pending_tc = session.pending_tool_calls
 
         if pending_tc:
             pending_summary = "; ".join(
                 f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
                 for tc in pending_tc)
-            print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded (user stopped): {pending_summary}")
-            for msg in reversed(messages):
-                if hasattr(msg, "tool_calls") and msg.tool_calls:
-                    msg.tool_calls = [tc for tc in msg.tool_calls
-                                      if not any(ptc["id"] == tc.get("id") for ptc in pending_tc)]
-                    break
+            print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded: {pending_summary}")
 
-        runtime = build_runtime(llm_override=mock_llm, mode=self.mode)
-        thread_id = "main"
-        runtime._sessions[thread_id] = {"messages": messages, "state": state}
-        print(f"  resume {run_dir.name}  llm_calls={state.get('llm_calls', 0)}  (continue)" if not task
-              else f"  resume {run_dir.name}  llm_calls={state.get('llm_calls', 0)}  msg=\"{task}\"")
+        print(f"  resume {run_dir.name}  +{task!r}" if task
+              else f"  resume {run_dir.name}  (continue)")
 
         tee = _Tee(run_dir / "run.log", append=True)
-        with EventRecorder(str(events_path), flush_interval=5) as rec:
-            set_event_sink(lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
-            old_stdout = sys.stdout
-            sys.stdout = tee
-            try:
-                if task:
-                    rec.record(UserMessage(content=task))
-                _, meta = asyncio.run(runtime.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id=thread_id))
-            finally:
-                print()
-                sys.stdout = old_stdout
+        old = sys.stdout
+        sys.stdout = tee
+        try:
+            result = resume_session(self.runtime, events_path, run_dir, task, mock_llm)
+        finally:
+            sys.stdout = old
 
-        rec.flush()
-        actual = count_lines(events_path)
-        usage = aggregate_usage(events_path)
-        write_status(run_dir, "done", {"events": actual, "tool_calls": usage["tool_calls"],
-                       "prompt_tokens": usage["prompt_tokens"],
-                       "completion_tokens": usage["completion_tokens"],
-                       "cache_rate": usage["cache_rate"], "cost": usage["cost"]})
-        print(f"  +{rec.count} events → {events_path}")
-        return RunResult(run_dir=run_dir, events=actual, tool_calls=usage["tool_calls"], status="done", meta=meta)
+        print(f"  +{result.events} events → {events_path}")
+        return result
 
     def fork(self, source_path: Path, at: str, task: str) -> RunResult:
+        from runtime.events.store import find_events
         events_path = find_events(source_path)
+        from runtime.events.recorder import load_events
         all_events = load_events(str(events_path))
-        thread_id, seq_str = at.split(":")
-        fork_seq = int(seq_str)
-        session = reconstruct_state(all_events, thread_id=thread_id, up_to_seq=fork_seq)
-        messages, state = session.messages, session.state
+        copied = sum(1 for e in all_events if e.get("thread_id") == at.split(":")[0]
+                     and e.get("seq", 0) < int(at.split(":")[1]))
 
-        new_dir = new_run_dir()
-        new_events = new_dir / "events.jsonl"
-        write_meta(new_dir, {"run_id": new_dir.name, "model": state.get("model", ""),
-                              "parent": source_path.name, "fork_at": {thread_id: fork_seq}})
-        copied = 0
-        with open(new_events, "w") as f:
-            for e in all_events:
-                if e.get("thread_id") != thread_id:
-                    continue
-                if e.get("seq", 0) >= fork_seq:
-                    break
-                f.write(json.dumps(e, ensure_ascii=False) + "\n")
-                copied += 1
-
-        runtime = self.runtime
-        runtime._sessions["fork"] = {"messages": messages, "state": state}
-        print(f"  fork {source_path.name}@{at} → {new_dir.name} ({copied} events copied)")
-
-        with EventRecorder(str(new_events), flush_interval=5) as rec:
-            set_event_sink(lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
-            rec.record(UserMessage(content=task))
-            _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
-        actual = count_lines(new_events)
-        write_status(new_dir, "done", {"events": actual})
-        print(f"  {rec.count} events → {new_events}")
-        return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)
+        result = fork_session(self.runtime, source_path, at, task)
+        print(f"  fork {source_path.name}@{at} → {result.run_dir.name} ({copied} events copied)")
+        print(f"  {result.events} events → {result.run_dir / 'events.jsonl'}")
+        return result
 
     def replay(self, source_path: Path, up_to_seq: Optional[int] = None) -> RunResult:
-        from runtime.core.mock_llm import MockLLMClient
+        from runtime.events.recorder import load_events
+        from runtime.events.store import count_lines, find_events
         events_path = find_events(Path(source_path))
         all_events = load_events(str(events_path))
-        thread_seqs: dict[str, int] = {}
-        for e in all_events:
-            tid = e.get("thread_id", "main")
-            seq = e.get("seq", 0)
-            thread_seqs[tid] = max(thread_seqs.get(tid, 0), seq)
-
-        run_dir = events_path.parent
         lines = count_lines(events_path)
-        print(f"  replay: {lines} events from {run_dir.name}")
+        thread_seqs = len({e.get("thread_id", "main") for e in all_events})
 
-        total = 0
-        for tid, max_seq in sorted(thread_seqs.items()):
-            mock = MockLLMClient.from_events(all_events, thread_id=tid)
-            runtime = build_runtime(llm_override=mock, mode=self.mode)
-            session = reconstruct_state(all_events, thread_id=tid, up_to_seq=up_to_seq)
-            runtime._sessions[tid] = {"messages": session.messages, "state": session.state}
-            async def _count():
-                c = 0
-                async for _ in runtime.astream_events("", tid):
-                    c += 1
-                return c
-            total += asyncio.run(_count())
-
-        print(f"  replayed {total} steps across {len(thread_seqs)} threads")
-        return RunResult(run_dir=run_dir, status="replay_done", meta={"replayed_steps": total})
+        print(f"  replay: {lines} events from {events_path.parent.name}")
+        result = replay_session(source_path, up_to_seq)
+        print(f"  replayed {result.meta['replayed_steps']} steps across {thread_seqs} threads")
+        return result

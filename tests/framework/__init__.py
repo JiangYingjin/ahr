@@ -218,16 +218,14 @@ def build_mock_chat_model(responses: list[dict]):
 
 def run_with_mock(runner, task: str, responses: list[dict]) -> tuple[Path, list[dict]]:
     from runtime.factory import build_runtime
-    from runtime.events.store import new_run_dir, write_meta
+    from runtime.events.runs import run_session
+    from runtime.events.store import new_run_dir
 
     mock = build_mock_chat_model(responses)
     runtime = build_runtime(llm_override=mock)
     run_dir = new_run_dir()
-    events_path = run_dir / "events.jsonl"
-    write_meta(run_dir, {"run_id": run_dir.name, "model": "mock"})
-
-    runner.run(task, run_dir=run_dir, events_path=events_path, runtime=runtime)
-    loaded = [json.loads(line) for line in open(events_path) if line.strip()]
+    run_session(runtime, task, run_dir)
+    loaded = [json.loads(line) for line in open(run_dir / "events.jsonl") if line.strip()]
     return run_dir, loaded
 
 
