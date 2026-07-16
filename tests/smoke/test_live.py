@@ -100,7 +100,7 @@ class TestLiveSmoke:
             assert len(events) >= 4, f"事件数={len(events)}，过少"
 
             # 1. 事件类型覆盖
-            assert_event_types(events, {"session_init", "user_message", "llm_response", "tool_result", "agent_done"})
+            assert_event_types(events, {"session_init", "user_message", "llm_response", "tool_result", "step_done"})
             # 2. seq 单调递增
             assert_seq_monotonic(events)
             # 3. 无孤立 tool_result

@@ -228,7 +228,7 @@ def _accumulate_state(events: list[dict[str, Any]], thread_id: str = "main",
         elif t == "tool_result":
             if not e.get("success", True):
                 state["errors"].append(f"{e.get('tool', '?')}: failed")
-        elif t == "agent_done":
+        elif t == "step_done":
             state["done"] = True
             if e.get("errors"):
                 state["errors"].extend(e["errors"])

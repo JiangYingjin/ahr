@@ -132,7 +132,7 @@ def _run_interactive(agent, task: str, thread_id: str):
                 for line in str(content)[:200].splitlines():
                     console.print(f"     {line}", highlight=False)
 
-            elif event_type in ("agent_done", "done"):
+            elif event_type in ("step_done", "done"):
                 console.print()
                 break
 

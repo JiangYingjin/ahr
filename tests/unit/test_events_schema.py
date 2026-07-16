@@ -43,7 +43,7 @@ class TestEventSchema:
         assert d["tool"] == "write_file"
         assert d["success"] is True
 
-    def test_agent_done_fields(self):
+    def test_step_done_fields(self):
         e = AgentDone(events=5, tool_calls=3, total_tokens=1000)
         d = e.to_dict()
         assert d["events"] == 5

@@ -5,7 +5,7 @@
   user_message  → 追加 UserMessage
   llm_response  → 追加 AssistantMessage（content + tool_calls + usage）
   tool_result   → 追加 ToolMessage（content + name + tool_call_id）
-  agent_done    → 用聚合统计标记完成
+  step_done    → 用聚合统计标记完成
 
 每个事件携带 (thread_id, seq) 用于每线程的身份标识，
 以及 run meta 中的 event_version 用于前向兼容。
@@ -95,7 +95,7 @@ class ToolResult(Event):
 @dataclass
 class AgentDone(Event):
     """Agent 完成事件：记录该 thread 的 token 用量、耗时、工具调用等。"""
-    type: str = "agent_done"
+    type: str = "step_done"
     events: int = 0
     tool_calls: int = 0
     total_tokens: int = 0

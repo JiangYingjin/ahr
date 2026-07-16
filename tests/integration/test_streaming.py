@@ -142,7 +142,7 @@ def test_multiple_tool_calls_parallel_prefetch():
 
 
 def test_timing_in_llm_response():
-    """llm_response 和 agent_done 应包含 timing 指标。"""
+    """llm_response 和 step_done 应包含 timing 指标。"""
     mock = _make_mock([
         [("Hello world", [])],
     ])
@@ -169,9 +169,9 @@ def test_timing_in_llm_response():
     assert resp_data.get("ttft_ms") == 150.0, f"ttft_ms={resp_data.get('ttft_ms')}"
     assert resp_data.get("tps") == 45.2, f"tps={resp_data.get('tps')}"
 
-    agent_done = [e for e in events if e[0] == "agent_done"]
-    assert len(agent_done) >= 1
-    usage = agent_done[-1][1][1].get("_usage", {}) if isinstance(agent_done[-1][1], tuple) else agent_done[-1][1].get("_usage", {})
+    step_done = [e for e in events if e[0] == "step_done"]
+    assert len(step_done) >= 1
+    usage = step_done[-1][1][1].get("_usage", {}) if isinstance(step_done[-1][1], tuple) else step_done[-1][1].get("_usage", {})
     assert usage.get("ttft_ms") == 150.0, f"_usage.ttft_ms={usage.get('ttft_ms')}"
     assert usage.get("total_duration_ms") == 1200.0
     assert usage.get("tps") == 45.2

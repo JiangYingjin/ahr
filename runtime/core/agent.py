@@ -52,7 +52,7 @@ class Agent:
         last_output: str = ""
         state: dict = {}
         async for event_type, data in self.astream_events(task, thread_id, max_steps=max_steps):
-            if event_type == "agent_done":
+            if event_type == "step_done":
                 last_output, state = data
             elif event_type == "done":
                 state = data
@@ -160,7 +160,7 @@ class Agent:
                         sink.flush()
                 meta["events"] = event_count
 
-            elif event_type == "agent_done":
+            elif event_type == "step_done":
                 meta["last_output"], _state = data
                 if sink:
                     u: dict = meta
@@ -221,7 +221,7 @@ class Agent:
 
             if self.input_validator and self._check_input_blocked(messages, state):
                 self._sessions[thread_id] = {"messages": messages, "state": state}
-                yield "agent_done", ("", state)
+                yield "step_done", ("", state)
                 break
 
             is_last_step: bool = _step >= max_steps
@@ -325,7 +325,7 @@ class Agent:
                     messages.append(AssistantMessage(content=f"[Output blocked] {msg}"))
                     state["errors"] = state["errors"] + [msg]
                     self._sessions[thread_id] = {"messages": messages, "state": state}
-                    yield "agent_done", (current_text, state)
+                    yield "step_done", (current_text, state)
                     break
 
             messages.append(response)
@@ -333,7 +333,7 @@ class Agent:
             if not tc_list:
                 state["_usage"] = self._get_usage_stats(llm)
                 self._sessions[thread_id] = {"messages": messages, "state": state}
-                yield "agent_done", (current_text, state)
+                yield "step_done", (current_text, state)
                 break
 
             async def _exec_one(tc: dict[str, Any]) -> tuple[dict[str, Any], str, float]:

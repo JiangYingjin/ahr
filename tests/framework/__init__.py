@@ -165,21 +165,21 @@ def assert_cross_validate(events: list[dict], meta: dict):
 
     ad_total = {}
     for e in events:
-        if e["type"] == "agent_done":
+        if e["type"] == "step_done":
             for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens", "cost", "tool_calls", "events"):
                 ad_total[k] = ad_total.get(k, 0) + (e.get(k, 0) or 0)
 
     for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens"):
         lv, av, mv = round(llm_total.get(k, 0), 2), round(ad_total.get(k, 0), 2), round(meta.get(k, 0) or 0, 2)
         if not (lv == av == mv):
-            errors.append(f"{k}: llm_sum={lv} agent_done_sum={av} meta={mv}")
+            errors.append(f"{k}: llm_sum={lv} step_done_sum={av} meta={mv}")
 
     for label, lv, av, mv in [
         ("cost", llm_total.get("cost", 0), ad_total.get("cost", 0), meta.get("cost", 0) or 0),
         ("tool_calls", float(tc_count), float(ad_total.get("tool_calls", 0)), float(meta.get("tool_calls", 0) or 0)),
     ]:
         if abs(lv - av) > 1e-8 or abs(av - mv) > 1e-8:
-            errors.append(f"{label}: llm_sum={lv} agent_done_sum={av} meta={mv}")
+            errors.append(f"{label}: llm_sum={lv} step_done_sum={av} meta={mv}")
 
     if errors:
         raise AssertionError("\n".join(errors))
@@ -245,7 +245,7 @@ def make_session_events(
     model: str = "mock", tools: list[str] | None = None,
     llm_responses: list[dict] | None = None,
     tool_results: list[dict] | None = None,
-    agent_done: bool = True,
+    step_done: bool = True,
 ) -> list[dict]:
     events, seq = [], [0]
 
@@ -272,8 +272,8 @@ def make_session_events(
                        "tool": tr.get("tool", ""), "tool_call_id": tr.get("tool_call_id", ""),
                        "content": tr.get("content", ""), "success": tr.get("success", True),
                        "ts": ts, "event_version": 1})
-    if agent_done:
-        events.append({"type": "agent_done", "thread_id": "main", "seq": ns(),
+    if step_done:
+        events.append({"type": "step_done", "thread_id": "main", "seq": ns(),
                        "events": seq[0], "tool_calls": seq[0] // 3, "total_tokens": 100,
                        "ts": ts, "event_version": 1})
     return events

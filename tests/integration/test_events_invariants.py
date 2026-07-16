@@ -17,13 +17,13 @@ class TestEventInvariants:
             ]},
             {"content": "Done", "tool_calls": []},
         ])
-        assert_event_types(events, {"session_init", "user_message", "llm_response", "tool_result", "agent_done"})
+        assert_event_types(events, {"session_init", "user_message", "llm_response", "tool_result", "step_done"})
         assert_seq_monotonic(events)
         assert_no_orphan_tool_results(events)
 
-    def test_agent_done_carries_stats(self, tmp_path):
+    def test_step_done_carries_stats(self, tmp_path):
         run_dir, events = run_with_mock("test", [{"content": "ok", "tool_calls": []}])
-        done = [e for e in events if e["type"] == "agent_done"]
+        done = [e for e in events if e["type"] == "step_done"]
         assert len(done) == 1
         assert "events" in done[0] and "tool_calls" in done[0]
 
