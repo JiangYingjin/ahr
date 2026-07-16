@@ -1,5 +1,5 @@
-"""Multi-agent: Agent reuse for sub-agent delegation."""
-from runtime.core.agent import Agent
+"""Multi-agent: AgentEngine reuse for sub-agent delegation."""
+from runtime.core.agent import AgentEngine
 from runtime.tools.builtin.task import make_task_tool
 from runtime.core.mock_llm import MockLLMClient
 from runtime.core.executor import ToolExecutor, ToolCall
@@ -8,7 +8,7 @@ from tests.unit._tools import echo
 
 def test_direct_agent_as_subagent():
     import asyncio
-    agent = Agent(
+    agent = AgentEngine(
         llm=MockLLMClient([{"content": "done", "tool_calls": []}]),
         tools=[echo],
     )
@@ -18,7 +18,7 @@ def test_direct_agent_as_subagent():
 
 def test_direct_agent_with_tool_call():
     import asyncio
-    agent = Agent(
+    agent = AgentEngine(
         llm=MockLLMClient([
             {"content": "", "tool_calls": [{"name": "echo", "args": {"text": "hi"}, "id": "c1"}]},
             {"content": "tool executed", "tool_calls": []},

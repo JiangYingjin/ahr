@@ -15,7 +15,9 @@ Usage::
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+import queue
+import threading
+from typing import Any, Generator
 
 from runtime.core.types import AgentResult
 
@@ -54,22 +56,32 @@ class Agent:
 
         return asyncio.run(_a())
 
-    def stream(self, task: str) -> Any:
-        """同步生成器，逐 chunk 产出文本。"""
+    def stream(self, task: str) -> Generator[str, None, None]:
+        """同步生成器，逐 chunk 产出文本。
+
+        后台线程维持单个事件循环，避免 ``asyncio.run()`` 帧切换导致的 httpx 生成器暴力关闭。
+        """
         self._ensure()
+        q: queue.Queue = queue.Queue(maxsize=64)
+        _sentinel: object = object()
 
-        async def _agen():
-            async with self._rt as rt:
-                async for event_type, data in rt.stream(task):
-                    if event_type == "content":
-                        yield data[0]
-
-        gen = _agen()
-        while True:
+        async def _produce() -> None:
             try:
-                yield asyncio.run(gen.__anext__())
-            except StopAsyncIteration:
+                async with self._rt as rt:
+                    async for event_type, data in rt.stream(task):
+                        if event_type == "content":
+                            q.put(data[0])
+            finally:
+                q.put(_sentinel)
+
+        t = threading.Thread(target=lambda: asyncio.run(_produce()), daemon=True)
+        t.start()
+
+        while True:
+            chunk: Any = q.get()
+            if chunk is _sentinel:
                 break
+            yield chunk  # type: ignore[misc]
 
     @property
     def last_output(self) -> str:

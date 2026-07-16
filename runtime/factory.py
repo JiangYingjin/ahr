@@ -15,7 +15,7 @@
 """
 from __future__ import annotations
 
-from runtime.core.agent import Agent
+from runtime.core.agent import AgentEngine
 from runtime.core.llm import LLMProtocol, get_llm
 from runtime.tools import default_tools, make_skill_tool, make_task_tool
 from runtime.context import ContextManager, build_system_prompt
@@ -42,13 +42,13 @@ def build_agent(
     context_manager: ContextManager | None = None,
     system_prompt: str | None = None,
     settings: Settings | None = None,
-) -> Agent:
+) -> AgentEngine:
     """分段构建：用显式提供的组件构造 Agent，不附加任何默认工具/技能。"""
     cfg: Settings = settings or _default_settings
     hooks = hooks or HookPipeline()
     cm: ContextManager = context_manager or ContextManager()
     sp: str = system_prompt or build_system_prompt(cfg.agents_path, cfg.skills_dir)
-    return Agent(llm=llm, tools=tools, hooks=hooks, context=cm, system_prompt=sp)
+    return AgentEngine(llm=llm, tools=tools, hooks=hooks, context=cm, system_prompt=sp)
 
 
 def build_runtime(
@@ -56,7 +56,7 @@ def build_runtime(
     tools_override: list | None = None,
     mode: str = "yolo",
     settings: Settings | None = None,
-) -> Agent:
+) -> AgentEngine:
     """全自动构建：用默认工具链 + 可选自定义工具构造 Agent。
 
     若不传 ``tools_override``，使用 ``default_tools()``（含 MCP 发现）。
@@ -70,7 +70,7 @@ def build_runtime(
     if skills:
         tools.append(make_skill_tool(skills))
     tools.append(make_task_tool(llm, tools, hooks=hooks, context_manager=ContextManager()))
-    return Agent(
+    return AgentEngine(
         llm=llm, tools=tools, context=ContextManager(), hooks=hooks,
         system_prompt=build_system_prompt(cfg.agents_path, cfg.skills_dir),
     )

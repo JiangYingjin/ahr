@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import AsyncIterator
 from runtime.core.types import AssistantMessageChunk, tool
-from runtime.core.agent import Agent
+from runtime.core.agent import AgentEngine
 
 
 @tool
@@ -48,7 +48,7 @@ def test_prefetch_during_stream():
             ("Done", []),
         ],
     ])
-    agent = Agent(tools=[ping], llm=mock)
+    agent = AgentEngine(tools=[ping], llm=mock)
 
     events = []
     async def collect():
@@ -85,7 +85,7 @@ def test_no_tool_no_prefetch():
     mock = _make_mock([
         [("Hello world", [])],
     ])
-    agent = Agent(tools=[ping], llm=mock)
+    agent = AgentEngine(tools=[ping], llm=mock)
     events = []
 
     async def collect():
@@ -115,7 +115,7 @@ def test_multiple_tool_calls_parallel_prefetch():
             ("All done", []),
         ],
     ])
-    agent = Agent(tools=[ping], llm=mock)
+    agent = AgentEngine(tools=[ping], llm=mock)
 
     events = []
     async def collect():
@@ -153,7 +153,7 @@ def test_timing_in_llm_response():
         "output_tokens": 48,
         "total_chars": 12,
     }
-    agent = Agent(tools=[ping], llm=mock)
+    agent = AgentEngine(tools=[ping], llm=mock)
 
     events = []
     async def collect():
