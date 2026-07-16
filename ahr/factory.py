@@ -82,10 +82,12 @@ def _discover_mcp_tools(cfg_path: Optional[str] = None) -> list:
             mcp.add_server(name, transport="stdio", command=opts["command"], args=opts.get("args", []))
         else:
             mcp.add_server(name, transport="http", url=opts.get("url", ""), api_key=opts.get("api_key", ""))
-    try:
-        schemas = asyncio.run(asyncio.wait_for(mcp._init_async(), timeout=15))
-    except Exception:
-        return []
+
+    # 从磁盘缓存加载（不阻塞启动）
+    schemas = mcp.get_cached_tools()
+
+    # 后台异步并发连接 + 发现 + 更新缓存
+    mcp.background_sync()
 
     tools = []
     for s in schemas:
