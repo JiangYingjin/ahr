@@ -53,9 +53,10 @@ def repl():
     agent = build_runtime(mode=mode)
     thread_id = "main"
 
+    Prompt.prompt_suffix = " "
     while True:
         try:
-            line = Prompt.ask("[bold cyan]>[/bold cyan]", prompt_suffix=" ").strip()
+            line = Prompt.ask("[bold cyan]>[/bold cyan]").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("\nGoodbye!")
             break
