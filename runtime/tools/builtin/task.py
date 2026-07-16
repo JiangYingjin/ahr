@@ -5,7 +5,7 @@ import threading
 from typing import Any, Callable
 
 from runtime.core.agent import Agent
-from runtime.core.llm import LLMClient
+from runtime.core.llm import LLMProtocol
 from runtime.core.types import tool, ToolInfo
 from runtime.context import ContextManager
 from runtime.toolkit import HookPipeline
@@ -31,7 +31,7 @@ def set_event_sink(sink: Callable[[str, dict[str, Any]], Any] | None) -> None:
 
 
 def make_task_tool(
-    llm: LLMClient,
+    llm: LLMProtocol,
     tools: list,
     hooks: HookPipeline | None = None,
     context_manager: ContextManager | None = None,

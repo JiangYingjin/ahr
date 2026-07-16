@@ -7,14 +7,24 @@
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator, Optional
+from typing import Any, AsyncIterator, Optional, Protocol, runtime_checkable
 
 import httpx
 
 from runtime.core.types import (
-    AssistantMessageChunk, ToolInfo,
+    AssistantMessageChunk, BaseMessage, ToolInfo,
 )
 import json
+
+
+@runtime_checkable
+class LLMProtocol(Protocol):
+    """LLM 客户端的公共契约。Agent 只依赖此接口。"""
+    model_name: str
+
+    def with_tools(self, tools: list) -> LLMProtocol: ...
+
+    async def astream(self, messages: list[BaseMessage]) -> AsyncIterator[AssistantMessageChunk]: ...
 
 
 def _to_openai_schema(tool: ToolInfo) -> dict:

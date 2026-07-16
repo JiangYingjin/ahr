@@ -15,7 +15,7 @@ from typing import Any, AsyncGenerator
 
 from runtime.core.types import AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken, AgentResult
 from runtime.core.executor import ToolExecutor, ToolCall, truncate
-from runtime.core.llm import LLMClient
+from runtime.core.llm import LLMProtocol
 from runtime.context import ContextManager
 from runtime.toolkit import HookPipeline
 from runtime.events.protocol import EventSink, NullEventSink
@@ -26,7 +26,7 @@ class Agent:
 
     def __init__(
         self,
-        llm: LLMClient,
+        llm: LLMProtocol,
         tools: list,
         system_prompt: str = "You are a helpful AI agent with access to tools.",
         hooks: HookPipeline | None = None,
@@ -35,7 +35,7 @@ class Agent:
         event_sink: EventSink | None = None,
     ) -> None:
         self.tools: list = tools
-        self.llm: LLMClient = llm
+        self.llm: LLMProtocol = llm
         self.tool_executor: ToolExecutor = ToolExecutor(tools, hooks=hooks)
         self.system_prompt: str = system_prompt
         self.context_manager: ContextManager | None = context
@@ -225,7 +225,7 @@ class Agent:
                 break
 
             is_last_step: bool = _step >= max_steps
-            llm: LLMClient = self.llm.with_tools(self.tool_executor._tools.values())
+            llm: LLMProtocol = self.llm.with_tools(self.tool_executor._tools.values())
             req_messages: list[Any] = messages + [MAX_STEPS_MSG] if is_last_step else messages
 
             accumulated: str = ""
@@ -396,7 +396,7 @@ class Agent:
                 return True
         return False
 
-    def _get_usage_stats(self, llm: LLMClient | None = None) -> dict:
+    def _get_usage_stats(self, llm: LLMProtocol | None = None) -> dict:
         """获取最近的 token 用量和耗时统计。"""
         lu: dict = getattr(llm if llm else self.llm, "_last_usage", {})
         stats: dict = {}
