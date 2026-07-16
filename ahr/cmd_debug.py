@@ -1,5 +1,6 @@
 """ahr debug — 运行时检查命令。"""
 
+import asyncio
 import json
 import os
 import time
@@ -7,6 +8,12 @@ from argparse import Namespace
 from pathlib import Path
 
 from ahr.factory import build_runtime
+from runtime.tools.mcp_client import (
+    resolve_mcp_config,
+    register_servers,
+    MCPClientManager,
+    MCPClientManager,
+)
 
 CONFIG_DIR = Path.home() / ".config" / "ahr"
 
@@ -47,95 +54,80 @@ def cmd_debug(args: Namespace):
 
 def _debug_tools(runtime):
     print("── TOOLS ──────────────────────────────────────")
-    # 优先从 Agent.tools 原始列表展示
     raw_tools = getattr(runtime, "tools", None)
-    if raw_tools:
-        for t in raw_tools:
-            name = t.name if hasattr(t, "name") else str(t)
-            desc = (getattr(t, "description", "") or "").split("\n")[0][:120]
-            print(f"\n  {name}")
-            if desc:
-                print(f"    {desc}")
-    else:
+    if not raw_tools:
         print("  (no tools)")
+        print()
+        return
+    for t in raw_tools:
+        name = t.name if hasattr(t, "name") else str(t)
+        desc = (getattr(t, "description", "") or "").split("\n")[0][:120]
+        print(f"\n  {name}")
+        if desc:
+            print(f"    {desc}")
     print()
+
+
+def _dump_tools(label: str, schemas: list):
+    """Print a list of MCPToolSchema or dict tools."""
+    print(f"  {label}  ({len(schemas)} tools)")
+    for s in schemas:
+        name = s.name if hasattr(s, "name") else s.get("name", "?")
+        print(f"    - {name}")
+
+
+def _show_cached_or_sync():
+    """显示缓存（优先）或同步拉取（缓存过期/不存在时）。"""
+    cache_dir = Path.home() / ".cache" / "ahr"
+    cache_files = sorted(cache_dir.glob("mcp_*_tools.json"))
+    cached_data = None
+
+    for f in cache_files:
+        try:
+            if f.stat().st_size == 0:
+                continue
+            d = json.loads(f.read_text())
+            if time.time() - d.get("ts", 0) <= 604800:
+                cached_data = d
+                break
+            print(f"  cache:  {f.name} (expired {(time.time()-d['ts'])/3600:.0f}h ago)")
+            cached_data = d
+            break
+        except (json.JSONDecodeError, OSError):
+            continue
+
+    if cached_data and time.time() - cached_data.get("ts", 0) <= 604800:
+        _dump_tools("cache:", cached_data["tools"])
+        return
+
+    servers = resolve_mcp_config()
+    if not servers:
+        return
+
+    print(f"  cache:  {'expired, fetching latest...' if cached_data else '(none), fetching...'}")
+    mcp = MCPClientManager()
+    register_servers(mcp, servers)
+    try:
+        schemas = asyncio.run(asyncio.wait_for(mcp.sync_init(), timeout=15))
+        _dump_tools("live:", schemas)
+    except Exception as e:
+        print(f"  fetch failed: {e}")
+        if cached_data:
+            print("  (using expired cache as fallback)")
+            _dump_tools("cache (stale):", cached_data["tools"])
 
 
 def _debug_mcp():
     print("\n── MCP ───────────────────────────────────────")
     cfg_path = os.environ.get("MCP_CONFIG_PATH", "")
     if not cfg_path:
-        cfg_path = next((p for p in [str(Path.home() / ".config/ahr/mcp.json"), "mcp-config.json"] if Path(p).exists()), None)
+        cfg_path = next(
+            (str(p) for p in (Path.home() / ".config/ahr/mcp.json", Path("mcp-config.json")) if p.exists()),
+            None,
+        )
     print(f"  config: {cfg_path}" if cfg_path else "  config: (not set)")
-    if not cfg_path:
-        print()
-        return
-
-    cache_dir = Path.home() / ".cache" / "ahr"
-    cache_files = sorted(cache_dir.glob("mcp_*_tools.json"))
-
-    def _show_cache(label: str, tools: list[dict]):
-        print(f"  {label}  ({len(tools)} tools)")
-        for t in tools:
-            print(f"    - {t['name']}")
-
-    # 尝试读磁盘缓存
-    cached_data = None
-    for f in cache_files:
-        try:
-            if f.stat().st_size == 0:
-                continue
-            d = json.loads(f.read_text())
-            cache_age = time.time() - d.get("ts", 0)
-            if cache_age <= 604800:
-                cached_data = d
-                break
-            else:
-                print(f"  cache:  {f.name} (expired {cache_age/3600:.0f}h ago)")
-                cached_data = d  # 仍可用作 fallback
-                break
-        except (json.JSONDecodeError, OSError):
-            continue
-
-    # 缓存有效 → 直接打印
-    if cached_data and time.time() - cached_data.get("ts", 0) <= 604800:
-        _show_cache("cache:", cached_data["tools"])
-        print()
-        return
-
-    # 缓存无效/不存在 → 同步拉取（debug 命令可以阻塞）
-    import asyncio
-    from runtime.tools.mcp_client import MCPClientManager, MCPToolSchema
-
-    try:
-        cfg = json.loads(open(cfg_path).read())
-        servers = cfg.get("mcp", cfg)
-    except Exception:
-        print("  (config parse error)")
-        print()
-        return
-
-    if cached_data:
-        print("  cache:  expired, fetching latest...")
-    else:
-        print("  cache:  (none), fetching...")
-
-    mcp = MCPClientManager()
-    for name, opts in servers.items():
-        if opts.get("type") == "stdio":
-            mcp.add_server(name, transport="stdio", command=opts["command"], args=opts.get("args", []))
-        else:
-            mcp.add_server(name, transport="http", url=opts.get("url", ""), api_key=opts.get("api_key", ""))
-
-    try:
-        schemas = asyncio.run(asyncio.wait_for(mcp._init_async(), timeout=15))
-        tools_out = [{"name": s.name, "description": s.description[:80] if s.description else ""} for s in schemas]
-        _show_cache("live:", tools_out)
-    except Exception as e:
-        print(f"  fetch failed: {e}")
-        if cached_data:
-            print("  (using expired cache as fallback)")
-            _show_cache("cache (stale):", cached_data["tools"])
+    if cfg_path:
+        _show_cached_or_sync()
     print()
 
 
@@ -157,7 +149,7 @@ def _debug_versions():
         import platform; print(f"  python:     {platform.python_version()}")
     except Exception:
         pass
-    for mod in ["httpx", "mcp"]:
+    for mod in ("httpx", "mcp"):
         try:
             m = __import__(mod)
             print(f"  {mod}:       {getattr(m, '__version__', '?')}")
