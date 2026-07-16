@@ -10,12 +10,29 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import httpx
+
+
+# ── 后台常驻 Event Loop ───────────────────────────────────
+
+_BG_LOOP: asyncio.AbstractEventLoop | None = None
+_BG_THREAD: threading.Thread | None = None
+
+
+def _bg_loop() -> asyncio.AbstractEventLoop:
+    """获取一个常驻后台的 asyncio event loop（模块级单例，线程安全）。"""
+    global _BG_LOOP, _BG_THREAD
+    if _BG_LOOP is None or _BG_LOOP.is_closed():
+        _BG_LOOP = asyncio.new_event_loop()
+        _BG_THREAD = threading.Thread(target=_BG_LOOP.run_forever, daemon=True)
+        _BG_THREAD.start()
+    return _BG_LOOP
 
 
 @dataclass
@@ -135,7 +152,7 @@ class MCPHTTPClient:
         self.api_key: str = api_key
         self._req_id: int = 0
         self._tools_cache: list[MCPToolSchema] | None = None
-        self._cache_dir: Path = Path(os.environ.get("MCP_CACHE_DIR", str(Path.home() / ".cache" / "agent-harness")))
+        self._cache_dir: Path = Path(os.environ.get("MCP_CACHE_DIR", str(Path.home() / ".cache" / "ahr")))
         self._cache_file: Path = self._cache_dir / f"mcp_{name}_tools.json"
 
     async def connect(self) -> None:
@@ -147,7 +164,7 @@ class MCPHTTPClient:
             if not self._cache_file.exists():
                 return None
             data: dict[str, Any] = json.loads(self._cache_file.read_text())
-            if time.time() - data.get("ts", 0) > 3600:
+            if time.time() - data.get("ts", 0) > 604800:
                 return None
             return [MCPToolSchema(**t) for t in data["tools"]]
         except Exception:
@@ -165,6 +182,10 @@ class MCPHTTPClient:
             }, ensure_ascii=False))
         except Exception:
             pass
+
+    def get_cached(self) -> list[MCPToolSchema] | None:
+        """只读磁盘缓存，不触发网络请求。"""
+        return self._load_cache()
 
     async def _send_request(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         """发送 JSON-RPC 2.0 HTTP 请求。"""
@@ -236,6 +257,30 @@ class MCPClientManager:
             self._clients[name] = MCPHTTPClient(name=name, url=url, api_key=api_key)
         else:
             self._clients[name] = MCPClient(MCPServerInfo(name=name, command=command, args=args or []))
+
+    def get_cached_tools(self) -> list[MCPToolSchema]:
+        """只读各 HTTP 客户端的磁盘缓存，不触发网络。"""
+        schemas: list[MCPToolSchema] = []
+        for name, client in self._clients.items():
+            if isinstance(client, MCPHTTPClient):
+                cached = client.get_cached()
+                if cached:
+                    for t in cached:
+                        self._tool_to_server[t.name] = name
+                    schemas.extend(cached)
+        return schemas
+
+    def background_sync(self) -> None:
+        """后台异步连接并发现所有 MCP 服务器，更新磁盘缓存。"""
+        loop = _bg_loop()
+        asyncio.run_coroutine_threadsafe(self._bg_sync(), loop)
+
+    async def _bg_sync(self) -> None:
+        try:
+            await self.connect_all()
+            await self.discover_all_tools()
+        except Exception as e:
+            print(f"MCP background sync error: {e}")
 
     async def connect_all(self) -> None:
         """连接所有已注册的 MCP 服务器。"""
