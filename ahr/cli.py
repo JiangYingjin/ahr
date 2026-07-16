@@ -46,11 +46,15 @@ def main():
     debug_p = sub.add_parser("debug", help="检查运行时内部状态")
     debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime", "config"], help="要检查的内容")
 
+    sub.add_parser("help", help="显示帮助信息", add_help=False)
+
     args = parser.parse_args()
     if args.command == "run":
         cmd_run(args)
-    elif args.command == "tui":
+    elif args.command in ("tui", None):
         cmd_tui()
+    elif args.command in ("help", "?"):
+        parser.print_help()
     elif args.command == "ps":
         cmd_ps(args)
     elif args.command == "approve":
@@ -64,7 +68,7 @@ def main():
     elif args.command == "debug":
         cmd_debug(args)
     else:
-        cmd_tui()
+        parser.print_help()
 
 
 if __name__ == "__main__":
