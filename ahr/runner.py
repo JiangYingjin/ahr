@@ -9,7 +9,7 @@ from typing import Optional
 
 from runtime.core.agent import Agent
 from runtime.factory import build_runtime
-from runtime.events.runs import run_session, resume_session, fork_session
+from runtime.events.runs import run_session, resume_session
 from runtime.events.store import RunResult, new_run_dir, write_meta
 
 
@@ -77,9 +77,6 @@ class AgentRunner:
             return resume_session(self.runtime, events_path, run_dir, task, mock_llm)
         finally:
             sys.stdout = old
-
-    def fork(self, source_path: Path, at: str, task: str) -> RunResult:
-        return fork_session(self.runtime, source_path, at, task)
 
 
 def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:

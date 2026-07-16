@@ -20,7 +20,8 @@ def cmd_run(args: Namespace):
         runner.resume(find_events(run_dir), run_dir, args.task or "")
         return
     if args.fork:
-        runner.fork(Path(args.fork), args.at, args.task or "")
+        from runtime.events.runs import fork_session
+        fork_session(runner.runtime, Path(args.fork), args.at, args.task or "")
         return
     if args.bg:
         runner.run(args.task, bg=True)
