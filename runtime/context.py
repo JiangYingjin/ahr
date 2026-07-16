@@ -183,42 +183,24 @@ class ContextManager:
         return self.budget.truncate_tool_output(text)
 
 
-# ── AGENTS.md 加载 ───────────────────────────────────────
-
-
-def build_agent_instructions(paths: list[Path]) -> str:
-    """读取 AGENTS.md 文件并格式化为指令块。
-
-    每个文件输出格式：
-      Instructions from: {path}
-      {content}
-
-    多个文件以空行分隔。
-    """
-    blocks: list[str] = []
-    for path in paths:
-        try:
-            content: str = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
-        blocks.append(f"Instructions from: {path}\n{content}")
-    return "\n\n".join(blocks)
-
-
 # ── System Prompt 组装 ──────────────────────────────────
 
 
 def build_system_prompt(
-    agents_path: Path,
+    agents_md: Path,
     skills_dir: Path,
     default: str = "You are a helpful AI agent with access to tools.",
 ) -> str:
-    """Assemble system_prompt: AGENTS.md + <available_skills> XML."""
     from runtime.skills import discover_skills, format_available_skills
 
     parts: list[str] = []
-    if agents_path.exists():
-        parts.append(build_agent_instructions([agents_path]))
+    if agents_md.exists():
+        try:
+            content = agents_md.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            pass
+        else:
+            parts.append(f"Instructions from: {agents_md}\n{content}")
     skills = discover_skills(skills_dir)
     if skills:
         parts.append(
@@ -234,5 +216,5 @@ def build_system_prompt(
 __all__ = [
     "ContextManager", "TokenBudget", "BudgetConfig", "TruncationConfig",
     "SlidingWindow", "SummarizeWindow", "DropToolOutputWindow",
-    "build_agent_instructions", "build_system_prompt",
+    "build_system_prompt",
 ]
