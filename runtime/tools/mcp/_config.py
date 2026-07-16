@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +15,7 @@ ServerConfig = dict[str, Any]
 
 
 def resolve_mcp_config(cfg_path: str | None = None) -> dict[str, ServerConfig] | None:
-    path: str | None = cfg_path or os.environ.get("MCP_CONFIG_PATH")
-    if not path:
-        path = str(MCP_CONFIG_PATH)
+    path: str | None = cfg_path or str(MCP_CONFIG_PATH)
     config_file = Path(path)
     if not config_file.exists():
         return None
