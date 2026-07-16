@@ -1,4 +1,4 @@
-from runtime.toolkit import truncate
+from runtime.core.executor import truncate
 
 
 def test_short_content_unchanged():

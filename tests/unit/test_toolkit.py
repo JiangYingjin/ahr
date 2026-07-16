@@ -1,8 +1,9 @@
 """Tool system: ToolExecutor, hooks — each unique behavior tested exactly once."""
 
 import asyncio
+from runtime.core.executor import ToolExecutor, ToolCall
 from runtime.core.types import AssistantMessage, ToolMessage, UserMessage
-from runtime.toolkit import ToolExecutor, ToolCall, HookDecision
+from runtime.toolkit import HookDecision
 from tests.unit._tools import echo, failing_tool
 
 
@@ -123,14 +124,15 @@ class TestHookPipeline:
 class TestToolExecutorEdge:
     def test_empty_toolset(self):
         import asyncio
-        from runtime.toolkit import ToolExecutor, ToolCall
+        from runtime.core.executor import ToolExecutor, ToolCall
         exe = ToolExecutor([])
         r = asyncio.run(exe.aexecute(ToolCall(name="any", args={}, id="c0")))
         assert "not found" in r
 
     def test_hooks_integration(self):
         import asyncio
-        from runtime.toolkit import ToolExecutor, ToolCall, HookPipeline, DenyListHook, HookDecision
+        from runtime.core.executor import ToolExecutor, ToolCall
+        from runtime.toolkit import HookPipeline, DenyListHook, HookDecision
         from tests.unit._tools import echo
         pipe = HookPipeline()
         pipe.register(DenyListHook())

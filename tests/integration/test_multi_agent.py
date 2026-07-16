@@ -2,7 +2,7 @@
 from runtime.core.agent import Agent, AgentConfig
 from runtime.tools.builtin.task import make_task_tool
 from runtime.events.checkpoint import MockLLMClient
-from runtime.toolkit import ToolExecutor, ToolCall
+from runtime.core.executor import ToolExecutor, ToolCall
 from tests.unit._tools import echo
 
 

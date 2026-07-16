@@ -202,7 +202,7 @@ def test_timing_recorded_to_jsonl(tmp_path):
 
     # 2. 通过 recorded_invoke 端到端验证
     from runtime.core.agent import Agent
-    from runtime.toolkit import ToolExecutor
+    from runtime.core.executor import ToolExecutor
     from ahr.factory import build_runtime
 
     mock2 = MockLLMClient([{"content": "Hi", "tool_calls": []}])

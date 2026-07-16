@@ -2,7 +2,7 @@
 
 import asyncio
 import pytest
-from runtime.toolkit import ToolExecutor, ToolCall
+from runtime.core.executor import ToolExecutor, ToolCall
 from runtime.tools.builtin.file_ops import edit_file
 
 

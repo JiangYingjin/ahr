@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, AsyncGenerator, Optional
 
 from runtime.core.types import AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken
-from runtime.toolkit import ToolExecutor, ToolCall, truncate
+from runtime.core.executor import ToolExecutor, ToolCall, truncate
 from runtime.events.protocol import EventSink, NullEventSink
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from tests.unit._tools import echo, failing_tool, add
-from runtime.toolkit import ToolExecutor
+from runtime.core.executor import ToolExecutor
 
 
 @pytest.fixture
