@@ -215,7 +215,22 @@ class StopToken:
         self._stopped = True
 
 
+@dataclass
+class AgentResult:
+    """Agent invoke 的类型化返回值。"""
+    output: str = ""
+    llm_calls: int = 0
+    total_tokens: int = 0
+    tool_results: list[dict] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+    usage: dict = field(default_factory=dict)
+    duration_ms: float = 0.0
+    prompt: str = ""
+    thread_id: str = "main"
+
+
 __all__ = [
     "BaseMessage", "UserMessage", "AssistantMessage", "ToolMessage", "SystemMessage",
-    "AssistantMessageChunk", "tool", "ToolInfo", "tool_from_info", "StopToken",
+    "AssistantMessageChunk", "AgentResult",
+    "tool", "ToolInfo", "tool_from_info", "StopToken",
 ]
