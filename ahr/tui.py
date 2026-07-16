@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import readline
 from pathlib import Path
 
 from rich.console import Console
