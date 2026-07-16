@@ -62,11 +62,11 @@ class Agent:
 
     # ── 异步 invoke（消费 astream_events） ─────────────────────────
 
-    async def ainvoke(self, task: str, thread_id: str = "default", recursion_limit: int = 5) -> AgentResult:
+    async def ainvoke(self, task: str, thread_id: str = "default", max_steps: int = 25) -> AgentResult:
         """异步入口：消费 astream_events 并返回 AgentResult。"""
         last_output: str = ""
         state: dict = {}
-        async for event_type, data in self.astream_events(task, thread_id, recursion_limit):
+        async for event_type, data in self.astream_events(task, thread_id, max_steps=max_steps):
             if event_type == "agent_done":
                 last_output, state = data
             elif event_type == "done":
@@ -202,7 +202,7 @@ class Agent:
         self,
         task: str,
         thread_id: str = "default",
-        recursion_limit: int = 5,
+        max_steps: int = 25,
     ) -> AsyncGenerator[tuple[str, Any], None]:
         """异步 ReAct 主循环，以事件流形式逐步产出 token、工具调用和结果。"""
         messages: list[Any]
@@ -210,8 +210,8 @@ class Agent:
         messages, state = await self._init_session(task, thread_id)
         current_text: str = ""
 
-        for _turn in range(recursion_limit):
-            state["llm_calls"] = _turn + 1
+        for _step in range(max_steps):
+            state["llm_calls"] = _step + 1
 
             if self.context_manager:
                 messages = self.context_manager.trim_messages(messages)
