@@ -60,6 +60,7 @@ class Agent:
         model: str | None = None,
         api_key: str | None = None,
         api_base: str | None = None,
+        journal: bool = False,
     ) -> None:
         self._tools: list | None = tools
         self._mode: str = mode
@@ -67,6 +68,7 @@ class Agent:
         self._model: str | None = model
         self._api_key: str | None = api_key
         self._api_base: str | None = api_base
+        self._journal: bool = journal
         self._rt: Any = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._callbacks: dict[str, list[Callable]] = {}
@@ -115,7 +117,7 @@ class Agent:
         asyncio.set_event_loop(self._loop)
         self._rt = Runtime(
             llm=llm, tools=self._tools, mode=self._mode,
-            system_prompt=self._system_prompt,
+            system_prompt=self._system_prompt, journal=self._journal,
         )
         self._loop.run_until_complete(self._rt.__aenter__())
 

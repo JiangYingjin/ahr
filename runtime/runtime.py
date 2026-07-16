@@ -40,6 +40,7 @@ class Runtime:
         mode: str = "yolo",
         system_prompt: str | None = None,
         settings: Settings | None = None,
+        journal: bool = False,
     ) -> None:
         self._llm: LLMProtocol | None = llm
         self._tools: list | None = tools
@@ -47,6 +48,7 @@ class Runtime:
         self._system_prompt: str | None = system_prompt
         self._settings: Settings | None = settings
         self._agent: AgentRuntime | None = None
+        self._journal: bool = journal
 
     async def __aenter__(self) -> Runtime:
         from runtime.factory import build_runtime
@@ -68,14 +70,51 @@ class Runtime:
     # ── 公共方法 ─────────────────────────────────────
 
     async def run(self, task: str, thread_id: str = "default") -> AgentResult:
-        """简化入口：执行任务并返回 AgentResult（等待完成）。
+        """执行任务并返回 AgentResult。
 
-        内部使用 ``recorded_invoke``，保留推理/工具/响应的流式打印输出。
+        若 ``journal=True``（构造时设定），自动创建 run 目录、写 events.jsonl + meta.json。
         """
         agent: AgentRuntime = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")
+        if self._journal:
+            return await self._run_journal(task, thread_id)
         _, meta = await agent.recorded_invoke(task, thread_id=thread_id)
+        return AgentResult(
+            output=meta.get("last_output", ""),
+            llm_calls=meta.get("_llm_calls", 0),
+            total_tokens=meta.get("prompt_tokens", 0) + meta.get("completion_tokens", 0),
+            tool_results=meta.get("tool_log", []),
+            errors=meta.get("errors", []),
+            usage={k: meta.get(k, 0) for k in (
+                "prompt_tokens", "completion_tokens", "input_tokens",
+                "cache_read_tokens", "cost",
+            )},
+            duration_ms=meta.get("total_duration_ms", 0.0),
+        )
+
+    async def _run_journal(self, task: str, thread_id: str) -> AgentResult:
+        from runtime.events.store import new_run_dir, write_meta, write_status, aggregate_usage
+        from runtime.events.recorder import EventRecorder
+        from runtime.events.schema import SessionInit, UserMessage
+
+        agent = self._agent
+        run_dir = new_run_dir()
+        events_path = run_dir / "events.jsonl"
+        model_name = agent.llm.model_name
+        write_meta(run_dir, {"run_id": run_dir.name, "model": model_name})
+
+        with EventRecorder(str(events_path), flush_interval=5) as rec:
+            rec.record(SessionInit(
+                system_prompt=agent.system_prompt,
+                tools=[t.name for t in agent.tools],
+                model=model_name,
+            ))
+            rec.record(UserMessage(content=task))
+            _, meta = await agent.recorded_invoke(task, rec, thread_id=thread_id)
+
+        meta.update(aggregate_usage(events_path))
+        write_status(run_dir, "done", meta)
         return AgentResult(
             output=meta.get("last_output", ""),
             llm_calls=meta.get("_llm_calls", 0),
