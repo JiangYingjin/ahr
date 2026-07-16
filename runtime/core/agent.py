@@ -240,12 +240,8 @@ class Agent:
                 break
 
             is_last_step: bool = _step >= max_steps
-            if is_last_step:
-                llm: Any = self.llm  # no tool schemas — physically can't call tools
-                req_messages: list[Any] = messages + [MAX_STEPS_MSG]
-            else:
-                llm = self.llm.with_tools(self.tool_executor._tools.values())
-                req_messages = messages
+            llm: Any = self.llm.with_tools(self.tool_executor._tools.values())
+            req_messages: list[Any] = messages + [MAX_STEPS_MSG] if is_last_step else messages
 
             accumulated: str = ""
             accumulated_reasoning: str = ""
