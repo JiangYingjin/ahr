@@ -205,6 +205,10 @@ class LLMClient:
         return body
 
 
+class ConfigurationError(Exception):
+    """LLM 配置缺失或无效。调用方应捕获并决定处理方式。"""
+
+
 # ── 工厂函数 ──────────────────────────────────────────────────────────────
 
 
@@ -213,13 +217,12 @@ def get_llm(model: str | None = None, temperature: float = 0) -> LLMClient:
     from runtime.settings import settings
 
     if not settings.openai_api_key or not settings.openai_api_base or not settings.model_name:
-        print("=" * 60)
-        print("  Missing LLM configuration. Create a .env file with:")
-        print("    OPENAI_API_KEY=<your-key>")
-        print("    OPENAI_API_BASE=<your-base-url>")
-        print("    MODEL_NAME=<your-model>")
-        print("=" * 60)
-        raise SystemExit(1)
+        raise ConfigurationError(
+            "Missing LLM configuration. Create a .env file with:\n"
+            "  OPENAI_API_KEY=<your-key>\n"
+            "  OPENAI_API_BASE=<your-base-url>\n"
+            "  MODEL_NAME=<your-model>"
+        )
     return LLMClient(
         model_name=model or settings.model_name,
         api_key=settings.openai_api_key,

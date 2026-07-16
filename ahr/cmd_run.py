@@ -1,7 +1,7 @@
 """ahr run — CLI 执行入口。"""
 from __future__ import annotations
 
-import os
+import multiprocessing
 from argparse import Namespace
 from pathlib import Path
 
@@ -10,7 +10,11 @@ from runtime.events.runs import run_session, resume_session, fork_session
 from runtime.events.store import new_run_dir, find_events, resolve_run_dir
 
 
-def cmd_run(args: Namespace):
+def _bg_run(mode: str, task: str, run_dir: Path) -> None:
+    run_session(build_runtime(mode=mode), task, run_dir, verbose=False, log_file=True)
+
+
+def cmd_run(args: Namespace) -> None:
     mode = getattr(args, "mode", "yolo")
     runtime = build_runtime(mode=mode)
 
@@ -26,10 +30,8 @@ def cmd_run(args: Namespace):
         return
     if args.bg:
         run_dir = new_run_dir()
-        pid = os.fork()
-        if pid == 0:
-            run_session(build_runtime(mode=mode), args.task, run_dir, verbose=False, log_file=True)
-            os._exit(0)
-        print(f"[background] PID: {pid}")
+        p = multiprocessing.Process(target=_bg_run, args=(mode, args.task, run_dir))
+        p.start()
+        print(f"[background] PID: {p.pid}")
         return
     run_session(runtime, args.task, verbose=True, log_file=True)

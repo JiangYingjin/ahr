@@ -8,7 +8,7 @@ import os
 import signal
 import sys
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from runtime.core.agent import Agent
 from runtime.events.schema import SessionInit, UserMessage
@@ -17,7 +17,6 @@ from runtime.events.store import (
     RunResult, aggregate_usage, count_lines,
     find_events, new_run_dir, read_meta, write_meta, write_status,
 )
-from runtime.tools.builtin.task import set_event_sink
 
 
 class _Tee:
@@ -34,6 +33,16 @@ class _Tee:
 
     def close(self):
         self._f.close()
+
+
+def _inject_sink(
+    runtime: Agent,
+    sink_fn: Callable[[str, dict[str, Any]], Any] | None,
+) -> None:
+    """为 runtime 的 task 工具设置事件 sink。"""
+    for t in runtime.tools:
+        if getattr(t, "name", "") == "task" and hasattr(t, "_set_sink"):
+            t._set_sink(sink_fn)
 
 
 def run_session(
@@ -60,8 +69,8 @@ def run_session(
                           "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
 
     with EventRecorder(str(events_path), flush_interval=5) as rec:
-        set_event_sink(
-            lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
+        sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
+        _inject_sink(runtime, sink_fn)
         rec.record(SessionInit(system_prompt=runtime.system_prompt,
                                 tools=[t.name for t in runtime.tools], model=model_name))
         rec.record(UserMessage(content=task))
@@ -117,8 +126,8 @@ def resume_session(
         rt._sessions["main"] = {"messages": messages, "state": state}
 
         with EventRecorder(str(events_path), flush_interval=5) as rec:
-            set_event_sink(
-                lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
+            sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
+            _inject_sink(runtime, sink_fn)
             if task:
                 rec.record(UserMessage(content=task))
             _, meta = asyncio.run(rt.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id="main"))
@@ -175,8 +184,8 @@ def fork_session(
         runtime._sessions["fork"] = {"messages": messages, "state": state}
 
         with EventRecorder(str(new_events), flush_interval=5) as rec:
-            set_event_sink(
-                lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
+            sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
+            _inject_sink(runtime, sink_fn)
             rec.record(UserMessage(content=task))
             _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
 

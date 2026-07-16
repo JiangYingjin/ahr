@@ -17,10 +17,18 @@ class MockLLMClient:
 
     def __init__(self, responses: list[dict[str, Any]]) -> None:
         self._responses: list[dict[str, Any]] = responses
-        self._idx: int = 0
+        self._idx_ref: list[int] = [0]
         self._tools: list[dict[str, Any]] | None = None
         self._last_timing: dict[str, Any] = {}
         self._last_usage: dict[str, Any] = {}
+
+    @property
+    def _idx(self) -> int:
+        return self._idx_ref[0]
+
+    @_idx.setter
+    def _idx(self, value: int) -> None:
+        self._idx_ref[0] = value
 
     @classmethod
     def from_events(cls, events: list[dict[str, Any]], thread_id: str = "main") -> MockLLMClient:
@@ -35,8 +43,12 @@ class MockLLMClient:
         return cls.from_events(load_events(path), thread_id)
 
     def with_tools(self, tools: list[dict[str, Any]]) -> MockLLMClient:
-        self._tools = tools
-        return self
+        new = MockLLMClient(self._responses)
+        new._idx_ref = self._idx_ref
+        new._tools = tools
+        new._last_timing = self._last_timing
+        new._last_usage = self._last_usage
+        return new
 
     async def astream(self, messages: list[BaseMessage]) -> AsyncIterator[AssistantMessageChunk]:
         if self._idx >= len(self._responses):

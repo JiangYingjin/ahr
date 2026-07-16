@@ -1,7 +1,7 @@
 """委派执行工具：创建子 Agent 执行复杂子任务。"""
 from __future__ import annotations
 
-import threading
+import itertools
 from typing import Any, Callable
 
 from runtime.core.agent import Agent
@@ -19,25 +19,17 @@ SUBAGENT_SYSTEM_PROMPT: str = (
     "Other agents' outputs are written as .md files in that directory."
 )
 
-_worker_counter: int = 0
-_worker_lock: threading.Lock = threading.Lock()
-_event_sink: Callable[[str, dict[str, Any]], Any] | None = None
-
-
-def set_event_sink(sink: Callable[[str, dict[str, Any]], Any] | None) -> None:
-    """设置运行时事件记录器。由 runner.py 在运行前调用。"""
-    global _event_sink
-    _event_sink = sink
-
 
 def make_task_tool(
     llm: LLMProtocol,
     tools: list,
     hooks: HookPipeline | None = None,
     context_manager: ContextManager | None = None,
-    event_sink: Callable[[str, dict[str, Any]], Any] | None = None,
 ) -> ToolInfo:
-    """创建 task 工具。子 Agent 通过 recorded_invoke(quiet=True) 记录事件。"""
+    """创建 task 工具。通过 task_tool.sink 注入运行时事件记录器。"""
+    _sink_ref: list[Callable[[str, dict[str, Any]], Any] | None] = [None]
+    _worker_counter: itertools.count = itertools.count(1)
+
     @tool
     async def task(prompt: str) -> str:
         """Delegate a sub-task to a sub-agent.
@@ -45,12 +37,9 @@ def make_task_tool(
         Args:
             prompt: Detailed description of the sub-task.
         """
-        global _worker_counter
-        with _worker_lock:
-            _worker_counter += 1
-            worker_id: str = f"worker_{_worker_counter}"
+        worker_id: str = f"worker_{next(_worker_counter)}"
+        sink = _sink_ref[0]
 
-        sink: Callable[[str, dict[str, Any]], Any] | None = event_sink or _event_sink
         if sink:
             sink("session_init", {
                 "type": "session_init", "thread_id": worker_id,
@@ -73,4 +62,6 @@ def make_task_tool(
             lines.append(f"  <log>")
         lines.append(f"</task>")
         return "\n".join(lines)
+
+    task._set_sink = lambda s: _sink_ref.__setitem__(0, s)
     return task

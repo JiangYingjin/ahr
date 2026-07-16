@@ -1,13 +1,12 @@
 """工具执行引擎 — ToolCall, ToolExecutor, truncate。
 
-执行工具调用、解析工具调用、超限截断。不涉及安全策略（见 runtime/toolkit.py）。
+执行工具调用、解析工具调用、超限截断。审批逻辑委托给 HookPipeline。
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import secrets
 import time
 import traceback
 import uuid
@@ -44,7 +43,9 @@ class ToolExecutor:
         if hook_result.decision == HookDecision.DENY:
             return f"[Denied] {hook_result.detail}"
         if hook_result.decision == HookDecision.ASK:
-            return self._ask_and_wait(call, hook_result)
+            approved, msg = self.hooks.wait_for_decision(hook_result.call_id, call.name, call.args)
+            if not approved:
+                return msg
         return await self._arun(call)
 
     async def _arun(self, call: ToolCall) -> str:
@@ -84,38 +85,6 @@ class ToolExecutor:
             except Exception as e:
                 last_error = f"Attempt {attempt + 1}/{1 + self.max_retries} failed: {e}\n{traceback.format_exc()[:500]}"
         return f"Error: {last_error}"
-
-    def _ask_and_wait(self, call: ToolCall, hook_result: HookResult) -> str:
-        run_dir = self._find_ask_run_dir()
-        pending_dir = Path(run_dir) / "pending"
-        pending_dir.mkdir(parents=True, exist_ok=True)
-        cid = hook_result.call_id or secrets.token_hex(8)
-        (pending_dir / f"{cid}.json").write_text(json.dumps(
-            {"call_id": cid, "tool": call.name, "args": call.args, "ts": time.time()}, ensure_ascii=False))
-        decision_file = pending_dir / f"{cid}.decision"
-        deadline = time.time() + 300
-        while time.time() < deadline:
-            if decision_file.exists():
-                decision = json.loads(decision_file.read_text())
-                decision_file.unlink()
-                if decision.get("decision") == "reject":
-                    return f"[Rejected] {decision.get('feedback', 'rejected')}"
-                return self._run(call)
-            time.sleep(1)
-        return "[Timeout] Approval timed out (300s)"
-
-    def _find_ask_run_dir(self) -> str:
-        for h in getattr(self.hooks, '_hooks', []):
-            if hasattr(h, 'run_dir') and h.run_dir:
-                return h.run_dir
-        default = str(settings.log_dir)
-        try:
-            dirs = sorted(Path(default).iterdir(), reverse=True)
-            if dirs:
-                return str(dirs[0])
-        except Exception:
-            pass
-        return default
 
     def to_tool_messages(self, message: AssistantMessage) -> list[ToolMessage]:
         return [ToolMessage(content=asyncio.run(self.aexecute(c)), tool_call_id=c.id, name=c.name)

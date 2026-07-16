@@ -1,6 +1,11 @@
 """安全钩子系统 — HookPipeline, 内置钩子, HookDecision。
 
-不涉及工具执行逻辑（见 runtime/core/executor.py）。
+决策流：
+  1. run_before() → ALLOW | DENY | ASK
+  2. ASK 时调用方调 wait_for_decision() → 阻塞等待人工审批
+  3. 审批通过后调用方自行执行工具
+
+审批实现（AskModeHook）通过文件系统：write pending.json → poll .decision。
 """
 
 from __future__ import annotations
@@ -108,14 +113,50 @@ class PlanModeHook(ToolHook):
 
 
 class AskModeHook(ToolHook):
+    """ASK 模式钩子：写操作通过文件系统等待人工审批。"""
+
     def __init__(self, enabled: bool = False, run_dir: str = "") -> None:
         self.enabled: bool = enabled
         self.run_dir: str = run_dir
+        self._pending: dict[str, Path] = {}
 
     def before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
         if not self.enabled or tool_name in READ_ONLY_TOOLS:
             return HookResult(HookDecision.ALLOW)
         return HookResult(HookDecision.ASK, call_id=secrets.token_hex(8), detail=f"needs approval: {tool_name}")
+
+    def wait_for_decision(self, call_id: str, tool_name: str, args: dict[str, Any],
+                          timeout: float = 300.0) -> tuple[bool, str]:
+        """写入审批请求并阻塞等待结果。返回 (approved, result_or_error)。"""
+        run_dir = self._find_ask_run_dir()
+        pending_dir = Path(run_dir) / "pending"
+        pending_dir.mkdir(parents=True, exist_ok=True)
+        (pending_dir / f"{call_id}.json").write_text(json.dumps(
+            {"call_id": call_id, "tool": tool_name, "args": args, "ts": time.time()}, ensure_ascii=False))
+        decision_file = pending_dir / f"{call_id}.decision"
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if decision_file.exists():
+                decision = json.loads(decision_file.read_text())
+                decision_file.unlink()
+                if decision.get("decision") == "reject":
+                    return False, f"[Rejected] {decision.get('feedback', 'rejected')}"
+                return True, ""
+            time.sleep(1)
+        return False, "[Timeout] Approval timed out (300s)"
+
+    def _find_ask_run_dir(self) -> Path:
+        if self.run_dir:
+            return Path(self.run_dir)
+        from runtime.settings import settings
+        default = settings.log_dir
+        try:
+            dirs = sorted(default.iterdir(), reverse=True)
+            if dirs:
+                return dirs[0]
+        except Exception:
+            pass
+        return default
 
 
 class HookPipeline:
@@ -133,6 +174,14 @@ class HookPipeline:
             if result.decision in (HookDecision.DENY, HookDecision.ASK):
                 return result
         return HookResult(HookDecision.ALLOW)
+
+    def wait_for_decision(self, call_id: str, tool_name: str, args: dict[str, Any],
+                          timeout: float = 300.0) -> tuple[bool, str]:
+        """委派给返回 ASK 的钩子进行审批。"""
+        for hook in self._hooks:
+            if isinstance(hook, AskModeHook) and hook.enabled:
+                return hook.wait_for_decision(call_id, tool_name, args, timeout)
+        return True, ""
 
 
 __all__ = [
