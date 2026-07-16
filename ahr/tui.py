@@ -106,14 +106,9 @@ def _run_interactive(agent, task: str, thread_id: str):
     in_reasoning = False
     response_text = ""
 
-    # Save cursor position before any output
-    console.file.write("\0337")
-    console.file.flush()
-
     def _final_render():
         if response_text.strip():
-            console.file.write("\0338\033[J")
-            console.file.flush()
+            console.print()
             console.print(Markdown(response_text))
 
     async def _stream():
