@@ -14,7 +14,6 @@ from pathlib import Path
 
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Prompt
 
 from runtime.factory import build_runtime
 from runtime.settings import settings
@@ -52,7 +51,7 @@ def repl():
 
     while True:
         try:
-            line = Prompt.ask("[bold]>[/bold]").strip()
+            line = console.input("[bold]>[/bold] ").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("\nGoodbye!")
             break
