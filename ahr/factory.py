@@ -21,10 +21,9 @@ from runtime.tools.builtin.code_exec import run_bash
 from runtime.tools.builtin.web_search import web_search, web_fetch
 from runtime.tools.mcp_client import (
     MCPClientManager,
-    resolve_mcp_config,
-    register_servers,
     ToolCallable,
 )
+from runtime.tools.mcp_config import resolve_mcp_config, register_servers
 from ahr.config import resolve_agents_paths, resolve_skills_dirs
 
 CACHE_DIR = Path(os.environ.get("AHR_CACHE_DIR", str(Path.home() / ".cache" / "ahr")))
