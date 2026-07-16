@@ -10,7 +10,7 @@ from typing import Optional
 from runtime.core.agent import Agent
 from runtime.factory import build_runtime
 from runtime.events.runs import run_session, resume_session
-from runtime.events.store import RunResult, new_run_dir, write_meta
+from runtime.events.store import RunResult, new_run_dir
 
 
 class _Tee:
@@ -59,10 +59,6 @@ class AgentRunner:
         run_dir = new_run_dir()
         p = Process(target=_bg_worker, args=(task, str(run_dir), self.mode))
         p.start()
-        write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""),
-                              "pid": p.pid, "events": 0, "prompt_tokens": 0,
-                              "completion_tokens": 0, "cache_read_tokens": 0,
-                              "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
         print(f"[background] PID: {p.pid}")
         print(f"  run:   {run_dir}")
         print(f"  log:   {run_dir / 'run.log'}")
