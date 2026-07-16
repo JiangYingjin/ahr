@@ -1,19 +1,13 @@
 """ahr run — CLI 执行入口。"""
 from __future__ import annotations
 
+import os
 from argparse import Namespace
-from multiprocessing import Process
 from pathlib import Path
 
 from runtime.factory import build_runtime
 from runtime.events.runs import run_session, resume_session, fork_session
 from runtime.events.store import new_run_dir, find_events, resolve_run_dir
-
-
-def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:
-    from runtime.factory import build_runtime
-    from runtime.events.runs import run_session
-    run_session(build_runtime(mode=mode), task, Path(run_dir_str), verbose=False, log_file=True)
 
 
 def cmd_run(args: Namespace):
@@ -32,8 +26,10 @@ def cmd_run(args: Namespace):
         return
     if args.bg:
         run_dir = new_run_dir()
-        p = Process(target=_bg_worker, args=(args.task, str(run_dir), mode))
-        p.start()
-        print(f"[background] PID: {p.pid}")
+        pid = os.fork()
+        if pid == 0:
+            run_session(build_runtime(mode=mode), args.task, run_dir, verbose=False, log_file=True)
+            os._exit(0)
+        print(f"[background] PID: {pid}")
         return
     run_session(runtime, args.task, verbose=True, log_file=True)
