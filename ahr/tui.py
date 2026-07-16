@@ -23,7 +23,7 @@ console = Console()
 CONFIG_PATH: Path = settings.config_path
 
 BANNER = Panel.fit(
-    "AHR  Agent Harness Runtime  —  REPL",
+    "AHR (Agent Harness Runtime)  REPL",
     subtitle="/help for commands",
 )
 
