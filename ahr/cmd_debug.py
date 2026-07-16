@@ -8,8 +8,7 @@ from argparse import Namespace
 from pathlib import Path
 
 from ahr.factory import build_runtime
-from runtime.tools.mcp_client import MCPClientManager
-from runtime.tools.mcp_config import resolve_mcp_config, register_servers
+from runtime.tools.mcp import MCPClientManager, resolve_mcp_config, register_servers
 
 CONFIG_DIR = Path.home() / ".config" / "ahr"
 

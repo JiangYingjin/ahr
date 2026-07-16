@@ -16,14 +16,12 @@ ServerConfig = dict[str, Any]
 
 
 def resolve_mcp_config(cfg_path: str | None = None) -> dict[str, ServerConfig] | None:
-    """解析 MCP 配置文件，返回 {server_name: config} 或 None。"""
     path: str | None = cfg_path or os.environ.get("MCP_CONFIG_PATH")
     if not path:
         path = str(MCP_CONFIG_PATH)
     config_file = Path(path)
     if not config_file.exists():
         return None
-
     try:
         cfg = json.loads(config_file.read_text())
         servers = cfg.get("mcp", cfg)
@@ -36,19 +34,12 @@ def resolve_mcp_config(cfg_path: str | None = None) -> dict[str, ServerConfig] |
 
 
 def register_servers(manager: Any, servers: dict[str, ServerConfig]) -> None:
-    """将配置的服务器注册到 Manager。"""
     for name, opts in servers.items():
         if opts.get("type") == "stdio":
-            manager.add_server(
-                name,
-                transport="stdio",
-                command=opts.get("command", ""),
-                args=opts.get("args", []),
-            )
+            manager.add_server(name, transport="stdio",
+                               command=opts.get("command", ""),
+                               args=opts.get("args", []))
         else:
-            manager.add_server(
-                name,
-                transport="http",
-                url=opts.get("url", ""),
-                api_key=opts.get("api_key", ""),
-            )
+            manager.add_server(name, transport="http",
+                               url=opts.get("url", ""),
+                               api_key=opts.get("api_key", ""))
