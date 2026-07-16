@@ -22,6 +22,13 @@ def find_events(run_dir: Path) -> Path:
     return run_dir / "events.jsonl" if run_dir.is_dir() else run_dir
 
 
+def resolve_run_dir(path_or_id: str) -> Path | None:
+    p = Path(path_or_id)
+    if not p.exists():
+        p = LOG_DIR / path_or_id
+    return p if p.exists() else None
+
+
 def count_lines(path: Path) -> int:
     if not path.exists():
         return 0
