@@ -1,7 +1,6 @@
 """ahr run / resume — CLI 执行入口。"""
 from __future__ import annotations
 
-import os
 import sys
 from argparse import Namespace
 from multiprocessing import Process
@@ -32,11 +31,6 @@ class _Tee:
 def _run_foreground(runtime, task: str, run_dir: Optional[Path] = None) -> RunResult:
     if run_dir is None:
         run_dir = new_run_dir()
-    print(f"  run:   {run_dir.name}", file=sys.__stdout__)
-    print(f"  pid:   {os.getpid()}", file=sys.__stdout__)
-    print(f"  jsonl: {run_dir / 'events.jsonl'}", file=sys.__stdout__)
-    print(f"  log:   {run_dir / 'run.log'}", file=sys.__stdout__)
-    print(file=sys.__stdout__)
     tee = _Tee(run_dir / "run.log")
     old = sys.stdout
     sys.stdout = tee

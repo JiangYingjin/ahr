@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from pathlib import Path
 from typing import Optional
 
@@ -25,6 +26,12 @@ def run_session(
     if run_dir is None:
         run_dir = new_run_dir()
     events_path: Path = run_dir / "events.jsonl"
+
+    print(f"  run:   {run_dir.name}")
+    print(f"  pid:   {os.getpid()}")
+    print(f"  jsonl: {events_path}")
+    print(f"  log:   {run_dir / 'run.log'}")
+    print()
 
     model_name: str = runtime.llm.model_name
     write_meta(run_dir, {"run_id": run_dir.name, "model": model_name,
