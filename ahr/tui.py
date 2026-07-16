@@ -102,37 +102,27 @@ def repl():
 def _run_interactive(agent, task: str, thread_id: str):
     in_reasoning = False
     response_text = ""
-    raw_lines = 0
 
-    def _md_lines(text: str) -> int:
-        if not text.strip():
-            return 0
-        with console.capture() as cap:
-            console.print(Markdown(text))
-        r = cap.get().rstrip("\n")
-        return r.count("\n") + 1 if r else 0
+    # Save cursor position before any output
+    console.file.write("\0337")
+    console.file.flush()
 
-    def _rerender():
-        nonlocal raw_lines
-        if not response_text.strip():
-            return
-        new_lines = _md_lines(response_text)
-        console.print(f"\033[{raw_lines}A\033[J", end="")
-        console.print(Markdown(response_text))
-        raw_lines = new_lines
+    def _final_render():
+        if response_text.strip():
+            console.file.write("\0338\033[J")
+            console.file.flush()
+            console.print(Markdown(response_text))
+        console.print()
 
     async def _stream():
-        nonlocal in_reasoning, response_text, raw_lines
+        nonlocal in_reasoning, response_text
         async for event_type, data in agent.astream_events(task, thread_id):
             if event_type == "token":
                 if in_reasoning:
                     console.print("\n")
-                    raw_lines += 1
                     in_reasoning = False
                 response_text += data[0]
                 console.print(data[0], end="", highlight=False)
-                if "\n" in data[0]:
-                    _rerender()
 
             elif event_type == "reasoning":
                 if not in_reasoning:
@@ -142,24 +132,24 @@ def _run_interactive(agent, task: str, thread_id: str):
             elif event_type == "tool_start":
                 if in_reasoning:
                     console.print("\n")
-                    raw_lines += 1
                     in_reasoning = False
                 name, targs = data[0], data[1]
                 args_str = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
-                raw_lines += 2
                 console.print(f"\n\n[cyan]-> {name}({args_str})[/cyan]")
 
             elif event_type == "tool_result":
                 tool_name, content = data[0], data[1]
-                raw_lines += 1
                 console.print(f"\n[green]<- {tool_name}[/green]")
                 for line in str(content)[:200].splitlines():
-                    raw_lines += 1
                     console.print(f"     {line}")
 
             elif event_type in ("step_done", "done"):
-                raw_lines += 1
-                _rerender()
+                _final_render()
                 break
 
-    asyncio.run(_stream())
+    try:
+        asyncio.run(_stream())
+    except Exception:
+        console.file.write("\0338\033[J")
+        console.file.flush()
+        raise
