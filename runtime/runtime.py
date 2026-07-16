@@ -67,12 +67,12 @@ class Runtime:
 
     # ── 公共方法 ─────────────────────────────────────
 
-    async def run(self, task: str) -> AgentResult:
+    async def run(self, task: str, thread_id: str = "default") -> AgentResult:
         """简化入口：执行任务并返回 AgentResult（等待完成）。"""
         agent: AgentRuntime = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")
-        return await agent.ainvoke(task)
+        return await agent.ainvoke(task, thread_id)
 
     def stream(
         self,
