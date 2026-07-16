@@ -25,7 +25,7 @@ class TestEventInvariants:
         run_dir, events = run_with_mock("test", [{"content": "ok", "tool_calls": []}])
         done = [e for e in events if e["type"] == "step_done"]
         assert len(done) == 1
-        assert "events" in done[0] and "tool_calls" in done[0]
+        assert "tool_calls" in done[0]
 
 
 class TestMetaConsistency:

@@ -14,7 +14,7 @@ from runtime.core.agent import Agent
 from runtime.events.schema import SessionInit, UserMessage
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from runtime.events.store import (
-    RunResult, aggregate_usage, count_lines,
+    RunResult, aggregate_usage,
     find_events, new_run_dir, read_meta, write_meta, write_status,
 )
 
@@ -65,7 +65,7 @@ def run_session(
 
     model_name: str = runtime.llm.model_name
     write_meta(run_dir, {"run_id": run_dir.name, "model": model_name,
-                          "events": 0, "prompt_tokens": 0, "completion_tokens": 0,
+                          "steps": 0, "prompt_tokens": 0, "completion_tokens": 0,
                           "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
 
     with EventRecorder(str(events_path), flush_interval=5) as rec:
@@ -78,10 +78,10 @@ def run_session(
 
     meta.update(aggregate_usage(events_path))
     write_status(run_dir, "done", meta)
-    ev = meta["events"]
+    st = meta["steps"]
     if verbose:
-        print(f"  done:  {ev} events recorded")
-    return RunResult(run_dir=run_dir, events=ev,
+        print(f"  done:  {st} steps, {meta['tool_calls']} tool calls")
+    return RunResult(run_dir=run_dir, steps=st,
                      tool_calls=meta["tool_calls"], status="done", meta=meta)
 
 
@@ -133,15 +133,14 @@ def resume_session(
             _, meta = asyncio.run(rt.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id="main"))
 
         rec.flush()
-        actual = count_lines(events_path)
         usage = aggregate_usage(events_path)
-        write_status(run_dir, "done", {"events": actual, "tool_calls": usage["tool_calls"],
+        write_status(run_dir, "done", {"steps": usage["steps"], "tool_calls": usage["tool_calls"],
                        "prompt_tokens": usage["prompt_tokens"],
                        "completion_tokens": usage["completion_tokens"],
                        "cache_rate": usage["cache_rate"], "cost": usage["cost"]})
         if verbose:
-            print(f"  +{actual} events -> {events_path}")
-        return RunResult(run_dir=run_dir, events=actual, tool_calls=usage["tool_calls"], status="done", meta=meta)
+            print(f"  +{usage['steps']} steps, {usage['tool_calls']} tool calls")
+        return RunResult(run_dir=run_dir, steps=usage["steps"], tool_calls=usage["tool_calls"], status="done", meta=meta)
     finally:
         if log_file:
             sys.stdout = old
@@ -189,12 +188,12 @@ def fork_session(
             rec.record(UserMessage(content=task))
             _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
 
-        actual = count_lines(new_events)
-        write_status(new_dir, "done", {"events": actual})
+        usage = aggregate_usage(new_events)
+        write_status(new_dir, "done", {"steps": usage["steps"]})
         if verbose:
             print(f"  fork {source_path.name}@{at} -> {new_dir.name} ({copied} events copied)")
-            print(f"  {actual} events -> {new_events}")
-        return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)
+            print(f"  {usage['steps']} steps, {usage['tool_calls']} tool calls")
+        return RunResult(run_dir=new_dir, steps=usage["steps"], tool_calls=usage["tool_calls"], status="done", meta=usage)
     finally:
         if log_file:
             sys.stdout = old

@@ -114,10 +114,10 @@ def assert_meta_matches_events(events_path, meta_path):
     actual["cache_rate"] = round(crt / pt, 4) if pt > 0 else 0
     actual["cost"] = round(actual["cost"], 6)
 
-    operational = sum(1 for e in events if e.get("type") in ("llm_response", "tool_result"))
+    step_count = sum(1 for e in events if e.get("type") == "step_done")
     errors = []
-    if meta.get("events", 0) != operational:
-        errors.append(f"events: meta={meta.get('events')} operational={operational}")
+    if meta.get("steps", 0) != step_count:
+        errors.append(f"steps: meta={meta.get('steps')} actual={step_count}")
     if meta.get("tool_calls", 0) != actual["tool_calls"]:
         errors.append(f"tool_calls: meta={meta.get('tool_calls')} actual={actual['tool_calls']}")
     for k in ("prompt_tokens", "completion_tokens", "cache_read_tokens", "input_tokens"):
@@ -166,7 +166,7 @@ def assert_cross_validate(events: list[dict], meta: dict):
     ad_total = {}
     for e in events:
         if e["type"] == "step_done":
-            for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens", "cost", "tool_calls", "events"):
+            for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens", "cost", "tool_calls"):
                 ad_total[k] = ad_total.get(k, 0) + (e.get(k, 0) or 0)
 
     for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens"):
@@ -188,7 +188,7 @@ def assert_cross_validate(events: list[dict], meta: dict):
 def assert_meta_present(meta_path):
     with open(meta_path) as f:
         meta = json.load(f)
-    required = ["events", "tool_calls", "prompt_tokens", "completion_tokens",
+    required = ["steps", "tool_calls", "prompt_tokens", "completion_tokens",
                 "cache_read_tokens", "input_tokens", "cache_rate", "cost",
                 "total_duration_ms", "status", "run_id", "created_at"]
     missing = [k for k in required if k not in meta]
@@ -200,9 +200,9 @@ def assert_meta_matches_resume_run(events_path, meta_path):
     assert_meta_matches_events(events_path, meta_path)
     with open(meta_path) as f:
         meta = json.load(f)
-    total = sum(1 for _ in open(events_path) if _.strip())
-    if meta.get("events", 0) != total:
-        raise AssertionError(f"[meta] resume events mismatch: meta={meta.get('events')} jsonl={total}")
+    step_count = sum(1 for line in open(events_path) if line.strip() and json.loads(line).get("type") == "step_done")
+    if meta.get("steps", 0) != step_count:
+        raise AssertionError(f"[meta] resume steps mismatch: meta={meta.get('steps')} jsonl_step_count={step_count}")
 
 
 # ── Test helpers ──────────────────────────────────────────
@@ -247,7 +247,7 @@ def make_session_events(
     tool_results: list[dict] | None = None,
     step_done: bool = True,
 ) -> list[dict]:
-    events, seq = [], [0]
+    events, seq, tool_call_count = [], [0], [0]
 
     def ns():
         seq[0] += 1
@@ -267,14 +267,16 @@ def make_session_events(
             events.append({"type": "tool_result", "thread_id": "main", "seq": ns(),
                            "tool": tc["name"], "tool_call_id": tc.get("id", ""),
                            "content": tc.get("_result", ""), "success": True, "ts": ts, "event_version": 1})
+            tool_call_count[0] += 1
     for tr in (tool_results or []):
         events.append({"type": "tool_result", "thread_id": "main", "seq": ns(),
                        "tool": tr.get("tool", ""), "tool_call_id": tr.get("tool_call_id", ""),
                        "content": tr.get("content", ""), "success": tr.get("success", True),
                        "ts": ts, "event_version": 1})
+        tool_call_count[0] += 1
     if step_done:
         events.append({"type": "step_done", "thread_id": "main", "seq": ns(),
-                       "events": seq[0], "tool_calls": seq[0] // 3, "total_tokens": 100,
+                       "tool_calls": tool_call_count[0], "total_tokens": 100,
                        "ts": ts, "event_version": 1})
     return events
 

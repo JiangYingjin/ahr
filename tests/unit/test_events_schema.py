@@ -44,9 +44,9 @@ class TestEventSchema:
         assert d["success"] is True
 
     def test_step_done_fields(self):
-        e = StepDone(events=5, tool_calls=3, total_tokens=1000)
+        e = StepDone(tool_calls=3, total_tokens=1000)
         d = e.to_dict()
-        assert d["events"] == 5
+        assert "events" not in d, "events field removed, use steps+tool_calls"
         assert d["tool_calls"] == 3
         assert d["total_tokens"] == 1000
 

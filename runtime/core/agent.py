@@ -80,8 +80,7 @@ class Agent:
         tool_args: dict[str, str] = {}
         in_reasoning: bool = False
         stream_started: bool = False
-        event_count: int = 0
-        meta: dict = {"events": 0, "tool_calls": 0, "last_output": "",
+        meta: dict = {"tool_calls": 0, "last_output": "",
                 "prompt_tokens": 0,
                 "completion_tokens": 0, "cache_read_tokens": 0,
                 "input_tokens": 0, "cache_rate": 0, "cost": 0,
@@ -137,7 +136,6 @@ class Agent:
                     sink.record(ToolResult(content=str(content), tool=tool_name,
                                            tool_call_id=call_id, success=not str(content).startswith("Error"),
                                            duration_ms=dur))
-                    event_count += 1
                 meta["tool_calls"] += 1
 
             elif event_type == "llm_response":
@@ -162,17 +160,15 @@ class Agent:
                         cache_rate=d.get("cache_rate", 0.0),
                         cost=d.get("cost", 0.0),
                     ))
-                    event_count += 1
                     if d.get("tool_calls"):
                         sink.flush()
-                meta["events"] = event_count
 
             elif event_type == "step_done":
                 meta["last_output"], _state = data
                 if sink:
                     u: dict = meta
                     sink.record(StepDone(
-                        thread_id=thread_id, events=meta["events"],
+                        thread_id=thread_id,
                         tool_calls=meta["tool_calls"],
                         total_tokens=u.get("prompt_tokens", 0) + u.get("completion_tokens", 0),
                         prompt_tokens=u.get("prompt_tokens", 0),
