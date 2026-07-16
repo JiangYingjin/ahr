@@ -13,6 +13,8 @@ from runtime.core.types import AssistantMessageChunk, BaseMessage
 
 
 class MockLLMClient:
+    model_name: str = "mock"
+
     def __init__(self, responses: list[dict[str, Any]]) -> None:
         self._responses: list[dict[str, Any]] = responses
         self._idx: int = 0

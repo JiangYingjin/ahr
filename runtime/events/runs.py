@@ -26,7 +26,7 @@ def run_session(
         run_dir = new_run_dir()
     events_path: Path = run_dir / "events.jsonl"
 
-    model_name: str = getattr(runtime.llm, "model_name", "")
+    model_name: str = runtime.llm.model_name
     write_meta(run_dir, {"run_id": run_dir.name, "model": model_name,
                           "events": 0, "prompt_tokens": 0, "completion_tokens": 0,
                           "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
