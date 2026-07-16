@@ -40,12 +40,11 @@ def _run_foreground(runtime, task: str, run_dir: Optional[Path] = None) -> RunRe
         sys.stdout = old
 
 
-def _run_background(task: str, mode: str) -> RunResult:
+def _run_background(task: str, mode: str) -> None:
     run_dir = new_run_dir()
     p = Process(target=_bg_worker, args=(task, str(run_dir), mode))
     p.start()
     print(f"[background] PID: {p.pid}")
-    return RunResult(run_dir=run_dir, status="bg")
 
 
 def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:
