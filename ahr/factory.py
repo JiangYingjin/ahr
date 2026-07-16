@@ -5,9 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sys
 from pathlib import Path
-from typing import Optional
+from typing import Any
 
 from runtime.core.agent import Agent, AgentConfig
 from runtime.core.llm import get_llm
@@ -20,9 +19,13 @@ from runtime.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHoo
 from runtime.tools.builtin.file_ops import read_file, write_file, list_directory, edit_file
 from runtime.tools.builtin.code_exec import run_bash
 from runtime.tools.builtin.web_search import web_search, web_fetch
-from runtime.tools.mcp_client import MCPClientManager
+from runtime.tools.mcp_client import (
+    MCPClientManager,
+    resolve_mcp_config,
+    register_servers,
+    ToolCallable,
+)
 from ahr.config import resolve_agents_paths, resolve_skills_dirs
-
 
 CACHE_DIR = Path(os.environ.get("AHR_CACHE_DIR", str(Path.home() / ".cache" / "ahr")))
 
@@ -30,16 +33,23 @@ CACHE_DIR = Path(os.environ.get("AHR_CACHE_DIR", str(Path.home() / ".cache" / "a
 # ── 工具过滤 ──────────────────────────────────────────────
 
 
-def _filter_tools(tools: list) -> list:
-    disabled = []
+def _load_disabled_tool_names() -> set[str]:
+    disabled: set[str] = set()
     config_path = Path.home() / ".config" / "ahr" / "config.json"
     if config_path.exists():
         try:
-            disabled = json.loads(config_path.read_text()).get("disabled_tools", [])
-        except (json.JSONDecodeError, OSError):
+            items = json.loads(config_path.read_text()).get("disabled_tools", [])
+            disabled.update(items)
+        except Exception:
             pass
-    env_disabled = os.environ.get("AHR_DISABLE_TOOLS", "").split(",")
-    disabled.extend(d.strip() for d in env_disabled if d.strip())
+    env = os.environ.get("AHR_DISABLE_TOOLS", "")
+    if env:
+        disabled.update(t.strip() for t in env.split(",") if t.strip())
+    return disabled
+
+
+def _filter_tools(tools: list) -> list:
+    disabled = _load_disabled_tool_names()
     return [t for t in tools if t.name not in disabled] if disabled else tools
 
 
@@ -60,51 +70,35 @@ def _build_hooks(mode: str = "yolo") -> HookPipeline:
 # ── MCP 工具发现 ──────────────────────────────────────────
 
 
-def _discover_mcp_tools(cfg_path: Optional[str] = None) -> list:
-    path = cfg_path or (
-        os.environ.get("MCP_CONFIG_PATH")
-        or next((p for p in [str(Path.home() / ".config" / "ahr" / "mcp.json"), "mcp-config.json"] if Path(p).exists()), None)
-    )
-    if not path or not Path(path).exists():
-        return []
-
-    try:
-        cfg = json.loads(open(path).read())
-        servers = cfg.get("mcp", cfg)
-        if not servers:
-            return []
-    except (json.JSONDecodeError, OSError):
+def _discover_mcp_tools() -> list:
+    servers = resolve_mcp_config()
+    if not servers:
         return []
 
     mcp = MCPClientManager()
-    for name, opts in servers.items():
-        if opts.get("type") == "stdio":
-            mcp.add_server(name, transport="stdio", command=opts["command"], args=opts.get("args", []))
-        else:
-            mcp.add_server(name, transport="http", url=opts.get("url", ""), api_key=opts.get("api_key", ""))
+    register_servers(mcp, servers)
 
     # 从磁盘缓存加载（不阻塞启动）
     schemas = mcp.get_cached_tools()
 
-    # 后台异步并发连接 + 发现 + 更新缓存
+    # 后台异步连接 + 发现 + 更新缓存
     mcp.background_sync()
 
-    tools = []
-    for s in schemas:
-        def _make_fn(mc, mcp_name):
-            def _call(**kwargs):
-                return asyncio.run(mc.call_tool(mcp_name, kwargs))
-            _call.__name__ = mcp_name
-            return _call
-        fn = _make_fn(mcp, s.name)
-        fn.__doc__ = s.description or s.name
-        tools.append(tool_from_info({
-            "name": s.name,
-            "description": s.description or s.name,
-            "args_schema": s.input_schema if isinstance(s.input_schema, dict) else {"type": "object", "properties": {}},
-            "func": fn,
-        }))
-    return tools
+    return [_wrap_mcp_tool(mcp, s) for s in schemas]
+
+
+def _wrap_mcp_tool(mcp: MCPClientManager, schema: Any) -> Any:
+    callable_obj = ToolCallable(mcp, schema.name, schema.description or schema.name)
+    return tool_from_info({
+        "name": schema.name,
+        "description": schema.description or schema.name,
+        "args_schema": (
+            schema.input_schema
+            if isinstance(schema.input_schema, dict)
+            else {"type": "object", "properties": {}}
+        ),
+        "func": callable_obj,
+    })
 
 
 # ── System Prompt 构建 ──────────────────────────────────
@@ -130,9 +124,17 @@ def _build_system_prompt() -> str:
 # ── Agent 构建 ────────────────────────────────────────────
 
 
-def _build_agent(mode: str, llm_override=None) -> Agent:
-    tools = _filter_tools([read_file, write_file, list_directory, edit_file, run_bash, web_search, web_fetch])
+def _build_tool_list(mode: str) -> list:
+    tools: list[Any] = [
+        read_file, write_file, list_directory, edit_file,
+        run_bash, web_search, web_fetch,
+    ]
     tools.extend(_discover_mcp_tools())
+    return _filter_tools(tools)
+
+
+def _build_agent(mode: str, llm_override=None) -> Agent:
+    tools = _build_tool_list(mode)
     hooks = _build_hooks(mode)
     llm = llm_override or get_llm()
     skills: list[Any] = discover_skills(resolve_skills_dirs())
