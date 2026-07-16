@@ -113,7 +113,6 @@ def _run_interactive(agent, task: str, thread_id: str):
 
             elif event_type == "reasoning":
                 if not in_reasoning:
-                    console.print("[dim]...[/dim] ", end="", highlight=False)
                     in_reasoning = True
                 console.print(f"[dim]{data}[/dim]", end="", highlight=False)
 
