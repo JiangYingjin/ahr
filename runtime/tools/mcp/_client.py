@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from runtime import AHR_CACHE_DIR
 from runtime.tools.mcp._models import MCPToolSchema, MCPServerInfo, MCP_CACHE_TTL
 
 log = logging.getLogger(__name__)
@@ -20,7 +21,7 @@ class ToolSchemaCache:
     """TTL 文件缓存，存储 MCP 工具模式。避免启动时重复 HTTP 往返。"""
 
     def __init__(self, name: str) -> None:
-        self._file: Path = Path.home() / ".cache" / "ahr" / f"mcp_{name}_tools.json"
+        self._file: Path = AHR_CACHE_DIR / f"mcp_{name}_tools.json"
 
     def load(self) -> list[MCPToolSchema] | None:
         try:

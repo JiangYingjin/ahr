@@ -1,4 +1,9 @@
 """Agent Harness Runtime — standalone Agent engine."""
+
+from pathlib import Path
+
+AHR_CACHE_DIR: Path = Path.home() / ".cache" / "ahr"
+
 from runtime.core.agent import Agent
 from runtime.core.types import AgentResult
 from runtime.core.llm import LLMClient, get_llm

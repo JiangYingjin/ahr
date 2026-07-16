@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from runtime import AHR_CACHE_DIR
 from runtime.core.agent import Agent
 from runtime.core.llm import get_llm
 from runtime.tools.builtin.task import make_task_tool
@@ -17,7 +18,7 @@ from runtime.tools import read_file, write_file, list_directory, edit_file, run_
 from runtime.tools.mcp import MCPClientManager
 from ahr.config import resolve_agents_paths, resolve_skills_dirs
 
-CACHE_DIR = Path(os.environ.get("AHR_CACHE_DIR", str(Path.home() / ".cache" / "ahr")))
+CACHE_DIR = Path(os.environ.get("AHR_CACHE_DIR", str(AHR_CACHE_DIR)))
 
 
 # ── 钩子管道 ──────────────────────────────────────────────

@@ -8,6 +8,7 @@ from argparse import Namespace
 from pathlib import Path
 
 from ahr.factory import build_runtime
+from runtime import AHR_CACHE_DIR
 from runtime.tools.mcp import MCPClientManager, resolve_mcp_config, register_servers
 
 CONFIG_DIR = Path.home() / ".config" / "ahr"
@@ -73,7 +74,7 @@ def _dump_tools(label: str, schemas: list):
 
 def _show_cached_or_sync():
     """显示缓存（优先）或同步拉取（缓存过期/不存在时）。"""
-    cache_dir = Path.home() / ".cache" / "ahr"
+    cache_dir = AHR_CACHE_DIR
     cache_files = sorted(cache_dir.glob("mcp_*_tools.json"))
     cached_data = None
 
