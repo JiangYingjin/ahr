@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 from pathlib import Path
 
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
+from rich.prompt import Prompt
 
 from runtime.factory import build_runtime
 from runtime.settings import settings
@@ -55,9 +55,7 @@ def repl():
 
     while True:
         try:
-            console.print("[bold cyan]>[/bold cyan] ", end="")
-            sys.stdout.flush()
-            line = sys.stdin.readline().strip()
+            line = Prompt.ask("[bold cyan]>[/bold cyan]", prompt_suffix=" ").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("\nGoodbye!")
             break
