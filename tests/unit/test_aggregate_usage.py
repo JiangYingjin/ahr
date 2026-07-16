@@ -3,7 +3,8 @@
 
 def test_duration_from_first_last_ts():
     from runtime.events.store import aggregate_usage
-    import json, tempfile
+    import json
+    import tempfile
     from pathlib import Path
 
     events = [

@@ -55,12 +55,12 @@ def make_task_tool(
         _, meta = await sub.recorded_invoke(prompt, sink=ws or NullEventSink(), thread_id=worker_id, quiet=True)
 
         lines: list[str] = [f"<task state=\"{'completed' if not meta.get('errors') else 'failed'}\">"]
-        lines.append(f"  <task_result>")
+        lines.append("  <task_result>")
         lines.append(f"  {meta.get('last_output', '')}")
-        lines.append(f"  </task_result>")
+        lines.append("  </task_result>")
         tool_log: list = meta.get("tool_log", [])
         if tool_log:
-            lines.append(f"  <log>")
+            lines.append("  <log>")
             for entry in tool_log:
                 name = entry.get("name", "?")
                 args = entry.get("args", {})
@@ -70,8 +70,8 @@ def make_task_tool(
                 lines.append(f"    [{entry.get('seq', '?')}] {status} {name}({', '.join(f'{k}={v!r}' for k, v in args.items())})")
                 if preview:
                     lines.append(f"      {preview}")
-            lines.append(f"  </log>")
-        lines.append(f"</task>")
+            lines.append("  </log>")
+        lines.append("</task>")
         return "\n".join(lines)
 
     task._set_sink = lambda s: _sink_ref.__setitem__(0, s)

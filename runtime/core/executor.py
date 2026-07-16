@@ -6,17 +6,15 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 import traceback
 import uuid
 from inspect import iscoroutinefunction
-from pathlib import Path
 from typing import Any
 
 from runtime.core.types import AssistantMessage, ToolInfo, ToolMessage
 from runtime.settings import settings
-from runtime.toolkit import HookPipeline, HookDecision, HookResult
+from runtime.toolkit import HookPipeline, HookDecision
 
 
 class ToolCall:

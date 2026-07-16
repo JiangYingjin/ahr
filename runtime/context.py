@@ -1,68 +1,14 @@
-"""Context management: token budget, sliding/summary windows, tool output truncation."""
+"""Context management: sliding/summary windows, tool output truncation."""
 
 from __future__ import annotations
 
 import asyncio
 import warnings
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from runtime.core.types import BaseMessage, UserMessage, SystemMessage
 from runtime.core.llm import LLMProtocol
-
-
-# ── Token Budget ──────────────────────────────────────────
-
-
-@dataclass
-class BudgetConfig:
-    max_tokens: int = 128_000
-    reserve_response: int = 4_000
-    max_tool_output: int = 2_000
-    system_prompt_tokens: int = 500
-
-
-@dataclass
-class TruncationConfig:
-    max_tool_output: int = 10_000
-    max_total_tokens: int = 128_000
-
-
-class TokenBudget:
-    def __init__(self, config: BudgetConfig | None = None) -> None:
-        self.config: BudgetConfig = config or BudgetConfig()
-
-    def remaining(self, messages: list[BaseMessage]) -> int:
-        return self.config.max_tokens - self._count(messages) - self.config.reserve_response
-
-    def should_trim(self, messages: list[BaseMessage]) -> bool:
-        return self.remaining(messages) < self.config.max_tokens * 0.2
-
-    def within_budget(self, messages: list[BaseMessage]) -> bool:
-        return self.remaining(messages) > 0
-
-    def truncate_tool_output(self, text: str) -> str:
-        if len(text) > self.config.max_tool_output:
-            return text[: self.config.max_tool_output] + "\n...[truncated]"
-        return text
-
-    def count(self, messages: list[BaseMessage]) -> int:
-        total = self.config.system_prompt_tokens
-        try:
-            import tiktoken
-            enc = tiktoken.get_encoding("cl100k_base")
-            for m in messages:
-                content = m.content if isinstance(m.content, str) else str(m.content)
-                total += len(enc.encode(content))
-        except Exception:
-            for m in messages:
-                content = m.content if isinstance(m.content, str) else str(m.content)
-                total += len(content) // 2 + 50
-        return total
-
-    def _count(self, messages: list[BaseMessage]) -> int:
-        return self.count(messages)
 
 
 # ── Context windows ───────────────────────────────────────
@@ -155,7 +101,6 @@ class ContextManager:
                  keep_last: int = 30, llm: LLMProtocol | None = None) -> None:
         self.max_tokens: int = max_tokens
         self.strategy: str = strategy
-        self.budget: TokenBudget = TokenBudget(BudgetConfig(max_tokens=max_tokens))
         self._sliding: SlidingWindow = SlidingWindow(keep_last=keep_last)
         self._summarize: SummarizeWindow | None = SummarizeWindow(llm=llm) if llm else None
         self._drop_tool: DropToolOutputWindow = DropToolOutputWindow()
@@ -173,15 +118,6 @@ class ContextManager:
         elif strat == "drop_tool_output":
             return self._drop_tool.apply(messages)
         return messages
-
-    def estimate_tokens(self, messages: list[BaseMessage]) -> int:
-        return self.budget.count(messages)
-
-    def should_trim(self, messages: list[BaseMessage]) -> bool:
-        return self.budget.should_trim(messages)
-
-    def truncate_tool_output(self, text: str) -> str:
-        return self.budget.truncate_tool_output(text)
 
 
 # ── System Prompt 组装 ──────────────────────────────────
@@ -215,7 +151,6 @@ def build_system_prompt(
 
 
 __all__ = [
-    "ContextManager", "TokenBudget", "BudgetConfig", "TruncationConfig",
-    "SlidingWindow", "SummarizeWindow", "DropToolOutputWindow",
+    "ContextManager",
     "build_system_prompt",
 ]

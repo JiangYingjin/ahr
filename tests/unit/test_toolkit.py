@@ -132,8 +132,7 @@ class TestToolExecutorEdge:
     def test_hooks_integration(self):
         import asyncio
         from runtime.core.executor import ToolExecutor, ToolCall
-        from runtime.toolkit import HookPipeline, DenyListHook, HookDecision
-        from tests.unit._tools import echo
+        from runtime.toolkit import HookPipeline, DenyListHook
         pipe = HookPipeline()
         pipe.register(DenyListHook())
         exe = ToolExecutor([echo], hooks=pipe)

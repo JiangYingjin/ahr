@@ -1,4 +1,4 @@
-"""Agent — 核心 ReAct 循环，集成 ToolExecutor、Memory、Guardrails。
+"""Agent — 核心 ReAct 循环，集成 ToolExecutor、Memory。
 
 零外部框架依赖。使用 LLMClient 进行 LLM
 调用、自定义消息类型，以及手动异步 ReAct while 循环。
@@ -22,7 +22,7 @@ from runtime.events.protocol import EventSink, NullEventSink
 
 
 class Agent:
-    """Agent 主类：异步 ReAct 循环，集成工具调用、记忆、护栏和沙箱。"""
+    """Agent 主类：异步 ReAct 循环，集成工具调用、记忆和沙箱。"""
 
     def __init__(
         self,
@@ -31,19 +31,24 @@ class Agent:
         system_prompt: str = "You are a helpful AI agent with access to tools.",
         hooks: HookPipeline | None = None,
         context: ContextManager | None = None,
-        guardrails: object = None,
-        event_sink: EventSink | None = None,
+        sink: EventSink | None = None,
     ) -> None:
         self.tools: list = tools
         self.llm: LLMProtocol = llm
         self.tool_executor: ToolExecutor = ToolExecutor(tools, hooks=hooks)
         self.system_prompt: str = system_prompt
         self.context_manager: ContextManager | None = context
-        self.input_validator: object = getattr(guardrails, "input", None) if guardrails else None
-        self.output_validator: object = getattr(guardrails, "output", None) if guardrails else None
-        self._event_sink: EventSink | None = event_sink
+        self._sink: EventSink | None = sink
+        self._task_sink_fn: Any = None
         self._sessions: dict[str, dict] = {}
         self._lock: asyncio.Lock = asyncio.Lock()
+
+    def set_task_sink(self, sink_fn: Any) -> None:
+        """为 task 工具设置事件 sink。替代 ``_inject_sink`` 的全局函数模式。"""
+        self._task_sink_fn = sink_fn
+        for t in self.tools:
+            if hasattr(t, "_set_sink"):
+                t._set_sink(sink_fn)
 
     # ── 异步 invoke（消费 astream_events） ─────────────────────────
 
@@ -67,13 +72,18 @@ class Agent:
         )
 
     async def recorded_invoke(
-        self, task: str, sink: EventSink = NullEventSink(), run_dir: Path | None = None,
+        self, task: str, sink: EventSink | None = None, run_dir: Path | None = None,
         thread_id: str = "default", stop_token: StopToken | None = None,
         quiet: bool = False,
     ) -> tuple[int, dict]:
-        """运行并自动记录事件到 EventRecorder。替换 AgentRunner._record_stream。"""
+        """运行并自动记录事件到 EventSink。
+
+        ``sink`` 参数覆盖构造时的 ``sink``，为 None 则使用构造时的 sink。
+        子 Agent 通过 ``WorkerEventSink`` 将事件写入父 JSONL。
+        """
         from runtime.events.schema import LLMResponse, ToolResult, TurnDone
 
+        active_sink: EventSink = sink if sink is not None else (self._sink or NullEventSink())
         llm_calls: int = 0
         tool_count: int = 0
         tool_ids: dict[str, int] = {}
@@ -132,8 +142,8 @@ class Agent:
                         break
                 for line in str(content)[:200].splitlines():
                     _print(f"     {line}", flush=True)
-                if sink:
-                    sink.record(ToolResult(content=str(content), tool=tool_name,
+                if active_sink:
+                    active_sink.record(ToolResult(content=str(content), tool=tool_name,
                                            tool_call_id=call_id, success=not str(content).startswith("Error"),
                                            duration_ms=dur))
                 meta["tool_calls"] += 1
@@ -148,8 +158,8 @@ class Agent:
                 meta["cache_read_tokens"] += u.get("cache_read_tokens", 0)
                 cd: dict = u.get("cost_details") or {}
                 meta["cost"] += cd.get("upstream_inference_cost", 0) or 0
-                if sink:
-                    sink.record(LLMResponse(
+                if active_sink:
+                    active_sink.record(LLMResponse(
                         content=d.get("content", ""), tool_calls=d.get("tool_calls", []),
                         usage=d.get("usage", {}), model=d.get("model", ""),
                         generation_id=d.get("generation_id", ""),
@@ -161,13 +171,13 @@ class Agent:
                         cost=d.get("cost", 0.0),
                     ))
                     if d.get("tool_calls"):
-                        sink.flush()
+                        active_sink.flush()
 
             elif event_type == "turn_done":
                 meta["last_output"], _state = data
-                if sink:
+                if active_sink:
                     u: dict = meta
-                    sink.record(TurnDone(
+                    active_sink.record(TurnDone(
                         thread_id=thread_id, steps=llm_calls,
                         tool_calls=meta["tool_calls"],
                         total_tokens=u.get("prompt_tokens", 0) + u.get("completion_tokens", 0),
@@ -221,11 +231,6 @@ class Agent:
 
             if self.context_manager:
                 messages = self.context_manager.trim_messages(messages)
-
-            if self.input_validator and self._check_input_blocked(messages, state):
-                self._sessions[thread_id] = {"messages": messages, "state": state}
-                yield "turn_done", ("", state)
-                break
 
             is_last_step: bool = _step >= max_steps
             llm: LLMProtocol = self.llm.with_tools(self.tool_executor._tools.values())
@@ -320,17 +325,6 @@ class Agent:
             if tc_list:
                 response.tool_calls = tc_list
 
-            if self.output_validator and not tc_list:
-                valid: bool
-                msg: str
-                valid, msg = self.output_validator.validate(response.content)
-                if not valid:
-                    messages.append(AssistantMessage(content=f"[Output blocked] {msg}"))
-                    state["errors"] = state["errors"] + [msg]
-                    self._sessions[thread_id] = {"messages": messages, "state": state}
-                    yield "turn_done", (current_text, state)
-                    break
-
             messages.append(response)
 
             if not tc_list:
@@ -385,19 +379,6 @@ class Agent:
                 "tool_results": [], "errors": [], "_usage": {},
             }
             return messages, state
-
-    def _check_input_blocked(self, messages: list[Any], state: dict) -> bool:
-        """检查输入是否被护栏拦截。"""
-        for m in messages:
-            content: str = m.content if isinstance(m.content, str) else ""
-            valid: bool
-            msg: str
-            valid, msg = self.input_validator.validate(content)
-            if not valid:
-                messages.append(AssistantMessage(content=f"[Input blocked] {msg}"))
-                state["errors"] = state["errors"] + [msg]
-                return True
-        return False
 
     def _get_usage_stats(self, llm: LLMProtocol | None = None) -> dict:
         """获取最近的 token 用量和耗时统计。"""

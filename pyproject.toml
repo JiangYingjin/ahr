@@ -8,7 +8,6 @@ dependencies = [
     "httpx",
     "rich",
     "tqdm",
-    "tiktoken",
 ]
 
 [project.scripts]

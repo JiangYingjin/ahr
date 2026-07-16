@@ -5,8 +5,6 @@ from pathlib import Path
 
 from runtime.settings import settings
 
-RUNS_DIR: Path = settings.log_dir
-
 
 def _parse_ids(s: str) -> set[int]:
     return {int(p.strip()) for p in s.split(",") if p.strip().isdigit()}
@@ -20,7 +18,7 @@ def _list_pending(run_dir: Path):
 
 
 def _resolve_run(run_id: str) -> Path | None:
-    run_dir = RUNS_DIR / run_id
+    run_dir = settings.log_dir / run_id
     if not run_dir.exists():
         print(f"  Error: run '{run_id}' not found")
         return None

@@ -5,11 +5,9 @@ from pathlib import Path
 
 from runtime.settings import settings
 
-RUNS_DIR: Path = settings.log_dir
-
 
 def cmd_show(args):
-    run_dir = RUNS_DIR / args.run_id
+    run_dir = settings.log_dir / args.run_id
     if not run_dir.exists():
         print(f"  Error: run '{args.run_id}' not found")
         return

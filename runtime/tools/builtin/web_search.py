@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 import urllib.parse
-from typing import Any
 
 import httpx
 from runtime.core.types import tool

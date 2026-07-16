@@ -1,12 +1,8 @@
 """Tests for Event Sourcing — schema, recorder, reconstruct."""
 
 import json
-import os
-import tempfile
 
 from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, TurnDone
-from runtime.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events, ReconstructedSession
-from runtime.core.types import AssistantMessage, ToolMessage, SystemMessage
 
 
 # ── Schema ──────────────────────────────────────────────────────

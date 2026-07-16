@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 from runtime.core.types import tool
 from runtime.guardrails import is_config_protected

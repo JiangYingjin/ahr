@@ -8,12 +8,10 @@ from pathlib import Path
 
 from runtime.settings import settings
 
-LOG_DIR: Path = settings.log_dir
-
 
 def new_run_dir() -> Path:
     run_id: str = "run_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:21]
-    path: Path = LOG_DIR / run_id
+    path: Path = settings.log_dir / run_id
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -25,17 +23,8 @@ def find_events(run_dir: Path) -> Path:
 def resolve_run_dir(path_or_id: str) -> Path | None:
     p = Path(path_or_id)
     if not p.exists():
-        p = LOG_DIR / path_or_id
+        p = settings.log_dir / path_or_id
     return p if p.exists() else None
-
-
-def count_lines(path: Path) -> int:
-    if not path.exists():
-        return 0
-    try:
-        return sum(1 for line in open(path) if line.strip())
-    except OSError:
-        return 0
 
 
 def write_meta(run_dir: Path, info: dict) -> None:

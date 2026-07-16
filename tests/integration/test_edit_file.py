@@ -1,7 +1,6 @@
 """edit_file tool: exact string replace, uniqueness check, path handling."""
 
 import asyncio
-import pytest
 from runtime.core.executor import ToolExecutor, ToolCall
 from runtime.tools.builtin.file_ops import edit_file
 

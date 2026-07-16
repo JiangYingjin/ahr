@@ -182,7 +182,6 @@ def test_timing_recorded_to_jsonl(tmp_path):
     from runtime.core.mock_llm import MockLLMClient
     from runtime.events.recorder import EventRecorder, load_events
     from runtime.events.schema import LLMResponse
-    from runtime.core.types import AssistantMessage
 
     mock = MockLLMClient([{"content": "Hello", "tool_calls": []}])
     mock._last_timing = {"ttft_ms": 80.0, "total_duration_ms": 500.0, "tps": 30.0, "output_tokens": 12, "total_chars": 5}
@@ -201,8 +200,6 @@ def test_timing_recorded_to_jsonl(tmp_path):
     assert ev.get("duration_ms") == 500.0, f"duration_ms={ev.get('duration_ms')} (预期 500.0)"
 
     # 2. 通过 recorded_invoke 端到端验证
-    from runtime.core.agent import Agent
-    from runtime.core.executor import ToolExecutor
     from runtime.factory import build_runtime
 
     mock2 = MockLLMClient([{"content": "Hi", "tool_calls": []}])

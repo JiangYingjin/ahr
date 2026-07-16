@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional, Protocol, Union, get_type_hints
+from typing import Any, Callable, Protocol, Union, get_type_hints
 import inspect
 import re
 

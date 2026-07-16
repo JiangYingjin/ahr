@@ -15,7 +15,7 @@ import pytest
 
 from tests.framework import (
     assert_event_types, assert_seq_monotonic, assert_no_orphan_tool_results,
-    assert_no_errors, assert_meta_matches_events, assert_meta_present,
+    assert_meta_matches_events, assert_meta_present,
 )
 
 
@@ -70,7 +70,7 @@ def _dump_debug(out: str, events: list[dict] | None, meta: dict | None):
         for i, e in enumerate(tool_rs):
             lines.append(f"  tool_result[{i}]: {e.get('tool')} success={e.get('success')}")
     if meta is not None:
-        lines.append(f"--- META.JSON ---")
+        lines.append("--- META.JSON ---")
         for k, v in sorted(meta.items()):
             lines.append(f"  {k}: {v}")
     print("\n".join(lines), file=sys.stderr)

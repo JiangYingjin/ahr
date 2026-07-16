@@ -1,5 +1,4 @@
 """build_system_prompt: AGENTS.md + skills assembly."""
-from pathlib import Path
 
 from runtime.context import build_system_prompt
 

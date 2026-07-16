@@ -10,7 +10,7 @@ import asyncio
 from pathlib import Path
 
 from runtime.tools.mcp._models import MCPToolSchema, MCPServerInfo
-from runtime.tools.mcp._client import JsonRpcTransport, ToolSchemaCache, MCP_CACHE_TTL
+from runtime.tools.mcp._client import JsonRpcTransport, ToolSchemaCache
 from runtime.tools.mcp._config import resolve_mcp_config
 from runtime.tools.mcp._manager import MCPClientManager
 

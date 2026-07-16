@@ -1,8 +1,8 @@
 """Context Engineering: each unique behavior tested exactly once."""
 
-from unittest.mock import MagicMock, AsyncMock
+from unittest.mock import MagicMock
 from runtime.core.types import AssistantMessage, UserMessage, SystemMessage
-from runtime.context import ContextManager, TokenBudget, BudgetConfig
+from runtime.context import ContextManager
 from runtime.context import SlidingWindow, SummarizeWindow, DropToolOutputWindow
 
 
@@ -23,28 +23,6 @@ class TestContextManager:
         cm = ContextManager(strategy="unknown")
         msgs = [UserMessage(content="hi")]
         assert cm.trim_messages(msgs) == msgs
-
-    def test_estimate_tokens(self):
-        cm = ContextManager()
-        msgs = [UserMessage(content="hello world")]
-        assert cm.estimate_tokens(msgs) > 0
-
-
-class TestTokenBudget:
-    def test_within_budget(self):
-        tb = TokenBudget(BudgetConfig(max_tokens=100000))
-        msgs = [UserMessage(content="short")]
-        assert tb.within_budget(msgs)
-
-    def test_should_trim(self):
-        tb = TokenBudget(BudgetConfig(max_tokens=100))
-        msgs = [UserMessage(content="x" * 500)]
-        assert tb.should_trim(msgs)
-
-    def test_truncate(self):
-        tb = TokenBudget(BudgetConfig(max_tokens=1000))
-        long = "x" * 5000
-        assert len(tb.truncate_tool_output(long)) < 2100
 
 
 class TestSlidingWindow:

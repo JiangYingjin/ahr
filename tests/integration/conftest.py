@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -40,9 +38,9 @@ def mock_llm_with_tool():
 
 
 @pytest.fixture
-def runner() -> Agent:
-    """Runtime instance for integration tests."""
-    return build_runtime(mode="yolo")
+def runner(mock_llm_simple) -> Agent:
+    """Runtime instance for integration tests (uses mock LLM)."""
+    return build_runtime(llm_override=mock_llm_simple, mode="yolo")
 
 
 @pytest.fixture

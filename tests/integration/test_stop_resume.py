@@ -1,6 +1,6 @@
 """Stop/resume: resume seq continuity + no auto-replay — unique behaviors."""
 
-from pathlib import Path
+import asyncio
 import json
 
 from tests.framework import load_events_from
@@ -10,7 +10,6 @@ from tests.framework import assert_seq_monotonic
 class TestStopResumeIntegration:
     def test_resume_keeps_seq_contiguous(self, runner, tmp_path):
         from runtime.core.mock_llm import MockLLMClient
-        from runtime.events.schema import UserMessage
         from runtime.events.recorder import EventRecorder
         from runtime.events.runs import resume_session
         from runtime.factory import build_runtime
@@ -21,9 +20,9 @@ class TestStopResumeIntegration:
         with EventRecorder(str(ep), flush_interval=1) as rec:
             rec.record_raw("session_init", {"system_prompt": "", "tools": [], "model": "mock"})
             rec.record_raw("user_message", {"content": "do"})
-            import asyncio; asyncio.run(rt.recorded_invoke("do", rec, run_dir, "main"))
+            asyncio.run(rt.recorded_invoke("do", rec, run_dir, "main"))
         mock2 = MockLLMClient([{"content": "Resumed", "tool_calls": []}])
-        resume_session(runner, ep, run_dir, mock_llm=mock2)
+        asyncio.run(resume_session(runner, ep, run_dir, mock_llm=mock2))
         assert_seq_monotonic(load_events_from(ep), "main")
 
     def test_resume_discards_pending(self, runner, tmp_path):
@@ -43,7 +42,7 @@ class TestStopResumeIntegration:
         run_dir = tmp_path / "pending_reeval"; run_dir.mkdir()
         (run_dir / "meta.json").write_text(json.dumps({"run_id": "x", "model": "mock"}))
         mock = MockLLMClient([{"content": "Re-evaluating", "tool_calls": []}])
-        resume_session(runner, ep, run_dir, mock_llm=mock)
+        asyncio.run(resume_session(runner, ep, run_dir, mock_llm=mock))
         events2 = load_events(str(ep))
         replayed = [e for e in events2 if e.get("type") == "tool_result" and e.get("tool_call_id") == "c1"]
         assert len(replayed) == 0

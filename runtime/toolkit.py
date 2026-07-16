@@ -11,11 +11,10 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -109,7 +108,7 @@ class PlanModeHook(ToolHook):
         if not self.enabled or tool_name in READ_ONLY_TOOLS:
             return HookResult(HookDecision.ALLOW)
         return HookResult(HookDecision.DENY, reason="plan mode: read-only",
-                          detail=f"blocked in plan (read-only) mode")
+                          detail="blocked in plan (read-only) mode")
 
 
 class AskModeHook(ToolHook):

@@ -13,9 +13,8 @@ from collections import defaultdict
 from typing import IO, Any
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Optional
 
-from runtime.events.schema import Event, SessionInit, LLMResponse, ToolResult, TurnDone
+from runtime.events.schema import Event
 from runtime.core.types import BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage
 
 
@@ -159,18 +158,6 @@ def strip_orphan_tool_results(events: list[dict[str, Any]]) -> list[dict[str, An
         e for e in events
         if e.get("type") != "tool_result" or e.get("tool_call_id") in tool_call_ids
     ]
-
-
-def verify_thread_seqs(events: list[dict[str, Any]]) -> bool:
-    """检查每个线程的 seq 严格递增。"""
-    threads: dict[str, int] = {}
-    for e in sorted(events, key=lambda x: (x.get("thread_id", "main"), x.get("seq", 0))):
-        tid = e.get("thread_id", "main")
-        seq = e.get("seq", 0)
-        if tid in threads and seq <= threads[tid]:
-            return False
-        threads[tid] = seq
-    return True
 
 
 def _accumulate_messages(events: list[dict[str, Any]], thread_id: str = "main",

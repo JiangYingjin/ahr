@@ -5,14 +5,13 @@ from pathlib import Path
 
 from runtime.settings import settings
 
-RUNS_DIR: Path = settings.log_dir
-
 
 def cmd_ps(args):
-    if not RUNS_DIR.exists():
+    runs_dir = settings.log_dir
+    if not runs_dir.exists():
         print("  (no runs)")
         return
-    dirs = sorted(RUNS_DIR.iterdir(), reverse=True)
+    dirs = sorted(runs_dir.iterdir(), reverse=True)
     if not dirs:
         print("  (no runs)")
         return

@@ -1,8 +1,20 @@
-"""运行配置 — 单一事实来源。
+"""运行配置 — 无 import-time 副作用的纯数据类。
 
-启动时加载 .env → os.environ，然后从 os.environ 读取所有配置项。
-CLI 消费者统一 from runtime.settings import settings。
-库消费者可构造 Settings(log_dir=Path("/tmp/my-logs")) 注入自定义路径。"""
+CLI 用法::
+
+    from runtime.settings import settings, load_env
+    load_env()
+    print(settings.log_dir)
+
+库消费者用法::
+
+    from runtime.settings import Settings
+    from runtime import Runtime
+
+    s = Settings(log_dir=Path("/tmp/my-logs"))
+    async with Runtime(settings=s) as rt:
+        result = await rt.run("...")
+"""
 from __future__ import annotations
 
 import os
@@ -10,19 +22,20 @@ from pathlib import Path
 from typing import Any
 
 
-# ── .env 加载 ──────────────────────────────────────────
+_DOTENV_SEARCHED: bool = False
 
 
-def _load_dotenv() -> None:
-    """搜索 .env（cwd → 项目根 → 祖先），加载到 os.environ（不覆盖已有值）。"""
+def _search_and_load_dotenv() -> None:
+    """搜索 .env 并加载到 os.environ（不覆盖已有值），仅执行一次。"""
+    global _DOTENV_SEARCHED
+    if _DOTENV_SEARCHED:
+        return
+    _DOTENV_SEARCHED = True
     root: Path = Path(__file__).resolve().parent.parent
     for candidate in (Path.cwd() / ".env", root / ".env"):
         if candidate.exists():
             _parse_dotenv(candidate)
             return
-    p: Path = root / ".env"
-    if p.exists():
-        _parse_dotenv(p)
 
 
 def _parse_dotenv(path: Path) -> None:
@@ -37,24 +50,10 @@ def _parse_dotenv(path: Path) -> None:
         pass
 
 
-_load_dotenv()
-
-
-# ── Settings ──────────────────────────────────────────
-
-
 class Settings:
     """可注入的运行时配置。所有路径可在构造时覆盖。
 
-    CLI 使用::
-
-        from runtime.settings import settings
-        print(settings.log_dir)
-
-    库消费者::
-
-        from runtime.settings import Settings
-        settings = Settings(log_dir=Path("/tmp/my-logs"))
+    构造时**不**触发磁盘 I/O，仅读取 os.environ（已由 load_env 填充）和 overrides。
     """
 
     def __init__(self, **overrides: Any) -> None:
@@ -78,5 +77,28 @@ class Settings:
         # ── 行为 ─────────────────────────────────────
         self.default_mode: str = overrides.get("default_mode", "yolo")
 
+    def evolve(self, **overrides: Any) -> Settings:
+        """返回一个新 Settings 实例，当前值 + 指定覆盖。"""
+        d = dict(self.__dict__)
+        d.update(overrides)
+        return Settings(**d)
 
+
+# 全局单例：无 import-time 磁盘 I/O，仅从 os.environ 读取（若已设置）
 settings: Settings = Settings()
+
+
+def load_env(path: str | Path | None = None) -> None:
+    """显式加载 .env 并刷新全局 settings 单例。
+
+    通过 in-place 更新 __dict__，使已有 ``from runtime.settings import settings``
+    引用也能看到新值。
+
+    由 CLI 入口在启动时调用一次。库消费者如不需要全局单例可跳过。
+    """
+    if path is not None:
+        _parse_dotenv(Path(path))
+    else:
+        _search_and_load_dotenv()
+    fresh: Settings = Settings()
+    settings.__dict__.update(fresh.__dict__)

@@ -11,13 +11,12 @@ from runtime.factory import build_runtime
 from runtime.settings import settings
 from runtime.tools.mcp import MCPClientManager, resolve_mcp_config, register_servers
 
-CONFIG_DIR: Path = settings.mcp_config.parent
-
 
 def _debug_config():
     print("── Config ─────────────────────────────────────")
+    config_dir = settings.mcp_config.parent
     for name in ("config.json", "mcp.json"):
-        p = CONFIG_DIR / name
+        p = config_dir / name
         if p.exists():
             try:
                 data = json.loads(p.read_text())

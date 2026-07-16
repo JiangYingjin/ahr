@@ -1,6 +1,7 @@
 """ahr run — CLI 执行入口。"""
 from __future__ import annotations
 
+import asyncio
 import multiprocessing
 from argparse import Namespace
 from pathlib import Path
@@ -11,7 +12,7 @@ from runtime.events.store import new_run_dir, find_events, resolve_run_dir
 
 
 def _bg_run(mode: str, task: str, run_dir: Path) -> None:
-    run_session(build_runtime(mode=mode), task, run_dir, verbose=False, log_file=True)
+    asyncio.run(run_session(build_runtime(mode=mode), task, run_dir, verbose=False, log_file=True))
 
 
 def cmd_run(args: Namespace) -> None:
@@ -23,10 +24,10 @@ def cmd_run(args: Namespace) -> None:
         if not run_dir:
             print(f"  Error: run '{args.resume}' not found")
             return
-        resume_session(runtime, find_events(run_dir), run_dir, args.task or "", verbose=True, log_file=True)
+        asyncio.run(resume_session(runtime, find_events(run_dir), run_dir, args.task or "", verbose=True, log_file=True))
         return
     if args.fork:
-        fork_session(runtime, Path(args.fork), args.at, args.task or "", verbose=True, log_file=True)
+        asyncio.run(fork_session(runtime, Path(args.fork), args.at, args.task or "", verbose=True, log_file=True))
         return
     if args.bg:
         run_dir = new_run_dir()
@@ -34,4 +35,4 @@ def cmd_run(args: Namespace) -> None:
         p.start()
         print(f"[background] PID: {p.pid}")
         return
-    run_session(runtime, args.task, verbose=True, log_file=True)
+    asyncio.run(run_session(runtime, args.task, verbose=True, log_file=True))

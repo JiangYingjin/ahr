@@ -7,14 +7,13 @@
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncIterator, Optional, Protocol, runtime_checkable
+from typing import AsyncIterator, Optional, Protocol, runtime_checkable
 
 import httpx
 
 from runtime.core.types import (
     AssistantMessageChunk, BaseMessage, ToolInfo,
 )
-import json
 
 
 @runtime_checkable
@@ -212,9 +211,18 @@ class ConfigurationError(Exception):
 # ── 工厂函数 ──────────────────────────────────────────────────────────────
 
 
-def get_llm(model: str | None = None, temperature: float = 0) -> LLMClient:
-    """从 settings 构建 LLMClient 实例。.env 已在 runtime/settings 中自动加载。"""
-    from runtime.settings import settings
+def get_llm(settings: object = None, model: str | None = None, temperature: float = 0) -> LLMClient:
+    """从 settings 构建 LLMClient 实例。
+
+    Args:
+        settings: Settings 实例（或具有 openai_api_key/openai_api_base/model_name 属性的对象）。
+                  默认为 runtime.settings 的全局单例。
+        model: 可选模型名覆盖。
+        temperature: 温度参数。
+    """
+    if settings is None:
+        from runtime.settings import settings as _s
+        settings = _s
 
     if not settings.openai_api_key or not settings.openai_api_base or not settings.model_name:
         raise ConfigurationError(

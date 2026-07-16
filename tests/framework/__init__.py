@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import tempfile
@@ -227,7 +228,7 @@ def run_with_mock(task: str, responses: list[dict]) -> tuple[Path, list[dict]]:
     mock = build_mock_chat_model(responses)
     runtime = build_runtime(llm_override=mock)
     run_dir = new_run_dir()
-    run_session(runtime, task, run_dir)
+    asyncio.run(run_session(runtime, task, run_dir))
     loaded = [json.loads(line) for line in open(run_dir / "events.jsonl") if line.strip()]
     return run_dir, loaded
 

@@ -1,11 +1,8 @@
 """Event recording + state reconstruction: each unique behavior tested exactly once."""
 
-import json, tempfile
-from pathlib import Path
 
-from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, TurnDone
+from runtime.events.schema import SessionInit, UserMessage
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
-from runtime.core.types import AssistantMessage, ToolMessage, SystemMessage
 
 
 class TestEventRecorder:

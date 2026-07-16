@@ -1,10 +1,9 @@
 """Event structure invariants + meta consistency — minimal orthogonal checks."""
 
-from pathlib import Path
 import json
 
 from tests.framework import assert_event_types, assert_seq_monotonic, assert_no_orphan_tool_results
-from tests.framework import run_with_mock, load_events_from
+from tests.framework import run_with_mock
 
 
 class TestEventInvariants:

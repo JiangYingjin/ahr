@@ -1,5 +1,8 @@
-"""运行生命周期：一次运行的事件记录与结果聚合。"""
+"""运行生命周期：一次运行的事件记录与结果聚合。
 
+所有 session 函数是纯 async，库消费者直接 ``await``。
+CLI 在命令行层用 ``asyncio.run()`` 桥接。
+"""
 from __future__ import annotations
 
 import asyncio
@@ -8,7 +11,7 @@ import os
 import signal
 import sys
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable
 
 from runtime.core.agent import Agent
 from runtime.events.schema import SessionInit, UserMessage
@@ -40,15 +43,13 @@ def _inject_sink(
     sink_fn: Callable[[str, dict[str, Any]], Any] | None,
 ) -> None:
     """为 runtime 的 task 工具设置事件 sink。"""
-    for t in runtime.tools:
-        if getattr(t, "name", "") == "task" and hasattr(t, "_set_sink"):
-            t._set_sink(sink_fn)
+    runtime.set_task_sink(sink_fn)
 
 
-def run_session(
+async def run_session(
     runtime: Agent,
     task: str,
-    run_dir: Optional[Path] = None,
+    run_dir: Path | None = None,
     verbose: bool = True,
     log_file: bool = True,
 ) -> RunResult:
@@ -74,7 +75,7 @@ def run_session(
         rec.record(SessionInit(system_prompt=runtime.system_prompt,
                                 tools=[t.name for t in runtime.tools], model=model_name))
         rec.record(UserMessage(content=task))
-        _, meta = asyncio.run(runtime.recorded_invoke(task, rec, run_dir=run_dir))
+        _, meta = await runtime.recorded_invoke(task, rec, run_dir=run_dir)
 
     meta.update(aggregate_usage(events_path))
     write_status(run_dir, "done", meta)
@@ -85,7 +86,7 @@ def run_session(
                      tool_calls=meta["tool_calls"], status="done", meta=meta)
 
 
-def resume_session(
+async def resume_session(
     runtime: Agent,
     events_path: Path,
     run_dir: Path,
@@ -130,7 +131,7 @@ def resume_session(
             _inject_sink(runtime, sink_fn)
             if task:
                 rec.record(UserMessage(content=task))
-            _, meta = asyncio.run(rt.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id="main"))
+            _, meta = await rt.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id="main")
 
         rec.flush()
         usage = aggregate_usage(events_path)
@@ -146,7 +147,7 @@ def resume_session(
             sys.stdout = old
 
 
-def fork_session(
+async def fork_session(
     runtime: Agent,
     source_path: Path,
     at: str,
@@ -186,7 +187,7 @@ def fork_session(
             sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
             _inject_sink(runtime, sink_fn)
             rec.record(UserMessage(content=task))
-            _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
+            _, meta = await runtime.recorded_invoke(task, rec, "fork")
 
         usage = aggregate_usage(new_events)
         write_status(new_dir, "done", {"steps": usage["steps"]})
