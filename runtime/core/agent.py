@@ -106,7 +106,7 @@ class Engine:
 
             if ev.type == "content":
                 if in_reasoning:
-                    _print("", flush=True); in_reasoning = False
+                    _print("\n", flush=True); in_reasoning = False
                 if not meta["last_output"]:
                     _print("  ", end="", flush=True)
                 _print(ev.data[0], end="", flush=True)
