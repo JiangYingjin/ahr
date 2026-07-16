@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from ahr.runner import AgentRunner
+from runtime.core.agent import Agent
+from runtime.factory import build_runtime
 from runtime.core.mock_llm import MockLLMClient
 
 
@@ -39,9 +40,9 @@ def mock_llm_with_tool():
 
 
 @pytest.fixture
-def runner() -> AgentRunner:
-    """AgentRunner in normal mode."""
-    return AgentRunner(mode="yolo")
+def runner() -> Agent:
+    """Runtime instance for integration tests."""
+    return build_runtime(mode="yolo")
 
 
 @pytest.fixture

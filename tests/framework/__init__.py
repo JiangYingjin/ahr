@@ -216,7 +216,7 @@ def build_mock_chat_model(responses: list[dict]):
     return MockLLMClient(responses)
 
 
-def run_with_mock(runner, task: str, responses: list[dict]) -> tuple[Path, list[dict]]:
+def run_with_mock(task: str, responses: list[dict]) -> tuple[Path, list[dict]]:
     from runtime.factory import build_runtime
     from runtime.events.runs import run_session
     from runtime.events.store import new_run_dir

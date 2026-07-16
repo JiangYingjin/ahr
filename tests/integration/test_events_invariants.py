@@ -2,7 +2,6 @@
 
 from pathlib import Path
 import json
-import json
 
 from tests.framework import assert_event_types, assert_seq_monotonic, assert_no_orphan_tool_results
 from tests.framework import run_with_mock, load_events_from
@@ -11,8 +10,8 @@ from tests.framework import run_with_mock, load_events_from
 class TestEventInvariants:
     """3 tests: types, structure, done stats. Orphan and reconstruct covered by stop_resume."""
 
-    def test_required_types_present_and_structure(self, runner, tmp_path):
-        run_dir, events = run_with_mock(runner, "test", [
+    def test_required_types_present_and_structure(self, tmp_path):
+        run_dir, events = run_with_mock("test", [
             {"content": "", "tool_calls": [
                 {"name": "read_file", "args": {"path": "/etc/hostname"}, "id": "c1"},
             ]},
@@ -22,8 +21,8 @@ class TestEventInvariants:
         assert_seq_monotonic(events)
         assert_no_orphan_tool_results(events)
 
-    def test_agent_done_carries_stats(self, runner, tmp_path):
-        run_dir, events = run_with_mock(runner, "test", [{"content": "ok", "tool_calls": []}])
+    def test_agent_done_carries_stats(self, tmp_path):
+        run_dir, events = run_with_mock("test", [{"content": "ok", "tool_calls": []}])
         done = [e for e in events if e["type"] == "agent_done"]
         assert len(done) == 1
         assert "events" in done[0] and "tool_calls" in done[0]
@@ -32,13 +31,13 @@ class TestEventInvariants:
 class TestMetaConsistency:
     """2 tests: basic structure + full cross-check. Resume meta covered by stop_resume."""
 
-    def test_meta_has_required_fields(self, runner, tmp_path):
-        run_dir, events = run_with_mock(runner, "test", [{"content": "ok", "tool_calls": []}])
+    def test_meta_has_required_fields(self, tmp_path):
+        run_dir, events = run_with_mock("test", [{"content": "ok", "tool_calls": []}])
         from tests.framework import assert_meta_present
         assert_meta_present(run_dir / "meta.json")
 
-    def test_meta_full_cross_check(self, runner, tmp_path):
-        run_dir, events = run_with_mock(runner, "test", [
+    def test_meta_full_cross_check(self, tmp_path):
+        run_dir, events = run_with_mock("test", [
             {"content": "", "tool_calls": [
                 {"name": "read_file", "args": {"path": "/etc/hostname"}, "id": "c1"},
             ], "usage": {"prompt_tokens": 500, "completion_tokens": 300,
