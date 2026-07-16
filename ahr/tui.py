@@ -43,7 +43,9 @@ def _set_mode(mode: str):
 
 
 def repl():
+    console.print()
     console.print(BANNER)
+    console.print()
     mode = _current_mode()
 
     agent = build_runtime(mode=mode)
