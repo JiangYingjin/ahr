@@ -205,8 +205,34 @@ def build_agent_instructions(paths: list[Path]) -> str:
     return "\n\n".join(blocks)
 
 
+# ── System Prompt 组装 ──────────────────────────────────
+
+
+def build_system_prompt(
+    agents_path: Path,
+    skills_dir: Path,
+    default: str = "You are a helpful AI agent with access to tools.",
+) -> str:
+    """Assemble system_prompt: AGENTS.md + <available_skills> XML."""
+    from runtime.skills import discover_skills, format_available_skills
+
+    parts: list[str] = []
+    if agents_path.exists():
+        parts.append(build_agent_instructions([agents_path]))
+    skills = discover_skills(skills_dir)
+    if skills:
+        parts.append(
+            "Skills provide specialized instructions for specific tasks. "
+            "Use the load_skill tool to load a skill when a task matches its description."
+        )
+        parts.append(format_available_skills(skills))
+    if not parts:
+        parts.append(default)
+    return "\n\n".join(parts)
+
+
 __all__ = [
     "ContextManager", "TokenBudget", "BudgetConfig", "TruncationConfig",
     "SlidingWindow", "SummarizeWindow", "DropToolOutputWindow",
-    "build_agent_instructions",
+    "build_agent_instructions", "build_system_prompt",
 ]

@@ -14,9 +14,7 @@ import httpx
 from runtime.core.types import (
     AssistantMessageChunk,
 )
-
-
-ROLE_MAP = {"human": "user", "ai": "assistant"}
+import json
 
 
 def _to_openai_schema(tool: Any) -> dict:
@@ -39,12 +37,12 @@ def _msgs_to_openai(messages: list) -> list[dict]:
     for m in messages:
         if isinstance(m, tuple):
             role, content = m
-            result.append({"role": ROLE_MAP.get(role, role), "content": str(content)})
+            result.append({"role": role, "content": str(content)})
             continue
         if isinstance(m, dict):
             result.append(m)
             continue
-        role = ROLE_MAP.get(getattr(m, "type", "user"), "user")
+        role = getattr(m, "type", "user")
         content = m.content if hasattr(m, "content") else str(m)
         if isinstance(content, list):
             content = "".join(b.get("text", "") for b in content if isinstance(b, dict)) or ""

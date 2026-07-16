@@ -8,9 +8,9 @@ from runtime.core.agent import Agent
 from runtime.core.llm import get_llm
 from runtime.tools.builtin.task import make_task_tool
 from runtime.tools.builtin.skill import make_skill_tool
-from runtime.context import ContextManager, build_agent_instructions
+from runtime.context import ContextManager, build_system_prompt
 from runtime.settings import settings
-from runtime.skills import discover_skills, format_available_skills
+from runtime.skills import discover_skills
 from runtime.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
 from runtime.tools import read_file, write_file, list_directory, edit_file, run_bash, web_search, web_fetch
 from runtime.tools.mcp import MCPClientManager
@@ -28,26 +28,6 @@ def _build_hooks(mode: str = "yolo") -> HookPipeline:
         hooks.register(AskModeHook(enabled=True))
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
     return hooks
-
-
-# ── System Prompt 构建 ──────────────────────────────────
-
-
-def _build_system_prompt() -> str:
-    parts: list[str] = []
-    agents_path = settings.agents_path
-    if agents_path.exists():
-        parts.append(build_agent_instructions([agents_path]))
-    skills = discover_skills(settings.skills_dir)
-    if skills:
-        parts.append(
-            "Skills provide specialized instructions for specific tasks. "
-            "Use the load_skill tool to load a skill when a task matches its description."
-        )
-        parts.append(format_available_skills(skills))
-    if not parts:
-        parts.append("You are a helpful AI agent with access to tools.")
-    return "\n\n".join(parts)
 
 
 # ── Agent 构建 ────────────────────────────────────────────
@@ -73,5 +53,5 @@ def build_runtime(llm_override=None, mode: str = "yolo") -> Agent:
     tools.append(make_task_tool(llm, tools, hooks=hooks, context_manager=ContextManager()))
     return Agent(
         llm=llm, tools=tools, context=ContextManager(), hooks=hooks,
-        system_prompt=_build_system_prompt(),
+        system_prompt=build_system_prompt(settings.agents_path, settings.skills_dir),
     )
