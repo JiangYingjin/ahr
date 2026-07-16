@@ -108,7 +108,7 @@ def _infer_schema(func: Callable[..., Any]) -> dict[str, Any]:
 
 def _parse_param_descriptions(doc: str) -> dict[str, str]:
     """从 Google 风格 docstring 的 Args 节提取参数描述。"""
-    match: re.Match[str] | None = re.search(r"Args:\n(.*?)(?:\n\S|$)", doc, re.DOTALL)
+    match: re.Match[str] | None = re.search(r"(?:Args|参数):\n(.*?)(?:\n\S|$)", doc, re.DOTALL)
     if not match:
         return {}
     block: str = match.group(1)
