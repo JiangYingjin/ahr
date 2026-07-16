@@ -1,4 +1,4 @@
-"""AgentRunner — CLI 编排。事件记录逻辑委托 runtime/events/runs.py。"""
+"""AgentRunner — CLI 编排。事件记录委托 runtime/events/runs.py。"""
 from __future__ import annotations
 
 import os
@@ -38,28 +38,22 @@ class AgentRunner:
             run_dir: Optional[Path] = None) -> RunResult:
         if bg:
             return self._run_background(task)
-
         if run_dir is None:
             run_dir = new_run_dir()
-        tee = _Tee(run_dir / "run.log")
 
         print(f"  run:   {run_dir.name}", file=sys.__stdout__)
         print(f"  pid:   {os.getpid()}", file=sys.__stdout__)
         print(f"  jsonl: {run_dir / 'events.jsonl'}", file=sys.__stdout__)
         print(f"  log:   {run_dir / 'run.log'}", file=sys.__stdout__)
         print(file=sys.__stdout__)
-        print(f"  task:   {task}", file=sys.__stdout__)
 
+        tee = _Tee(run_dir / "run.log")
         old = sys.stdout
         sys.stdout = tee
         try:
-            result = run_session(self.runtime, task, run_dir)
+            return run_session(self.runtime, task, run_dir)
         finally:
-            print(file=sys.__stdout__)
             sys.stdout = old
-
-        print(f"  done:  {result.events} events recorded", file=sys.__stdout__)
-        return result
 
     def _run_background(self, task: str) -> RunResult:
         run_dir = new_run_dir()
@@ -76,43 +70,16 @@ class AgentRunner:
         return RunResult(run_dir=run_dir, status="bg")
 
     def resume(self, events_path: Path, run_dir: Path, task: str = "", mock_llm=None) -> RunResult:
-        from runtime.events.recorder import load_events, reconstruct_state
-        all_events = load_events(str(events_path))
-        session = reconstruct_state(all_events)
-        pending_tc = session.pending_tool_calls
-
-        if pending_tc:
-            pending_summary = "; ".join(
-                f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
-                for tc in pending_tc)
-            print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded: {pending_summary}")
-
-        print(f"  resume {run_dir.name}  +{task!r}" if task
-              else f"  resume {run_dir.name}  (continue)")
-
         tee = _Tee(run_dir / "run.log", append=True)
         old = sys.stdout
         sys.stdout = tee
         try:
-            result = resume_session(self.runtime, events_path, run_dir, task, mock_llm)
+            return resume_session(self.runtime, events_path, run_dir, task, mock_llm)
         finally:
             sys.stdout = old
 
-        print(f"  +{result.events} events → {events_path}")
-        return result
-
     def fork(self, source_path: Path, at: str, task: str) -> RunResult:
-        from runtime.events.store import find_events
-        events_path = find_events(source_path)
-        from runtime.events.recorder import load_events
-        all_events = load_events(str(events_path))
-        copied = sum(1 for e in all_events if e.get("thread_id") == at.split(":")[0]
-                     and e.get("seq", 0) < int(at.split(":")[1]))
-
-        result = fork_session(self.runtime, source_path, at, task)
-        print(f"  fork {source_path.name}@{at} → {result.run_dir.name} ({copied} events copied)")
-        print(f"  {result.events} events → {result.run_dir / 'events.jsonl'}")
-        return result
+        return fork_session(self.runtime, source_path, at, task)
 
 
 def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:

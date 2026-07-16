@@ -1,14 +1,11 @@
-"""运行生命周期：一次运行的事件记录与结果聚合。
-
-run_session / resume_session / fork_session
-封装完整的 EventRecorder 设置 → 记录 → recorded_invoke → 结果聚合。
-不处理 sys.stdout / _Tee / print — 那是 ahr/runner.py 的职责。"""
+"""运行生命周期：一次运行的事件记录与结果聚合。"""
 
 from __future__ import annotations
 
 import asyncio
 import json
 from pathlib import Path
+from typing import Optional
 
 from runtime.core.agent import Agent
 from runtime.events.schema import SessionInit, UserMessage
@@ -25,7 +22,6 @@ def run_session(
     task: str,
     run_dir: Optional[Path] = None,
 ) -> RunResult:
-    """执行任务并记录所有事件到磁盘。不处理 stdout 重定向。"""
     if run_dir is None:
         run_dir = new_run_dir()
     events_path: Path = run_dir / "events.jsonl"
@@ -46,7 +42,9 @@ def run_session(
 
     meta.update(aggregate_usage(events_path))
     write_status(run_dir, "done", meta)
-    return RunResult(run_dir=run_dir, events=meta["events"],
+    ev = meta["events"]
+    print(f"  done:  {ev} events recorded")
+    return RunResult(run_dir=run_dir, events=ev,
                      tool_calls=meta["tool_calls"], status="done", meta=meta)
 
 
@@ -57,18 +55,23 @@ def resume_session(
     task: str = "",
     mock_llm: object = None,
 ) -> RunResult:
-    """从现有事件文件继续运行。"""
     all_events = load_events(str(events_path))
     session = reconstruct_state(all_events)
     messages, state = session.messages, session.state
     pending_tc = session.pending_tool_calls
 
     if pending_tc:
+        summary = "; ".join(
+            f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
+            for tc in pending_tc)
+        print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded: {summary}")
         for msg in reversed(messages):
             if hasattr(msg, "tool_calls") and msg.tool_calls:
                 msg.tool_calls = [tc for tc in msg.tool_calls
                                   if not any(ptc["id"] == tc.get("id") for ptc in pending_tc)]
                 break
+
+    print(f"  resume {run_dir.name}  +{task!r}" if task else f"  resume {run_dir.name}  (continue)")
 
     rt = runtime
     if mock_llm:
@@ -90,6 +93,7 @@ def resume_session(
                    "prompt_tokens": usage["prompt_tokens"],
                    "completion_tokens": usage["completion_tokens"],
                    "cache_rate": usage["cache_rate"], "cost": usage["cost"]})
+    print(f"  +{actual} events -> {events_path}")
     return RunResult(run_dir=run_dir, events=actual, tool_calls=usage["tool_calls"], status="done", meta=meta)
 
 
@@ -99,7 +103,6 @@ def fork_session(
     at: str,
     task: str,
 ) -> RunResult:
-    """从历史事件分支出一条新运行。"""
     events_path = find_events(source_path)
     all_events = load_events(str(events_path))
     thread_id, seq_str = at.split(":")
@@ -131,4 +134,6 @@ def fork_session(
 
     actual = count_lines(new_events)
     write_status(new_dir, "done", {"events": actual})
+    print(f"  fork {source_path.name}@{at} -> {new_dir.name} ({copied} events copied)")
+    print(f"  {actual} events -> {new_events}")
     return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)
