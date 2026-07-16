@@ -15,6 +15,9 @@ from typing import Any, AsyncGenerator
 
 from runtime.core.types import AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken, AgentResult
 from runtime.core.executor import ToolExecutor, ToolCall, truncate
+from runtime.core.llm import LLMClient
+from runtime.context import ContextManager
+from runtime.toolkit import HookPipeline
 from runtime.events.protocol import EventSink, NullEventSink
 
 
@@ -23,22 +26,22 @@ class Agent:
 
     def __init__(
         self,
-        llm: Any,
-        tools: list[Any],
+        llm: LLMClient,
+        tools: list,
         system_prompt: str = "You are a helpful AI agent with access to tools.",
-        hooks: Any = None,
-        context: Any = None,
-        guardrails: Any = None,
-        event_sink: Any = None,
+        hooks: HookPipeline | None = None,
+        context: ContextManager | None = None,
+        guardrails: object = None,
+        event_sink: EventSink | None = None,
     ) -> None:
-        self.tools: list[Any] = tools
-        self.llm: Any = llm
+        self.tools: list = tools
+        self.llm: LLMClient = llm
         self.tool_executor: ToolExecutor = ToolExecutor(tools, hooks=hooks)
         self.system_prompt: str = system_prompt
-        self.context_manager: Any = context
-        self.input_validator: Any = getattr(guardrails, "input", None) if guardrails else None
-        self.output_validator: Any = getattr(guardrails, "output", None) if guardrails else None
-        self._event_sink: Any = event_sink
+        self.context_manager: ContextManager | None = context
+        self.input_validator: object = getattr(guardrails, "input", None) if guardrails else None
+        self.output_validator: object = getattr(guardrails, "output", None) if guardrails else None
+        self._event_sink: EventSink | None = event_sink
         self._sessions: dict[str, dict] = {}
         self._lock: asyncio.Lock = asyncio.Lock()
 
@@ -115,7 +118,7 @@ class Agent:
 
             elif event_type == "tool_result":
                 tool_name: str = data[0]
-                content: Any = data[1]
+                content: str = data[1]
                 call_id: str = data[2] if len(data) >= 3 else ""
                 dur: float = data[3] if len(data) >= 4 else 0.0
                 n: int = tool_ids.pop(call_id, tool_count) if call_id else tool_count
@@ -222,7 +225,7 @@ class Agent:
                 break
 
             is_last_step: bool = _step >= max_steps
-            llm: Any = self.llm.with_tools(self.tool_executor._tools.values())
+            llm: LLMClient = self.llm.with_tools(self.tool_executor._tools.values())
             req_messages: list[Any] = messages + [MAX_STEPS_MSG] if is_last_step else messages
 
             accumulated: str = ""
@@ -240,7 +243,7 @@ class Agent:
                             current_text = accumulated
                             yield "token", (chunk.content, accumulated)
 
-                        akw: Any = chunk.additional_kwargs or {}
+                        akw: dict[str, Any] = chunk.additional_kwargs or {}
                         reasoning: str = akw.get("reasoning", "") if isinstance(akw, dict) else ""
                         if reasoning:
                             accumulated_reasoning += reasoning
@@ -393,7 +396,7 @@ class Agent:
                 return True
         return False
 
-    def _get_usage_stats(self, llm: Any = None) -> dict:
+    def _get_usage_stats(self, llm: LLMClient | None = None) -> dict:
         """获取最近的 token 用量和耗时统计。"""
         lu: dict = getattr(llm if llm else self.llm, "_last_usage", {})
         stats: dict = {}

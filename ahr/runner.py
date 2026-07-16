@@ -15,7 +15,7 @@ from runtime.events.store import (
     LOG_DIR, RunResult, aggregate_usage, count_lines,
     find_events, new_run_dir, write_meta, write_status,
 )
-from ahr.factory import build_runtime
+from runtime.factory import build_runtime
 from runtime.core.agent import Agent
 from runtime.tools.builtin.task import set_event_sink
 

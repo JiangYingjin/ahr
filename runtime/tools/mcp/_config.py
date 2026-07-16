@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from runtime.settings import settings
+
+if TYPE_CHECKING:
+    from runtime.tools.mcp._manager import MCPClientManager
 
 log = logging.getLogger(__name__)
 
@@ -32,7 +35,7 @@ def resolve_mcp_config(cfg_path: str | None = None) -> dict[str, ServerConfig] |
         return None
 
 
-def register_servers(manager: Any, servers: dict[str, ServerConfig]) -> None:
+def register_servers(manager: MCPClientManager, servers: dict[str, ServerConfig]) -> None:
     for name, opts in servers.items():
         if opts.get("type") == "stdio":
             manager.add_server(name, transport="stdio",

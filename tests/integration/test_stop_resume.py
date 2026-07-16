@@ -12,7 +12,7 @@ class TestStopResumeIntegration:
         from runtime.events.checkpoint import MockLLMClient
         from runtime.events.schema import UserMessage
         from runtime.events.recorder import EventRecorder
-        from ahr.factory import build_runtime
+        from runtime.factory import build_runtime
 
         mock = MockLLMClient([{"content": "Step 1", "tool_calls": []}])
         rt = build_runtime(llm_override=mock)

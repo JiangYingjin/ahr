@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from runtime.core.types import BaseMessage, UserMessage, SystemMessage
+from runtime.core.llm import LLMClient
 
 
 # ── Token Budget ──────────────────────────────────────────
@@ -104,8 +105,8 @@ class DropToolOutputWindow:
 
 
 class SummarizeWindow:
-    def __init__(self, llm: Any, summarize_after: int = 20) -> None:
-        self.llm: Any = llm
+    def __init__(self, llm: LLMClient, summarize_after: int = 20) -> None:
+        self.llm: LLMClient = llm
         self.summarize_after: int = summarize_after
         self._cached_summary: str | None = None
         self._pending_summary: asyncio.Task[Any] | None = None
@@ -151,7 +152,7 @@ class SummarizeWindow:
 
 class ContextManager:
     def __init__(self, max_tokens: int = 128_000, strategy: str = "sliding_window",
-                 keep_last: int = 30, llm: Any = None) -> None:
+                 keep_last: int = 30, llm: LLMClient | None = None) -> None:
         self.max_tokens: int = max_tokens
         self.strategy: str = strategy
         self.budget: TokenBudget = TokenBudget(BudgetConfig(max_tokens=max_tokens))

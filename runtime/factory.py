@@ -11,9 +11,6 @@ from runtime.skills import discover_skills
 from runtime.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
 
 
-# ── 钩子管道 ──────────────────────────────────────────────
-
-
 def _build_hooks(mode: str = "yolo") -> HookPipeline:
     hooks = HookPipeline()
     hooks.register(DenyListHook())
@@ -23,9 +20,6 @@ def _build_hooks(mode: str = "yolo") -> HookPipeline:
         hooks.register(AskModeHook(enabled=True))
     hooks.register(RateLimitHook(max_calls=30, window_sec=60.0))
     return hooks
-
-
-# ── Agent 构建 ────────────────────────────────────────────
 
 
 def build_runtime(llm_override=None, mode: str = "yolo") -> Agent:

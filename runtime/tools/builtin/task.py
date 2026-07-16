@@ -5,7 +5,10 @@ import threading
 from typing import Any, Callable
 
 from runtime.core.agent import Agent
+from runtime.core.llm import LLMClient
 from runtime.core.types import tool, ToolInfo
+from runtime.context import ContextManager
+from runtime.toolkit import HookPipeline
 from runtime.events.protocol import WorkerEventSink, NullEventSink
 
 SUBAGENT_SYSTEM_PROMPT: str = (
@@ -28,10 +31,10 @@ def set_event_sink(sink: Callable[[str, dict[str, Any]], Any] | None) -> None:
 
 
 def make_task_tool(
-    llm: Any,
-    tools: list[Any],
-    hooks: Any | None = None,
-    context_manager: Any | None = None,
+    llm: LLMClient,
+    tools: list,
+    hooks: HookPipeline | None = None,
+    context_manager: ContextManager | None = None,
     event_sink: Callable[[str, dict[str, Any]], Any] | None = None,
 ) -> ToolInfo:
     """创建 task 工具。子 Agent 通过 recorded_invoke(quiet=True) 记录事件。"""

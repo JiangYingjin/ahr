@@ -17,7 +17,7 @@ from runtime.core.types import (
 import json
 
 
-def _to_openai_schema(tool: Any) -> dict:
+def _to_openai_schema(tool: ToolInfo) -> dict:
     """将工具（ToolInfo 或 BaseTool 类）转换为 OpenAI 工具格式。"""
     if hasattr(tool, "to_openai_spec"):
         return tool.to_openai_spec()

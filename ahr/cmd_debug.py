@@ -7,7 +7,7 @@ import time
 from argparse import Namespace
 from pathlib import Path
 
-from ahr.factory import build_runtime
+from runtime.factory import build_runtime
 from runtime.settings import settings
 from runtime.tools.mcp import MCPClientManager, resolve_mcp_config, register_servers
 

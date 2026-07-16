@@ -10,6 +10,7 @@ import json
 import os
 import threading
 from collections import defaultdict
+from typing import IO, Any
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -36,7 +37,7 @@ class EventRecorder:
         self._count: int = 0
         self._buf: list[str] = []
         self._lock = threading.Lock()
-        self._f: Any = None
+        self._f: IO[str] | None = None
 
     def record(self, event: Event, thread_id: str = "main") -> None:
         """记录一个类型化事件，自动添加线程 ID 和序号。"""
