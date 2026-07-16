@@ -1,4 +1,4 @@
-"""aggregate_usage — pure function unit test (no AgentRuntime)."""
+"""aggregate_usage — pure function unit test (no Engine)."""
 
 
 def test_duration_from_first_last_ts():

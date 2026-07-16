@@ -4,7 +4,7 @@ from __future__ import annotations
 import itertools
 from typing import Any, Callable
 
-from runtime.core.agent import AgentRuntime
+from runtime.core.agent import Engine
 from runtime.core.llm import LLMProtocol
 from runtime.core.types import tool, ToolInfo
 from runtime.context import ContextManager
@@ -46,7 +46,7 @@ def make_task_tool(
                 "system_prompt": prompt, "tools": [getattr(t, "name", str(t)) for t in tools],
             })
 
-        sub: AgentRuntime = AgentRuntime(
+        sub: Engine = Engine(
             llm=llm, tools=tools,
             hooks=hooks, context=context_manager,
             system_prompt=SUBAGENT_SYSTEM_PROMPT,

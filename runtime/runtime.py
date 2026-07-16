@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, AsyncGenerator
 
-from runtime.core.agent import AgentRuntime
+from runtime.core.agent import Engine
 from runtime.core.llm import LLMProtocol
 from runtime.core.types import AgentResult
 from runtime.settings import Settings
@@ -47,13 +47,13 @@ class Runtime:
         self._mode: str = mode
         self._system_prompt: str | None = system_prompt
         self._settings: Settings | None = settings
-        self._agent: AgentRuntime | None = None
+        self._agent: Engine | None = None
         self._journal: bool = journal
 
     async def __aenter__(self) -> Runtime:
         from runtime.factory import build_runtime
 
-        agent: AgentRuntime = build_runtime(
+        agent: Engine = build_runtime(
             llm_override=self._llm,
             tools_override=self._tools,
             mode=self._mode,
@@ -74,7 +74,7 @@ class Runtime:
 
         若 ``journal=True``（构造时设定），自动创建 run 目录、写 events.jsonl + meta.json。
         """
-        agent: AgentRuntime = self._agent
+        agent: Engine = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")
         if self._journal:
@@ -135,12 +135,12 @@ class Runtime:
         max_steps: int = 25,
     ) -> AsyncGenerator[tuple[str, Any], None]:
         """流式入口：逐事件产出 (event_type, data)。"""
-        agent: AgentRuntime = self._agent
+        agent: Engine = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")
         return agent.astream_events(task, thread_id, max_steps)
 
     @property
-    def agent(self) -> AgentRuntime | None:
+    def agent(self) -> Engine | None:
         """底层 Agent 实例。高级自定义使用。"""
         return self._agent

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from runtime.core.agent import AgentRuntime
+from runtime.core.agent import Engine
 from runtime.factory import build_runtime
 from runtime.core.mock_llm import MockLLMClient
 
@@ -38,7 +38,7 @@ def mock_llm_with_tool():
 
 
 @pytest.fixture
-def runner(mock_llm_simple) -> AgentRuntime:
+def runner(mock_llm_simple) -> Engine:
     """Runtime instance for integration tests (uses mock LLM)."""
     return build_runtime(llm_override=mock_llm_simple, mode="yolo")
 

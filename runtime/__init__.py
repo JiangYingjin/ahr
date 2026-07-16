@@ -18,7 +18,7 @@ Usage::
 """
 from runtime.runtime import Runtime
 from runtime.factory import build_runtime, build_agent
-from runtime.core.agent import AgentRuntime
+from runtime.core.agent import Engine
 from runtime.core.types import AgentResult
 from runtime.core.llm import LLMClient, LLMProtocol, get_llm, ConfigurationError
 from runtime.core.types import (
@@ -32,7 +32,7 @@ from runtime.skills import SkillInfo, discover_skills, format_available_skills, 
 
 __all__ = [
     "Runtime",
-    "build_runtime", "build_agent", "AgentRuntime", "AgentResult",
+    "build_runtime", "build_agent", "Engine", "AgentResult",
     "LLMClient", "LLMProtocol", "get_llm", "ConfigurationError",
     "BaseMessage", "UserMessage", "AssistantMessage", "ToolMessage", "SystemMessage",
     "AssistantMessageChunk", "StopToken", "tool", "ToolInfo", "tool_from_info",

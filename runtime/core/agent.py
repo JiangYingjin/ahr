@@ -21,7 +21,7 @@ from runtime.toolkit import HookPipeline
 from runtime.events.protocol import EventSink, NullEventSink
 
 
-class AgentRuntime:
+class Engine:
     """Agent 主类：异步 ReAct 循环，集成工具调用、记忆和沙箱。"""
 
     def __init__(
