@@ -133,7 +133,8 @@ def _build_tool_list(mode: str) -> list:
     return _filter_tools(tools)
 
 
-def _build_agent(mode: str, llm_override=None) -> Agent:
+def build_runtime(llm_override=None, mode: str = "yolo") -> Agent:
+    """构建 Agent 运行时。mode: yolo | plan | ask。"""
     tools = _build_tool_list(mode)
     hooks = _build_hooks(mode)
     llm = llm_override or get_llm()
@@ -145,8 +146,3 @@ def _build_agent(mode: str, llm_override=None) -> Agent:
         llm=llm, tools=tools, context=ContextManager(), hooks=hooks,
         system_prompt=_build_system_prompt(),
     ))
-
-
-def build_runtime(llm_override=None, mode: str = "yolo") -> Agent:
-    """构建 Agent 运行时。mode: yolo | plan | ask。"""
-    return _build_agent(mode, llm_override=llm_override)
