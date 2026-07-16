@@ -15,6 +15,7 @@ from pathlib import Path
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
+from rich.prompt import Prompt
 
 from runtime.factory import build_runtime
 from runtime.settings import settings
@@ -54,7 +55,7 @@ def repl():
 
     while True:
         try:
-            line = console.input("[bold]>[/bold] ").strip()
+            line = Prompt.ask("[bold cyan]>[/bold cyan]", prompt_suffix=" ").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("\nGoodbye!")
             break
@@ -112,7 +113,6 @@ def _run_interactive(agent, task: str, thread_id: str):
             console.file.write("\0338\033[J")
             console.file.flush()
             console.print(Markdown(response_text))
-        console.print()
 
     async def _stream():
         nonlocal in_reasoning, response_text
