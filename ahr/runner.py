@@ -16,6 +16,7 @@ from runtime.events.store import (
     find_events, new_run_dir, write_meta, write_status,
 )
 from runtime.factory import build_runtime
+from runtime.core.agent import Agent
 from runtime.tools.builtin.task import set_event_sink
 
 
@@ -42,6 +43,7 @@ class _Tee:
 class AgentRunner:
     def __init__(self, mode: str = "yolo"):
         self.mode = mode
+        self.runtime: Agent = build_runtime(mode=mode)
 
     def run(self, task: str, bg: bool = False,
             run_dir: Optional[Path] = None,
@@ -56,7 +58,7 @@ class AgentRunner:
             write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""),
                                   "events": 0, "prompt_tokens": 0, "completion_tokens": 0,
                                   "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
-        runtime = runtime or build_runtime(mode=self.mode)
+        runtime = runtime or self.runtime
 
         llm = getattr(runtime, "llm", None)
         real_model = getattr(llm, "model_name", "") if llm else ""
