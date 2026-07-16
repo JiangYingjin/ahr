@@ -326,31 +326,28 @@ class ToolCallable:
 # ── 配置解析 ──────────────────────────────────────────────
 
 
-MCP_CONFIG_PATHS: list[Path] = [
-    Path.home() / ".config" / "ahr" / "mcp.json",
-    Path("mcp-config.json"),
-]
+MCP_CONFIG_PATH: Path = Path.home() / ".config" / "ahr" / "mcp.json"
 
 
 ServerConfig = dict[str, Any]
 
 
 def resolve_mcp_config(cfg_path: str | None = None) -> dict[str, ServerConfig] | None:
-    """解析 MCP 配置文件，返回 {server_name: config} 或 None。"""
     path: str | None = cfg_path or os.environ.get("MCP_CONFIG_PATH")
     if not path:
-        path = next((str(p) for p in MCP_CONFIG_PATHS if p.exists()), None)
-    if not path:
+        path = str(MCP_CONFIG_PATH)
+    config_file = Path(path)
+    if not config_file.exists():
         return None
 
     try:
-        cfg = json.loads(Path(path).read_text())
+        cfg = json.loads(config_file.read_text())
         servers = cfg.get("mcp", cfg)
-        if not servers or not isinstance(servers, dict):
+        if not isinstance(servers, dict):
             return None
         return servers
     except (json.JSONDecodeError, OSError):
-        log.warning("Failed to parse MCP config: %s", path)
+        log.warning("Failed to parse MCP config: %s", config_file)
         return None
 
 

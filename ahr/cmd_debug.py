@@ -121,12 +121,9 @@ def _debug_mcp():
     print("\n── MCP ───────────────────────────────────────")
     cfg_path = os.environ.get("MCP_CONFIG_PATH", "")
     if not cfg_path:
-        cfg_path = next(
-            (str(p) for p in (Path.home() / ".config/ahr/mcp.json", Path("mcp-config.json")) if p.exists()),
-            None,
-        )
-    print(f"  config: {cfg_path}" if cfg_path else "  config: (not set)")
-    if cfg_path:
+        cfg_path = str(Path.home() / ".config" / "ahr" / "mcp.json")
+    print(f"  config: {cfg_path}" if Path(cfg_path).exists() else "  config: (not set)")
+    if Path(cfg_path).exists():
         _show_cached_or_sync()
     print()
 
