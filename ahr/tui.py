@@ -108,13 +108,12 @@ def _run_interactive(agent, task: str, thread_id: str):
                     console.print("\n")
                     in_reasoning = False
                 if not stream_started:
-                    console.print("  ", end="", highlight=False)
                     stream_started = True
                 console.print(data[0], end="", highlight=False)
 
             elif event_type == "reasoning":
                 if not in_reasoning:
-                    console.print("  [dim]...[/dim] ", end="", highlight=False)
+                    console.print("[dim]...[/dim] ", end="", highlight=False)
                     in_reasoning = True
                 console.print(f"[dim]{data}[/dim]", end="", highlight=False)
 
@@ -124,11 +123,11 @@ def _run_interactive(agent, task: str, thread_id: str):
                     in_reasoning = False
                 name, targs = data[0], data[1]
                 args_str = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
-                console.print(f"\n\n  [cyan]-> {name}({args_str})[/cyan]", highlight=False)
+                console.print(f"\n\n[cyan]-> {name}({args_str})[/cyan]", highlight=False)
 
             elif event_type == "tool_result":
                 tool_name, content = data[0], data[1]
-                console.print(f"\n  [green]<- {tool_name}[/green]", highlight=False)
+                console.print(f"\n[green]<- {tool_name}[/green]", highlight=False)
                 for line in str(content)[:200].splitlines():
                     console.print(f"     {line}", highlight=False)
 
