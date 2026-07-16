@@ -28,9 +28,14 @@ class _Tee:
         self._f.close()
 
 
-def _run_foreground(runtime, task: str, run_dir: Optional[Path] = None) -> None:
+def _run_task(runtime, task: str, mode: str, run_dir: Optional[Path] = None, bg: bool = False) -> None:
     if run_dir is None:
         run_dir = new_run_dir()
+    if bg:
+        p = Process(target=_bg_worker, args=(task, str(run_dir), mode))
+        p.start()
+        print(f"[background] PID: {p.pid}")
+        return
     tee = _Tee(run_dir / "run.log")
     old = sys.stdout
     sys.stdout = tee
@@ -38,13 +43,6 @@ def _run_foreground(runtime, task: str, run_dir: Optional[Path] = None) -> None:
         run_session(runtime, task, run_dir, verbose=True)
     finally:
         sys.stdout = old
-
-
-def _run_background(task: str, mode: str) -> None:
-    run_dir = new_run_dir()
-    p = Process(target=_bg_worker, args=(task, str(run_dir), mode))
-    p.start()
-    print(f"[background] PID: {p.pid}")
 
 
 def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:
@@ -61,6 +59,16 @@ def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:
         tee.close()
 
 
+def _resume_task(runtime, events_path: Path, run_dir: Path, task: str) -> None:
+    tee = _Tee(run_dir / "run.log", append=True)
+    old = sys.stdout
+    sys.stdout = tee
+    try:
+        resume_session(runtime, events_path, run_dir, task, verbose=True)
+    finally:
+        sys.stdout = old
+
+
 def cmd_run(args: Namespace):
     mode = getattr(args, "mode", "yolo")
     runtime = build_runtime(mode=mode)
@@ -70,18 +78,9 @@ def cmd_run(args: Namespace):
         if not run_dir:
             print(f"  Error: run '{args.resume}' not found")
             return
-        tee = _Tee(run_dir / "run.log", append=True)
-        old = sys.stdout
-        sys.stdout = tee
-        try:
-            resume_session(runtime, find_events(run_dir), run_dir, args.task or "", verbose=True)
-        finally:
-            sys.stdout = old
+        _resume_task(runtime, find_events(run_dir), run_dir, args.task or "")
         return
     if args.fork:
         fork_session(runtime, Path(args.fork), args.at, args.task or "", verbose=True)
         return
-    if args.bg:
-        _run_background(args.task, mode)
-        return
-    _run_foreground(runtime, args.task)
+    _run_task(runtime, args.task, mode, bg=args.bg)
