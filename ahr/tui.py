@@ -55,8 +55,7 @@ def repl():
 
     while True:
         try:
-            console.print("[bold cyan]>[/bold cyan] ", end="")
-            line = input().strip()
+            line = input("\001\033[1;36m\002>\001\033[0m\002 ").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("\nGoodbye!")
             break
