@@ -22,7 +22,7 @@ def resolve_mcp_config(cfg_path: str | None = None) -> dict[str, ServerConfig] |
     try:
         cfg = json.loads(config_file.read_text())
         servers = cfg.get("mcp", cfg)
-        if not isinstance(servers, dict):
+        if not isinstance(servers, dict) or not servers:
             return None
         return servers
     except (json.JSONDecodeError, OSError):
