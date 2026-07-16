@@ -40,39 +40,7 @@ import queue
 import threading
 from typing import Any, Callable, Generator
 
-from runtime.core.types import AgentResult as _AgentResult
-
-
-# ── AgentResult 增强 ──────────────────────────────────
-
-
-class AgentResult(_AgentResult):
-    """Agent 执行结果。"""
-
-    @property
-    def tools(self) -> list[dict]:
-        """本次执行调用的工具列表。"""
-        return list(self.tool_results)
-
-    @property
-    def tool_names(self) -> list[str]:
-        """去重的工具名列表。"""
-        seen: set[str] = set()
-        names: list[str] = []
-        for t in self.tool_results:
-            n = t.get("tool", "")
-            if n and n not in seen:
-                seen.add(n)
-                names.append(n)
-        return names
-
-    @property
-    def token_usage(self) -> dict:
-        """快捷访问 token 用量。"""
-        return dict(self.usage)
-
-
-# ── Agent ─────────────────────────────────────────────
+from runtime.core.types import AgentResult
 
 
 class Agent:
@@ -154,8 +122,7 @@ class Agent:
     def run(self, task: str, thread_id: str = "default") -> AgentResult:
         """同步执行任务。同一实例的连续调用共享会话历史。"""
         self._ensure()
-        raw: _AgentResult = self._loop.run_until_complete(self._rt.run(task, thread_id))
-        return AgentResult(**{f.name: getattr(raw, f.name) for f in raw.__dataclass_fields__.values()})
+        return self._loop.run_until_complete(self._rt.run(task, thread_id))
 
     def stream(self, task: str, thread_id: str = "default") -> Generator[tuple[str, Any], None, None]:
         """同步事件流生成器，逐事件产出 ``(event_type, data)``。"""
@@ -204,8 +171,7 @@ class Agent:
 
         async def _one(i: int, t: str) -> AgentResult:
             async with semaphore:
-                raw = await self._rt.run(t, f"{thread_id_prefix}_{i}")
-                return AgentResult(**{f.name: getattr(raw, f.name) for f in raw.__dataclass_fields__.values()})
+                return await self._rt.run(t, f"{thread_id_prefix}_{i}")
 
         async def _all() -> list[AgentResult]:
             return await asyncio.gather(*[_one(i, t) for i, t in enumerate(tasks)])

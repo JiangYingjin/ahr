@@ -228,6 +228,28 @@ class AgentResult:
     prompt: str = ""
     thread_id: str = "main"
 
+    @property
+    def tools(self) -> list[dict]:
+        """本次执行调用的工具列表。"""
+        return list(self.tool_results)
+
+    @property
+    def tool_names(self) -> list[str]:
+        """去重的工具名列表。"""
+        seen: set[str] = set()
+        names: list[str] = []
+        for t in self.tool_results:
+            n = t.get("tool", "")
+            if n and n not in seen:
+                seen.add(n)
+                names.append(n)
+        return names
+
+    @property
+    def token_usage(self) -> dict:
+        """快捷访问 token 用量。"""
+        return dict(self.usage)
+
 
 __all__ = [
     "BaseMessage", "UserMessage", "AssistantMessage", "ToolMessage", "SystemMessage",
