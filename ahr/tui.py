@@ -132,15 +132,19 @@ def _run_interactive(agent, task: str, thread_id: str):
                 if in_reasoning:
                     console.print("\n")
                     in_reasoning = False
+                    nl = ""
+                else:
+                    nl = "\n"
                 name, targs = data[0], data[1]
                 args_str = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
-                console.print(f"\n\n[cyan]-> {name}({args_str})[/cyan]")
+                console.print(f"{nl}[cyan]-> {name}({args_str})[/cyan]")
 
             elif event_type == "tool_result":
                 tool_name, content = data[0], data[1]
-                console.print(f"\n[green]<- {tool_name}[/green]")
+                console.print(f"[green]<- {tool_name}[/green]")
                 for line in str(content)[:200].splitlines():
                     console.print(f"     {line}")
+                console.print()
 
             elif event_type in ("step_done", "done"):
                 if cursor_saved and response_text.strip():
