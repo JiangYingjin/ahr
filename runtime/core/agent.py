@@ -92,6 +92,7 @@ class Engine:
         tool_ids: dict[str, int] = {}
         tool_args: dict[str, str] = {}
         in_reasoning: bool = False
+        stream_started: bool = False
         meta: dict = {"tool_calls": 0, "_llm_calls": 0, "last_output": "",
                 "prompt_tokens": 0,
                 "completion_tokens": 0, "cache_read_tokens": 0,
@@ -107,8 +108,8 @@ class Engine:
             if ev.type == "content":
                 if in_reasoning:
                     _print("\n", flush=True); in_reasoning = False
-                if not meta["last_output"]:
-                    _print("  ", end="", flush=True)
+                if not stream_started:
+                    _print("  ", end="", flush=True); stream_started = True
                 _print(ev.data[0], end="", flush=True)
 
             elif ev.type == "reasoning":
