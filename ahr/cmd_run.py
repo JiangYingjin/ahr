@@ -45,9 +45,6 @@ def _run_background(task: str, mode: str) -> RunResult:
     p = Process(target=_bg_worker, args=(task, str(run_dir), mode))
     p.start()
     print(f"[background] PID: {p.pid}")
-    print(f"  run:   {run_dir}")
-    print(f"  log:   {run_dir / 'run.log'}")
-    print(f"  jsonl: {run_dir / 'events.jsonl'}")
     return RunResult(run_dir=run_dir, status="bg")
 
 
