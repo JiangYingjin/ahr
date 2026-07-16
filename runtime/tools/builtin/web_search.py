@@ -1,73 +1,16 @@
-"""网页搜索与抓取：Exa MCP（免费）→ Exa API → DuckDuckGo 降级。"""
+"""网页搜索与抓取：DuckDuckGo 搜索 + 直接 HTTP 抓取。"""
 
 from __future__ import annotations
 
-import os
 import re
-import json
 import urllib.parse
 from typing import Any
 
 import httpx
 from runtime.core.types import tool
 
-EXA_MCP_URL: str = "https://mcp.exa.ai/mcp"
-
-
-def _mcp_call(name: str, args: dict[str, Any]) -> str | None:
-    """调用 Exa MCP 工具。返回文本内容，失败返回 None。"""
-    try:
-        resp: httpx.Response = httpx.post(
-            EXA_MCP_URL,
-            headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
-            json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}},
-            timeout=30,
-        )
-        if resp.status_code != 200:
-            return None
-        for line in resp.text.split("\n"):
-            if line.startswith("data: "):
-                data: dict[str, Any] = json.loads(line[6:])
-                for c in data.get("result", {}).get("content", []):
-                    if c.get("type") == "text" and c.get("text", "").strip():
-                        return c["text"]
-    except Exception:
-        pass
-    return None
-
 
 # ── web_search ──────────────────────────────────────────────────────
-
-def _exa_api_search(query: str, num_results: int = 8) -> str | None:
-    """通过 Exa REST API 搜索。"""
-    api_key: str | None = os.environ.get("EXA_API_KEY")
-    if not api_key:
-        return None
-    try:
-        resp: httpx.Response = httpx.post(
-            "https://api.exa.ai/search",
-            headers={"x-api-key": api_key, "Content-Type": "application/json"},
-            json={"query": query, "type": "auto", "numResults": num_results, "contents": {"highlights": {"maxCharacters": 500}}},
-            timeout=30,
-        )
-        if resp.status_code != 200:
-            return None
-        data: dict[str, Any] = resp.json()
-        results: list[dict[str, Any]] = data.get("results", [])
-        if not results:
-            return "Exa: no results found"
-        lines: list[str] = [f"Search results for '{query}' ({len(results)} results):\n"]
-        for i, r in enumerate(results[:num_results], 1):
-            lines.append(f"{i}. [{r.get('title','?')}]({r.get('url','')})")
-            pub: str | Any = r.get("publishedDate", "")
-            if pub:
-                lines.append(f"   ({pub[:10]})")
-            for h in r.get("highlights", [])[:2]:
-                lines.append(f"   {h[:300]}")
-            lines.append("")
-        return "\n".join(lines)
-    except Exception:
-        return None
 
 
 def _ddg_search(query: str) -> str:
@@ -106,17 +49,11 @@ def _ddg_search(query: str) -> str:
 def web_search(query: str) -> str:
     """Search the web for current information. Used for real-time queries.
 
-    Fallback chain: Exa MCP → Exa API → DuckDuckGo.
+    Uses DuckDuckGo as the default backend.
 
     Args:
         query: Search query string.
     """
-    result: str | None = _mcp_call("web_search_exa", {"query": query, "numResults": 8})
-    if result:
-        return result
-    result = _exa_api_search(query)
-    if result:
-        return result
     return _ddg_search(query)
 
 
@@ -126,15 +63,10 @@ def web_search(query: str) -> str:
 def web_fetch(url: str, max_chars: int = 10000) -> str:
     """Fetch a webpage and return it as clean text. Use after web_search to read full articles.
 
-    Fallback: Exa MCP → direct HTTP fetch.
-
     Args:
         url: Full URL to fetch.
         max_chars: Maximum characters to return (default: 10000).
     """
-    result: str | None = _mcp_call("web_fetch_exa", {"urls": [url], "maxCharacters": max_chars})
-    if result:
-        return result
     try:
         resp: httpx.Response = httpx.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30, follow_redirects=True)
         if resp.status_code != 200:
