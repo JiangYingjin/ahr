@@ -81,10 +81,6 @@ def cmd_run(args: Namespace):
     if args.bg:
         _run_background(args.task, mode)
         return
-    if getattr(args, "record", None):
-        run_dir = Path(args.record).parent
-        _run_foreground(runtime, args.task, run_dir)
-        return
     _run_foreground(runtime, args.task)
 
 

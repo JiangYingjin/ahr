@@ -18,7 +18,6 @@ def main():
 
     run_p = sub.add_parser("run", help="一次性任务执行")
     run_p.add_argument("task", nargs="?", default="", help="任务描述")
-    run_p.add_argument("--record", help="自定义 events.jsonl 路径")
     run_p.add_argument("--resume", help="从运行目录恢复")
     run_p.add_argument("--fork", help="从运行目录分支")
     run_p.add_argument("--at", default="main:0", help="分支点 thread_id:seq（默认 main:0）")
