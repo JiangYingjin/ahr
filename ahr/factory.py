@@ -93,7 +93,7 @@ def _build_tool_list(mode: str) -> list:
         read_file, write_file, list_directory, edit_file,
         run_bash, web_search, web_fetch,
     ]
-    tools.extend(_discover_mcp_tools())
+    tools.extend(MCPClientManager.discover())
     return _filter_tools(tools)
 
 
