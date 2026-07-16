@@ -47,5 +47,6 @@ def runner() -> AgentRunner:
 @pytest.fixture
 def clean_env(monkeypatch):
     """Isolate env vars from the host environment."""
-    monkeypatch.setenv("AHR_LOG_DIR", "/tmp/ahr_e2e_logs")
+    from runtime.settings import settings
+    settings.log_dir = Path("/tmp/ahr_e2e_logs")
     return monkeypatch

@@ -7,9 +7,11 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from runtime.settings import settings
+
 log = logging.getLogger(__name__)
 
-MCP_CONFIG_PATH: Path = Path.home() / ".config" / "ahr" / "mcp.json"
+MCP_CONFIG_PATH: Path = settings.mcp_config
 
 ServerConfig = dict[str, Any]
 

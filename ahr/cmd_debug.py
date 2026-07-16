@@ -8,10 +8,10 @@ from argparse import Namespace
 from pathlib import Path
 
 from ahr.factory import build_runtime
-from runtime import AHR_CACHE_DIR
+from runtime.settings import settings
 from runtime.tools.mcp import MCPClientManager, resolve_mcp_config, register_servers
 
-CONFIG_DIR = Path.home() / ".config" / "ahr"
+CONFIG_DIR: Path = settings.mcp_config.parent
 
 
 def _debug_config():
@@ -74,7 +74,7 @@ def _dump_tools(label: str, schemas: list):
 
 def _show_cached_or_sync():
     """显示缓存（优先）或同步拉取（缓存过期/不存在时）。"""
-    cache_dir = AHR_CACHE_DIR
+    cache_dir: Path = settings.cache_dir
     cache_files = sorted(cache_dir.glob("mcp_*_tools.json"))
     cached_data = None
 
@@ -115,9 +115,7 @@ def _show_cached_or_sync():
 
 def _debug_mcp():
     print("\n── MCP ───────────────────────────────────────")
-    cfg_path = os.environ.get("MCP_CONFIG_PATH", "")
-    if not cfg_path:
-        cfg_path = str(Path.home() / ".config" / "ahr" / "mcp.json")
+    cfg_path: str = str(settings.mcp_config)
     print(f"  config: {cfg_path}" if Path(cfg_path).exists() else "  config: (not set)")
     if Path(cfg_path).exists():
         _show_cached_or_sync()

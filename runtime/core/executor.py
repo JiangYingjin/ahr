@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import secrets
 import time
 import traceback
@@ -17,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from runtime.core.types import AssistantMessage, ToolInfo, ToolMessage
+from runtime.settings import settings
 from runtime.toolkit import HookPipeline, HookDecision, HookResult
 
 
@@ -108,7 +108,7 @@ class ToolExecutor:
         for h in getattr(self.hooks, '_hooks', []):
             if hasattr(h, 'run_dir') and h.run_dir:
                 return h.run_dir
-        default = os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs"))
+        default = str(settings.log_dir)
         try:
             dirs = sorted(Path(default).iterdir(), reverse=True)
             if dirs:
@@ -130,7 +130,7 @@ def truncate(content: str, tool: str = "", tool_call_id: str = "",
     lines = content.split("\n")
     if len(lines) <= max_lines and len(content.encode("utf-8")) <= max_bytes:
         return content
-    store = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr"))) / "tool-output"
+    store = settings.log_dir.parent / "tool-output"
     store.mkdir(parents=True, exist_ok=True)
     fp = store / f"{uuid.uuid4().hex[:16]}.txt"
     fp.write_text(content, encoding="utf-8")

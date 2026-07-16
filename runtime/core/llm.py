@@ -202,47 +202,22 @@ class LLMClient:
 
 # ── 工厂函数 ──────────────────────────────────────────────────────────────
 
-ENV_KEYS = {
-    "OPENAI_API_KEY": "API key",
-    "OPENAI_API_BASE": "API base URL (OpenAI-compatible)",
-    "MODEL_NAME": "Model name (OpenAI-compatible)",
-}
-
 
 def get_llm(model: str | None = None, temperature: float = 0) -> LLMClient:
-    """从环境变量构建 LLMClient 实例。自动加载 .env 文件。"""
-    import os
-    from pathlib import Path
+    """从 settings 构建 LLMClient 实例。.env 已在 runtime/settings 中自动加载。"""
+    from runtime.settings import settings
 
-    # Search for .env: cwd → project root → upward
-    env_path: Path | None = None
-    _root: Path = Path(__file__).resolve().parent.parent.parent  # ahr/ project root
-    for candidate in [Path.cwd() / ".env", _root / ".env"]:
-        if candidate.exists():
-            env_path = candidate
-            break
-    if env_path is None:
-        env_path = _root / ".env"
-    if env_path.exists():
-        for line in env_path.read_text().splitlines():
-            line: str = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k: str
-            v: str
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip())
-    missing: list[str] = [f"  {k}: {ENV_KEYS[k]}" for k in ENV_KEYS if k not in os.environ]
-    if missing:
+    if not settings.openai_api_key or not settings.openai_api_base or not settings.model_name:
         print("=" * 60)
-        print("  Missing required environment variables (create .env or export):")
-        for line in missing:
-            print(line)
+        print("  Missing LLM configuration. Create a .env file with:")
+        print("    OPENAI_API_KEY=<your-key>")
+        print("    OPENAI_API_BASE=<your-base-url>")
+        print("    MODEL_NAME=<your-model>")
         print("=" * 60)
         raise SystemExit(1)
     return LLMClient(
-        model_name=model or os.environ["MODEL_NAME"],
-        api_key=os.environ["OPENAI_API_KEY"],
-        base_url=os.environ["OPENAI_API_BASE"],
+        model_name=model or settings.model_name,
+        api_key=settings.openai_api_key,
+        base_url=settings.openai_api_base,
         temperature=temperature,
     )

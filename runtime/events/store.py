@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-LOG_DIR: Path = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
+from runtime.settings import settings
+
+LOG_DIR: Path = settings.log_dir
 
 
 def new_run_dir() -> Path:

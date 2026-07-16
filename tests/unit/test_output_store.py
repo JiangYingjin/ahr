@@ -19,8 +19,12 @@ def test_large_bytes_truncated():
 
 
 def test_truncate_writes_file(tmp_path):
-    import os
-    os.environ["AHR_LOG_DIR"] = str(tmp_path)
-    r = truncate("x" * 200000, "run_bash", max_lines=10, max_bytes=100)
-    assert "output truncated" in r
-    assert list((tmp_path / "tool-output").iterdir())
+    from runtime.settings import settings
+    log_dir = settings.log_dir
+    settings.log_dir = tmp_path / "runs"
+    try:
+        r = truncate("x" * 200000, "run_bash", max_lines=10, max_bytes=100)
+        assert "output truncated" in r
+        assert list((tmp_path / "tool-output").iterdir())
+    finally:
+        settings.log_dir = log_dir

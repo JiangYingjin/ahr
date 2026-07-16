@@ -7,8 +7,9 @@ import subprocess
 from pathlib import Path
 
 from runtime.core.types import tool, ToolInfo
+from runtime.settings import settings
 
-WORKSPACE: str = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
+WORKSPACE: str = str(settings.workspace)
 
 
 @tool

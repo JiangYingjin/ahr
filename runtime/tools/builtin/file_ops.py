@@ -8,7 +8,9 @@ from pathlib import Path
 from runtime.core.types import tool
 from runtime.guardrails import is_config_protected
 
-WORKSPACE: str = os.environ.get("AHR_WORKSPACE", str(Path.home() / ".local" / "share" / "ahr" / "workspace"))
+from runtime.settings import settings
+
+WORKSPACE: str = str(settings.workspace)
 
 
 def _safe_workspace() -> str:

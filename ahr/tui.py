@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from ahr.factory import build_runtime
+from runtime.settings import settings
 
 BANNER = r"""
   ╔══════════════════════════════════╗
@@ -28,7 +29,7 @@ BANNER = r"""
     /quit    — exit
 """
 
-CONFIG_PATH = Path.home() / ".config" / "ahr" / "config.json"
+CONFIG_PATH: Path = settings.config_path
 
 
 def _current_mode() -> str:

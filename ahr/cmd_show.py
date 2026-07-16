@@ -1,10 +1,11 @@
 """ahr show — 单个运行的详细信息。"""
 
 import json
-import os
 from pathlib import Path
 
-RUNS_DIR = Path(os.environ.get("AHR_LOG_DIR", str(Path.home() / "log" / "ahr" / "runs")))
+from runtime.settings import settings
+
+RUNS_DIR: Path = settings.log_dir
 
 
 def cmd_show(args):
