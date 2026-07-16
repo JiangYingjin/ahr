@@ -12,9 +12,6 @@ from runtime.events.store import LOG_DIR, find_events
 
 def cmd_run(args: Namespace):
     runner = AgentRunner(mode=getattr(args, "mode", "yolo"))
-    if args.replay:
-        runner.replay(Path(args.replay))
-        return
     if args.resume:
         run_dir = Path(args.resume)
         runner.resume(find_events(run_dir), run_dir, args.task or "")
@@ -33,7 +30,7 @@ def cmd_run(args: Namespace):
         run_dir = events_path.parent
         stop = StopToken()
         _sig.signal(_sig.SIGTERM, lambda s, f: (stop.stop(), __import__("sys").exit(128 + s))[0])
-        runner.run(args.task, run_dir=run_dir, events_path=events_path)
+        runner.run(args.task, run_dir=run_dir)
         return
     runner.run(args.task)
 
