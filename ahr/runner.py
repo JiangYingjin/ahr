@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import sys
+from multiprocessing import Process
 from pathlib import Path
 from typing import Optional
 
@@ -61,21 +62,17 @@ class AgentRunner:
         return result
 
     def _run_background(self, task: str) -> RunResult:
-        import subprocess
         run_dir = new_run_dir()
-        events_path = run_dir / "events.jsonl"
-        proc = subprocess.Popen(
-            [sys.executable, "-m", "ahr", "run", task, "--record", str(events_path), "--mode", self.mode],
-            stdout=open(run_dir / "run.log", "w"), stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-        )
+        p = Process(target=_bg_worker, args=(task, str(run_dir), self.mode))
+        p.start()
         write_meta(run_dir, {"run_id": run_dir.name, "model": os.environ.get("MODEL_NAME", ""),
-                              "pid": proc.pid, "events": 0, "prompt_tokens": 0,
+                              "pid": p.pid, "events": 0, "prompt_tokens": 0,
                               "completion_tokens": 0, "cache_read_tokens": 0,
                               "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
-        print(f"[background] PID: {proc.pid}")
+        print(f"[background] PID: {p.pid}")
         print(f"  run:   {run_dir}")
         print(f"  log:   {run_dir / 'run.log'}")
-        print(f"  jsonl: {events_path}")
+        print(f"  jsonl: {run_dir / 'events.jsonl'}")
         return RunResult(run_dir=run_dir, status="bg")
 
     def resume(self, events_path: Path, run_dir: Path, task: str = "", mock_llm=None) -> RunResult:
@@ -129,3 +126,11 @@ class AgentRunner:
         result = replay_session(source_path, up_to_seq)
         print(f"  replayed {result.meta['replayed_steps']} steps across {thread_seqs} threads")
         return result
+
+
+def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:
+    from runtime.factory import build_runtime
+    from runtime.events.runs import run_session
+    run_dir = Path(run_dir_str)
+    runtime = build_runtime(mode=mode)
+    run_session(runtime, task, run_dir)
