@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import time
 from pathlib import Path
 from typing import Any
@@ -20,11 +19,8 @@ log = logging.getLogger(__name__)
 class ToolSchemaCache:
     """TTL 文件缓存，存储 MCP 工具模式。避免启动时重复 HTTP 往返。"""
 
-    def __init__(self, name: str, cache_dir: Path | None = None) -> None:
-        cache_dir = cache_dir or Path(
-            os.environ.get("MCP_CACHE_DIR", str(Path.home() / ".cache" / "ahr"))
-        )
-        self._file: Path = cache_dir / f"mcp_{name}_tools.json"
+    def __init__(self, name: str) -> None:
+        self._file: Path = Path.home() / ".cache" / "ahr" / f"mcp_{name}_tools.json"
 
     def load(self) -> list[MCPToolSchema] | None:
         try:
