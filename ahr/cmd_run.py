@@ -82,12 +82,7 @@ def cmd_run(args: Namespace):
         _run_background(args.task, mode)
         return
     if getattr(args, "record", None):
-        from runtime.core.types import StopToken
-        import signal as _sig
-        events_path = Path(args.record)
-        run_dir = events_path.parent
-        stop = StopToken()
-        _sig.signal(_sig.SIGTERM, lambda s, f: (stop.stop(), __import__("sys").exit(128 + s))[0])
+        run_dir = Path(args.record).parent
         _run_foreground(runtime, args.task, run_dir)
         return
     _run_foreground(runtime, args.task)
