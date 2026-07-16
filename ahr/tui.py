@@ -104,20 +104,24 @@ def repl():
 
 def _run_interactive(agent, task: str, thread_id: str):
     in_reasoning = False
+    cursor_saved = False
     response_text = ""
 
-    def _final_render():
-        if response_text.strip():
-            console.print()
-            console.print(Markdown(response_text))
+    def _save():
+        nonlocal cursor_saved
+        if not cursor_saved:
+            console.file.write("\0337")
+            console.file.flush()
+            cursor_saved = True
 
     async def _stream():
-        nonlocal in_reasoning, response_text
+        nonlocal in_reasoning, cursor_saved, response_text
         async for event_type, data in agent.astream_events(task, thread_id):
             if event_type == "token":
                 if in_reasoning:
                     console.print("\n")
                     in_reasoning = False
+                _save()
                 response_text += data[0]
                 console.print(data[0], end="", highlight=False)
 
@@ -141,12 +145,16 @@ def _run_interactive(agent, task: str, thread_id: str):
                     console.print(f"     {line}")
 
             elif event_type in ("step_done", "done"):
-                _final_render()
+                if cursor_saved and response_text.strip():
+                    console.file.write("\0338\033[J")
+                    console.file.flush()
+                    console.print(Markdown(response_text))
                 break
 
     try:
         asyncio.run(_stream())
     except Exception:
-        console.file.write("\0338\033[J")
-        console.file.flush()
+        if cursor_saved:
+            console.file.write("\0338\033[J")
+            console.file.flush()
         raise
