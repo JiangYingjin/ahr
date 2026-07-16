@@ -141,7 +141,7 @@ def _run_interactive(agent, task: str, thread_id: str):
 
             elif event_type == "tool_result":
                 tool_name, content = data[0], data[1]
-                console.print(f"[green]<- {tool_name}[/green]")
+                console.print(f"\n[green]<- {tool_name}[/green]")
                 for line in str(content)[:200].splitlines():
                     console.print(f"     {line}")
                 console.print()
