@@ -22,16 +22,18 @@ def run_session(
     runtime: Agent,
     task: str,
     run_dir: Optional[Path] = None,
+    verbose: bool = True,
 ) -> RunResult:
     if run_dir is None:
         run_dir = new_run_dir()
     events_path: Path = run_dir / "events.jsonl"
 
-    print(f"  run:   {run_dir.name}")
-    print(f"  pid:   {os.getpid()}")
-    print(f"  jsonl: {events_path}")
-    print(f"  log:   {run_dir / 'run.log'}")
-    print()
+    if verbose:
+        print(f"  run:   {run_dir.name}")
+        print(f"  pid:   {os.getpid()}")
+        print(f"  jsonl: {events_path}")
+        print(f"  log:   {run_dir / 'run.log'}")
+        print()
 
     model_name: str = runtime.llm.model_name
     write_meta(run_dir, {"run_id": run_dir.name, "model": model_name,
@@ -49,7 +51,8 @@ def run_session(
     meta.update(aggregate_usage(events_path))
     write_status(run_dir, "done", meta)
     ev = meta["events"]
-    print(f"  done:  {ev} events recorded")
+    if verbose:
+        print(f"  done:  {ev} events recorded")
     return RunResult(run_dir=run_dir, events=ev,
                      tool_calls=meta["tool_calls"], status="done", meta=meta)
 
@@ -60,6 +63,7 @@ def resume_session(
     run_dir: Path,
     task: str = "",
     mock_llm: object = None,
+    verbose: bool = True,
 ) -> RunResult:
     all_events = load_events(str(events_path))
     session = reconstruct_state(all_events)
@@ -70,14 +74,16 @@ def resume_session(
         summary = "; ".join(
             f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
             for tc in pending_tc)
-        print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded: {summary}")
+        if verbose:
+            print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded: {summary}")
         for msg in reversed(messages):
             if hasattr(msg, "tool_calls") and msg.tool_calls:
                 msg.tool_calls = [tc for tc in msg.tool_calls
                                   if not any(ptc["id"] == tc.get("id") for ptc in pending_tc)]
                 break
 
-    print(f"  resume {run_dir.name}  +{task!r}" if task else f"  resume {run_dir.name}  (continue)")
+    if verbose:
+        print(f"  resume {run_dir.name}  +{task!r}" if task else f"  resume {run_dir.name}  (continue)")
 
     rt = runtime
     if mock_llm:
@@ -99,7 +105,8 @@ def resume_session(
                    "prompt_tokens": usage["prompt_tokens"],
                    "completion_tokens": usage["completion_tokens"],
                    "cache_rate": usage["cache_rate"], "cost": usage["cost"]})
-    print(f"  +{actual} events -> {events_path}")
+    if verbose:
+        print(f"  +{actual} events -> {events_path}")
     return RunResult(run_dir=run_dir, events=actual, tool_calls=usage["tool_calls"], status="done", meta=meta)
 
 
@@ -108,6 +115,7 @@ def fork_session(
     source_path: Path,
     at: str,
     task: str,
+    verbose: bool = True,
 ) -> RunResult:
     events_path = find_events(source_path)
     all_events = load_events(str(events_path))
@@ -140,6 +148,7 @@ def fork_session(
 
     actual = count_lines(new_events)
     write_status(new_dir, "done", {"events": actual})
-    print(f"  fork {source_path.name}@{at} -> {new_dir.name} ({copied} events copied)")
-    print(f"  {actual} events -> {new_events}")
+    if verbose:
+        print(f"  fork {source_path.name}@{at} -> {new_dir.name} ({copied} events copied)")
+        print(f"  {actual} events -> {new_events}")
     return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)

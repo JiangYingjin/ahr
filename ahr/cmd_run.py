@@ -35,7 +35,7 @@ def _run_foreground(runtime, task: str, run_dir: Optional[Path] = None) -> RunRe
     old = sys.stdout
     sys.stdout = tee
     try:
-        return run_session(runtime, task, run_dir)
+        return run_session(runtime, task, run_dir, verbose=True)
     finally:
         sys.stdout = old
 
@@ -56,7 +56,7 @@ def _resume_task(runtime, events_path: Path, run_dir: Path, task: str = "", mock
     old = sys.stdout
     sys.stdout = tee
     try:
-        return resume_session(runtime, events_path, run_dir, task, mock_llm)
+        return resume_session(runtime, events_path, run_dir, task, mock_llm, verbose=True)
     finally:
         sys.stdout = old
 
@@ -66,7 +66,7 @@ def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:
     from runtime.events.runs import run_session
     run_dir = Path(run_dir_str)
     runtime = build_runtime(mode=mode)
-    run_session(runtime, task, run_dir)
+    run_session(runtime, task, run_dir, verbose=False)
 
 
 def cmd_run(args: Namespace):
@@ -79,7 +79,7 @@ def cmd_run(args: Namespace):
         return
     if args.fork:
         from runtime.events.runs import fork_session
-        fork_session(runtime, Path(args.fork), args.at, args.task or "")
+        fork_session(runtime, Path(args.fork), args.at, args.task or "", verbose=True)
         return
     if args.bg:
         _run_background(args.task, mode)
