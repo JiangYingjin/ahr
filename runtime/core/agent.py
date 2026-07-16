@@ -89,7 +89,6 @@ class AgentRuntime:
         tool_ids: dict[str, int] = {}
         tool_args: dict[str, str] = {}
         in_reasoning: bool = False
-        stream_started: bool = False
         meta: dict = {"tool_calls": 0, "_llm_calls": 0, "last_output": "",
                 "prompt_tokens": 0,
                 "completion_tokens": 0, "cache_read_tokens": 0,
@@ -105,8 +104,8 @@ class AgentRuntime:
             if event_type == "content":
                 if in_reasoning:
                     _print("", flush=True); in_reasoning = False
-                if not stream_started:
-                    _print("  ", end="", flush=True); stream_started = True
+                if not meta["last_output"]:
+                    _print("  ", end="", flush=True)
                 _print(data[0], end="", flush=True)
 
             elif event_type == "reasoning":
@@ -125,7 +124,7 @@ class AgentRuntime:
                     tool_ids[call_id] = tool_count
                     tool_args[call_id] = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
                 meta["tool_log"].append({"name": name, "args": targs or {}, "seq": tool_count})
-                _print(f"\n\n  🔧 [{tool_count}] {name}({tool_args.get(call_id, '')})", flush=True)
+                _print(f"\n\n  ── {name}({tool_args.get(call_id, '')}) ──", flush=True)
 
             elif event_type == "tool_result":
                 tool_name: str = data[0]
@@ -134,17 +133,18 @@ class AgentRuntime:
                 dur: float = data[3] if len(data) >= 4 else 0.0
                 n: int = tool_ids.pop(call_id, tool_count) if call_id else tool_count
                 args_str: str = tool_args.pop(call_id, "") if call_id else ""
-                _print(f"\n  ✅ [{n}] {tool_name}({args_str})", flush=True)
+                success: bool = not str(content).startswith("Error")
+                _print(f"\n  {'✅' if success else '❌'} [{n}] {tool_name}({args_str}) {f'({dur:.0f}ms)' if dur else ''}", flush=True)
                 for entry in meta["tool_log"]:
                     if entry["name"] == tool_name and entry.get("seq") == n:
                         entry["result_preview"] = str(content)[:200]
-                        entry["success"] = not str(content).startswith("Error")
+                        entry["success"] = success
                         break
                 for line in str(content)[:200].splitlines():
                     _print(f"     {line}", flush=True)
                 if active_sink:
                     active_sink.record(ToolResult(content=str(content), tool=tool_name,
-                                           tool_call_id=call_id, success=not str(content).startswith("Error"),
+                                           tool_call_id=call_id, success=success,
                                            duration_ms=dur))
                 meta["tool_calls"] += 1
 
@@ -179,6 +179,7 @@ class AgentRuntime:
                 errors = _state.get("errors", [])
                 if errors:
                     meta["errors"] = meta.get("errors", []) + errors
+                _print(f"\n\n  ── 完成 ({tool_count} 步, {meta['tool_calls']} 工具调用) ──", flush=True)
                 if active_sink:
                     u: dict = meta
                     active_sink.record(TurnDone(
