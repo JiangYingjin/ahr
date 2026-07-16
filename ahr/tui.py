@@ -15,7 +15,6 @@ from pathlib import Path
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.panel import Panel
-from rich.prompt import Prompt
 
 from runtime.factory import build_runtime
 from runtime.settings import settings
@@ -53,10 +52,9 @@ def repl():
     agent = build_runtime(mode=mode)
     thread_id = "main"
 
-    Prompt.prompt_suffix = " "
     while True:
         try:
-            line = Prompt.ask("[bold cyan]>[/bold cyan]").strip()
+            line = input("> ").strip()
         except (EOFError, KeyboardInterrupt):
             console.print("\nGoodbye!")
             break
