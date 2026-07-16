@@ -23,7 +23,7 @@ from runtime.tools.builtin import (
     read_file, write_file, list_directory, edit_file,
     run_bash, web_search, web_fetch,
 )
-from runtime.core.types import tool, ToolInfo
+from runtime.core.types import tool, ToolInfo, StreamEvent
 
 
 def run(task: str, **kwargs: Any) -> AgentResult:
@@ -41,6 +41,7 @@ def run(task: str, **kwargs: Any) -> AgentResult:
 __all__ = [
     "Agent",
     "AgentResult",
+    "StreamEvent",
     "run",
     "tool", "ToolInfo",
     "read_file", "write_file", "list_directory", "edit_file",

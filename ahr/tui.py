@@ -113,39 +113,39 @@ def _run_interactive(agent, task: str, thread_id: str):
 
     async def _stream():
         nonlocal in_reasoning, cursor_saved, response_text
-        async for event_type, data in agent.astream_events(task, thread_id):
-            if event_type == "content":
+        async for ev in agent.astream_events(task, thread_id):
+            if ev.type == "content":
                 if in_reasoning:
                     console.print("\n")
                     in_reasoning = False
                 _save()
-                response_text += data[0]
-                console.print(data[0], end="", highlight=False)
+                response_text += ev.data[0]
+                console.print(ev.data[0], end="", highlight=False)
 
-            elif event_type == "reasoning":
+            elif ev.type == "reasoning":
                 if not in_reasoning:
                     in_reasoning = True
-                console.print(f"[dim]{data}[/dim]", end="", highlight=False)
+                console.print(f"[dim]{ev.data}[/dim]", end="", highlight=False)
 
-            elif event_type == "tool_start":
+            elif ev.type == "tool_start":
                 if in_reasoning:
                     console.print("\n")
                     in_reasoning = False
                     nl = ""
                 else:
                     nl = "\n"
-                name, targs = data[0], data[1]
+                name, targs = ev.data[0], ev.data[1]
                 args_str = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
                 console.print(f"{nl}[cyan]-> {name}({args_str})[/cyan]")
 
-            elif event_type == "tool_result":
-                tool_name, content = data[0], data[1]
+            elif ev.type == "tool_result":
+                tool_name, content = ev.data[0], ev.data[1]
                 console.print(f"\n[green]<- {tool_name}[/green]")
                 for line in str(content)[:200].splitlines():
                     console.print(f"     {line}")
                 console.print()
 
-            elif event_type in ("turn_done", "done"):
+            elif ev.type in ("turn_done", "done"):
                 if cursor_saved and response_text.strip():
                     console.file.write("\0338\033[J")
                     console.file.flush()

@@ -23,7 +23,7 @@ from typing import Any, AsyncGenerator
 
 from runtime.core.agent import Engine
 from runtime.core.llm import LLMProtocol
-from runtime.core.types import AgentResult
+from runtime.core.types import AgentResult, StreamEvent, DONE, TURN_DONE
 from runtime.settings import Settings
 
 
@@ -133,8 +133,8 @@ class Runtime:
         task: str,
         thread_id: str = "default",
         max_steps: int = 25,
-    ) -> AsyncGenerator[tuple[str, Any], None]:
-        """流式入口：逐事件产出 (event_type, data)。"""
+    ) -> AsyncGenerator[StreamEvent, None]:
+        """流式入口：逐事件产出 ``StreamEvent``。"""
         agent: Engine = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")

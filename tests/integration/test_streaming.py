@@ -52,8 +52,8 @@ def test_prefetch_during_stream():
 
     events = []
     async def collect():
-        async for ev_type, data in agent.astream_events("ping it", "test_prefetch"):
-            events.append((ev_type, data))
+        async for ev in agent.astream_events("ping it", "test_prefetch"):
+            events.append((ev.type, ev.data))
     import asyncio
     asyncio.run(collect())
 
@@ -89,8 +89,8 @@ def test_no_tool_no_prefetch():
     events = []
 
     async def collect():
-        async for ev_type, data in agent.astream_events("say hi", "test_no_tool"):
-            events.append((ev_type, data))
+        async for ev in agent.astream_events("say hi", "test_no_tool"):
+            events.append((ev.type, ev.data))
     import asyncio
     asyncio.run(collect())
 
@@ -119,13 +119,12 @@ def test_multiple_tool_calls_parallel_prefetch():
 
     events = []
     async def collect():
-        async for ev_type, data in agent.astream_events("do two", "test_multi"):
-            events.append((ev_type, data))
+        async for ev in agent.astream_events("do two", "test_multi"):
+            events.append((ev.type, ev.data))
     import asyncio
     asyncio.run(collect())
 
     types = [e[0] for e in events]
-
     tool_starts = [e for e in events if e[0] == "tool_start"]
     assert len(tool_starts) == 2, f"应有 2 个 tool_start，实为 {len(tool_starts)}"
 

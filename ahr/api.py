@@ -40,7 +40,7 @@ import queue
 import threading
 from typing import Any, Callable, Generator
 
-from runtime.core.types import AgentResult
+from runtime.core.types import AgentResult, StreamEvent
 
 
 class Agent:
@@ -126,22 +126,23 @@ class Agent:
         self._ensure()
         return self._loop.run_until_complete(self._rt.run(task, thread_id))
 
-    def stream(self, task: str, thread_id: str = "default") -> Generator[tuple[str, Any], None, None]:
-        """同步事件流生成器，逐事件产出 ``(event_type, data)``。"""
+    def stream(self, task: str, thread_id: str = "default") -> Generator[StreamEvent, None, None]:
+        """同步事件流生成器，逐事件产出 ``StreamEvent``。"""
         self._ensure()
         q: queue.Queue = queue.Queue(maxsize=64)
         _sentinel: object = object()
 
         async def _produce() -> None:
             try:
-                async for event_type, data in self._rt.stream(task, thread_id):
-                    q.put((event_type, data))
-                    cbs = self._callbacks.get(event_type, [])
+                async for ev in self._rt.stream(task, thread_id):
+                    q.put(ev)
+                    cbs = self._callbacks.get(ev.type, [])
                     for cb in cbs:
+                        cb_data = ev.data
                         if asyncio.iscoroutinefunction(cb):
-                            await cb(*data) if isinstance(data, tuple) else await cb(data)
+                            await cb(*cb_data) if isinstance(cb_data, tuple) else await cb(cb_data)
                         else:
-                            cb(*data) if isinstance(data, tuple) else cb(data)
+                            cb(*cb_data) if isinstance(cb_data, tuple) else cb(cb_data)
             finally:
                 q.put(_sentinel)
 
@@ -178,7 +179,10 @@ class Agent:
         async def _all() -> list[AgentResult]:
             return await asyncio.gather(*[_one(i, t) for i, t in enumerate(tasks)])
 
-        return self._loop.run_until_complete(_all())
+        result = self._loop.run_until_complete(_all())
+        if hasattr(self._rt, '_agent') and self._rt._agent:
+            self._rt._agent._sessions.clear()
+        return result
 
     def close(self) -> None:
         """释放 Runtime 资源。"""

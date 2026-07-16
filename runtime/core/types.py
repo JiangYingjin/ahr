@@ -193,10 +193,41 @@ class ToolInfo:
     def invoke(self, args: dict[str, Any]) -> str:
         return str(self._info["func"](**args))
 
+    def __call__(self, **kwargs: Any) -> str:
+        """``callable(tool)`` 代理到 ``invoke()``。"""
+        return self.invoke(kwargs)
+
 
 def tool_from_info(info: dict[str, Any]) -> ToolInfo:
     """从包含 name/description/args_schema/func 的字典创建 ToolInfo。"""
     return ToolInfo(info)
+
+
+# ── Event types ───────────────────────────────────────────
+
+
+# 事件类型常量（替代魔术字符串）
+CONTENT: str = "content"
+REASONING: str = "reasoning"
+TOOL_START: str = "tool_start"
+TOOL_RESULT: str = "tool_result"
+LLM_RESPONSE: str = "llm_response"
+TURN_DONE: str = "turn_done"
+DONE: str = "done"
+
+
+@dataclass
+class StreamEvent:
+    """结构化流式事件。
+
+    由 ``astream_events`` / ``Agent.stream()`` 产出。通过 ``.type`` 和 ``.data`` 访问::
+
+        async for ev in agent.astream_events(task):
+            if ev.type == content:
+                text, full = ev.data
+    """
+    type: str = ""
+    data: Any = None
 
 
 # ── Stop token ─────────────────────────────────────────────
@@ -255,4 +286,7 @@ __all__ = [
     "BaseMessage", "UserMessage", "AssistantMessage", "ToolMessage", "SystemMessage",
     "AssistantMessageChunk", "AgentResult",
     "tool", "ToolInfo", "tool_from_info", "StopToken",
+    "StreamEvent",
+    "CONTENT", "REASONING", "TOOL_START", "TOOL_RESULT",
+    "LLM_RESPONSE", "TURN_DONE", "DONE",
 ]

@@ -13,7 +13,10 @@ import time
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
-from runtime.core.types import AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken, AgentResult
+from runtime.core.types import (
+    AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken, AgentResult,
+    StreamEvent, CONTENT, REASONING, TOOL_START, TOOL_RESULT, LLM_RESPONSE, TURN_DONE, DONE,
+)
 from runtime.core.executor import ToolExecutor, ToolCall, truncate
 from runtime.core.llm import LLMProtocol
 from runtime.context import ContextManager
@@ -56,11 +59,11 @@ class Engine:
         """异步入口：消费 astream_events 并返回 AgentResult。"""
         last_output: str = ""
         state: dict = {}
-        async for event_type, data in self.astream_events(task, thread_id, max_steps=max_steps):
-            if event_type == "turn_done":
-                last_output, state = data
-            elif event_type == "done":
-                state = data
+        async for ev in self.astream_events(task, thread_id, max_steps=max_steps):
+            if ev.type == TURN_DONE:
+                last_output, state = ev.data
+            elif ev.type == DONE:
+                state = ev.data
         return AgentResult(
             output=last_output,
             llm_calls=state.get("llm_calls", 0),
@@ -97,28 +100,28 @@ class Engine:
         _first_event_time: float = time.monotonic()
         _print = lambda *a, **kw: None if quiet else print(*a, **kw)
 
-        async for event_type, data in self.astream_events(task, thread_id):
+        async for ev in self.astream_events(task, thread_id):
             if stop_token and stop_token.is_set:
                 break
 
-            if event_type == "content":
+            if ev.type == "content":
                 if in_reasoning:
                     _print("", flush=True); in_reasoning = False
                 if not meta["last_output"]:
                     _print("  ", end="", flush=True)
-                _print(data[0], end="", flush=True)
+                _print(ev.data[0], end="", flush=True)
 
-            elif event_type == "reasoning":
+            elif ev.type == "reasoning":
                 if not in_reasoning:
                     _print("\n  🧠 ", end="", flush=True); in_reasoning = True
-                _print(data, end="", flush=True)
+                _print(ev.data, end="", flush=True)
 
-            elif event_type == "tool_start":
+            elif ev.type == "tool_start":
                 if in_reasoning:
                     _print("", flush=True); in_reasoning = False
-                name: str = data[0]
-                targs: dict | None = data[1]
-                call_id: str = data[2] if len(data) >= 3 else ""
+                name: str = ev.data[0]
+                targs: dict | None = ev.data[1]
+                call_id: str = ev.data[2] if len(ev.data) >= 3 else ""
                 tool_count += 1
                 if call_id:
                     tool_ids[call_id] = tool_count
@@ -126,11 +129,11 @@ class Engine:
                 meta["tool_log"].append({"name": name, "args": targs or {}, "seq": tool_count})
                 _print(f"\n  ── {name}({tool_args.get(call_id, '')}) ──", flush=True)
 
-            elif event_type == "tool_result":
-                tool_name: str = data[0]
-                content: str = data[1]
-                call_id: str = data[2] if len(data) >= 3 else ""
-                dur: float = data[3] if len(data) >= 4 else 0.0
+            elif ev.type == "tool_result":
+                tool_name: str = ev.data[0]
+                content: str = ev.data[1]
+                call_id: str = ev.data[2] if len(ev.data) >= 3 else ""
+                dur: float = ev.data[3] if len(ev.data) >= 4 else 0.0
                 n: int = tool_ids.pop(call_id, tool_count) if call_id else tool_count
                 args_str: str = tool_args.pop(call_id, "") if call_id else ""
                 success: bool = not str(content).startswith("Error")
@@ -148,8 +151,8 @@ class Engine:
                                            duration_ms=dur))
                 meta["tool_calls"] += 1
 
-            elif event_type == "llm_response":
-                d: dict = data
+            elif ev.type == "llm_response":
+                d: dict = ev.data
                 llm_calls += 1
                 u: dict = d.get("usage", {}) or {}
                 meta["prompt_tokens"] += u.get("prompt_tokens", 0)
@@ -173,8 +176,8 @@ class Engine:
                     if d.get("tool_calls"):
                         active_sink.flush()
 
-            elif event_type == "turn_done":
-                meta["last_output"], _state = data
+            elif ev.type == "turn_done":
+                meta["last_output"], _state = ev.data
                 meta["_llm_calls"] = llm_calls
                 errors = _state.get("errors", [])
                 if errors:
@@ -254,13 +257,13 @@ class Engine:
                         if chunk.content:
                             accumulated += chunk.content
                             current_text = accumulated
-                            yield "content", (chunk.content, accumulated)
+                            yield StreamEvent(CONTENT, (chunk.content, accumulated))
 
                         akw: dict[str, Any] = chunk.additional_kwargs or {}
                         reasoning: str = akw.get("reasoning", "") if isinstance(akw, dict) else ""
                         if reasoning:
                             accumulated_reasoning += reasoning
-                            yield "reasoning", reasoning
+                            yield StreamEvent(REASONING, reasoning)
 
                         for tc in chunk.tool_call_chunks or []:
                             idx: int = tc.get("index", 0)
@@ -278,7 +281,7 @@ class Engine:
                                     _tool_tasks[call_id] = asyncio.create_task(
                                         self._prefetch_tool(b["name"], parsed_args, call_id, _prefetch_cache)
                                     )
-                                    yield "tool_start", (b["name"], parsed_args, b["id"])
+                                    yield StreamEvent(TOOL_START, (b["name"], parsed_args, b["id"]))
                                 except json.JSONDecodeError:
                                     pass
 
@@ -308,7 +311,7 @@ class Engine:
                         pass
 
             # llm_response 在流结束后立即产出，不等 tool prefetch
-            yield "llm_response", {
+            yield StreamEvent(LLM_RESPONSE, {
                 "content": accumulated,
                 "reasoning": accumulated_reasoning,
                 "tool_calls": tc_list,
@@ -320,7 +323,7 @@ class Engine:
                 "tps": timing.get("tps", 0.0),
                 "cache_rate": round(usage.get("cache_read_tokens", 0) / usage.get("prompt_tokens", 1), 4) if usage.get("prompt_tokens") else 0,
                 "cost": usage.get("cost_details", {}).get("upstream_inference_cost", 0) or 0,
-            }
+            })
 
             # 等所有 prefetch 完成后再产出 tool_result
             if _tool_tasks:
@@ -335,7 +338,7 @@ class Engine:
             if not tc_list:
                 state["_usage"] = self._get_usage_stats(llm)
                 self._sessions[thread_id] = {"messages": messages, "state": state}
-                yield "turn_done", (current_text, state)
+                yield StreamEvent(TURN_DONE, (current_text, state))
                 break
 
             async def _exec_one(tc: dict[str, Any]) -> tuple[dict[str, Any], str, float]:
@@ -352,7 +355,7 @@ class Engine:
                 return tc, r, dur
             tasks: list[asyncio.Task[tuple[dict[str, Any], str, float]]] = [_exec_one(tc) for tc in tc_list]
             for tc, result, dur in await asyncio.gather(*tasks):
-                yield "tool_result", (tc["name"], result, tc["id"], dur)
+                yield StreamEvent(TOOL_RESULT, (tc["name"], result, tc["id"], dur))
                 state["tool_results"] += [{"tool": tc["name"], "content": truncate(result)}]
                 messages.append(ToolMessage(content=result, tool_call_id=tc["id"], name=tc["name"]))
 
@@ -362,7 +365,7 @@ class Engine:
             _step += 1
 
         self._sessions[thread_id] = {"messages": messages, "state": state}
-        yield "done", state
+        yield StreamEvent(DONE, state)
 
     # ── 内部方法 ──────────────────────────────────────────────────────
 
