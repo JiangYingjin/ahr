@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from runtime.core.agent import Agent
 from runtime.core.llm import get_llm
-from runtime.tools.builtin.task import make_task_tool
-from runtime.tools.builtin.skill import make_skill_tool
+from runtime.tools import default_tools, make_skill_tool, make_task_tool
 from runtime.context import ContextManager, build_system_prompt
 from runtime.settings import settings
 from runtime.skills import discover_skills
 from runtime.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
-from runtime.tools import read_file, write_file, list_directory, edit_file, run_bash, web_search, web_fetch
-from runtime.tools.mcp import MCPClientManager
 
 
 # ── 钩子管道 ──────────────────────────────────────────────
@@ -33,18 +28,8 @@ def _build_hooks(mode: str = "yolo") -> HookPipeline:
 # ── Agent 构建 ────────────────────────────────────────────
 
 
-def _build_tool_list() -> list:
-    tools: list[Any] = [
-        read_file, write_file, list_directory, edit_file,
-        run_bash,  # web_search, web_fetch — 临时注释以测试 MCP Exa 工具
-    ]
-    tools.extend(MCPClientManager.discover())
-    return tools
-
-
 def build_runtime(llm_override=None, mode: str = "yolo") -> Agent:
-    """构建 Agent 运行时。mode: yolo | plan | ask。"""
-    tools = _build_tool_list()
+    tools = default_tools()
     hooks = _build_hooks(mode)
     llm = llm_override or get_llm()
     skills = discover_skills(settings.skills_dir)
