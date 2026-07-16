@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, StepDone
 
 
 # ── Event assertions ──────────────────────────────────────

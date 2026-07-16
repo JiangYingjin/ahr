@@ -93,7 +93,7 @@ class ToolResult(Event):
 
 
 @dataclass
-class AgentDone(Event):
+class StepDone(Event):
     """Agent 完成事件：记录该 thread 的 token 用量、耗时、工具调用等。"""
     type: str = "step_done"
     events: int = 0

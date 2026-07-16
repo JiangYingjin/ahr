@@ -4,7 +4,7 @@ import json
 import os
 import tempfile
 
-from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, StepDone
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events, ReconstructedSession
 from runtime.core.types import AssistantMessage, ToolMessage, SystemMessage
 
@@ -44,7 +44,7 @@ class TestEventSchema:
         assert d["success"] is True
 
     def test_step_done_fields(self):
-        e = AgentDone(events=5, tool_calls=3, total_tokens=1000)
+        e = StepDone(events=5, tool_calls=3, total_tokens=1000)
         d = e.to_dict()
         assert d["events"] == 5
         assert d["tool_calls"] == 3

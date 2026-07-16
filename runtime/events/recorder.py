@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from runtime.events.schema import Event, SessionInit, LLMResponse, ToolResult, AgentDone
+from runtime.events.schema import Event, SessionInit, LLMResponse, ToolResult, StepDone
 from runtime.core.types import BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage
 
 

@@ -3,7 +3,7 @@
 import json, tempfile
 from pathlib import Path
 
-from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, StepDone
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from runtime.core.types import AssistantMessage, ToolMessage, SystemMessage
 

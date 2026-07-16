@@ -72,7 +72,7 @@ class Agent:
         quiet: bool = False,
     ) -> tuple[int, dict]:
         """运行并自动记录事件到 EventRecorder。替换 AgentRunner._record_stream。"""
-        from runtime.events.schema import LLMResponse, ToolResult, AgentDone
+        from runtime.events.schema import LLMResponse, ToolResult, StepDone
 
         llm_calls: int = 0
         tool_count: int = 0
@@ -164,7 +164,7 @@ class Agent:
                 meta["last_output"], _state = data
                 if sink:
                     u: dict = meta
-                    sink.record(AgentDone(
+                    sink.record(StepDone(
                         thread_id=thread_id, events=meta["events"],
                         tool_calls=meta["tool_calls"],
                         total_tokens=u.get("prompt_tokens", 0) + u.get("completion_tokens", 0),
