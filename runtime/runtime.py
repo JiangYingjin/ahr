@@ -68,11 +68,26 @@ class Runtime:
     # ── 公共方法 ─────────────────────────────────────
 
     async def run(self, task: str, thread_id: str = "default") -> AgentResult:
-        """简化入口：执行任务并返回 AgentResult（等待完成）。"""
+        """简化入口：执行任务并返回 AgentResult（等待完成）。
+
+        内部使用 ``recorded_invoke``，保留推理/工具/响应的流式打印输出。
+        """
         agent: AgentRuntime = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")
-        return await agent.ainvoke(task, thread_id)
+        _, meta = await agent.recorded_invoke(task, thread_id=thread_id)
+        return AgentResult(
+            output=meta.get("last_output", ""),
+            llm_calls=meta.get("_llm_calls", 0),
+            total_tokens=meta.get("prompt_tokens", 0) + meta.get("completion_tokens", 0),
+            tool_results=meta.get("tool_log", []),
+            errors=meta.get("errors", []),
+            usage={k: meta.get(k, 0) for k in (
+                "prompt_tokens", "completion_tokens", "input_tokens",
+                "cache_read_tokens", "cost",
+            )},
+            duration_ms=meta.get("total_duration_ms", 0.0),
+        )
 
     def stream(
         self,

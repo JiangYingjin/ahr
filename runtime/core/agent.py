@@ -90,7 +90,7 @@ class AgentRuntime:
         tool_args: dict[str, str] = {}
         in_reasoning: bool = False
         stream_started: bool = False
-        meta: dict = {"tool_calls": 0, "last_output": "",
+        meta: dict = {"tool_calls": 0, "_llm_calls": 0, "last_output": "",
                 "prompt_tokens": 0,
                 "completion_tokens": 0, "cache_read_tokens": 0,
                 "input_tokens": 0, "cache_rate": 0, "cost": 0,
@@ -175,6 +175,10 @@ class AgentRuntime:
 
             elif event_type == "turn_done":
                 meta["last_output"], _state = data
+                meta["_llm_calls"] = llm_calls
+                errors = _state.get("errors", [])
+                if errors:
+                    meta["errors"] = meta.get("errors", []) + errors
                 if active_sink:
                     u: dict = meta
                     active_sink.record(TurnDone(
