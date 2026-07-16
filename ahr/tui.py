@@ -105,7 +105,7 @@ def _run_interactive(agent, task: str, thread_id: str):
         async for event_type, data in agent.astream_events(task, thread_id):
             if event_type == "token":
                 if in_reasoning:
-                    console.print("", highlight=False)
+                    console.print("\n")
                     in_reasoning = False
                 if not stream_started:
                     console.print("  ", end="", highlight=False)
@@ -114,13 +114,13 @@ def _run_interactive(agent, task: str, thread_id: str):
 
             elif event_type == "reasoning":
                 if not in_reasoning:
-                    console.print("\n  [dim]--- ", end="", highlight=False)
+                    console.print("  [dim]...[/dim] ", end="", highlight=False)
                     in_reasoning = True
                 console.print(f"[dim]{data}[/dim]", end="", highlight=False)
 
             elif event_type == "tool_start":
                 if in_reasoning:
-                    console.print("", highlight=False)
+                    console.print("\n")
                     in_reasoning = False
                 name, targs = data[0], data[1]
                 args_str = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
