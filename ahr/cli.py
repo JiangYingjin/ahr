@@ -62,8 +62,6 @@ def main():
         cmd_show(args)
     elif args.command == "stop":
         cmd_stop(args)
-    elif args.command == "resume":
-        cmd_resume(args)
     elif args.command == "debug":
         cmd_debug(args)
     else:

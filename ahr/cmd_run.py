@@ -1,4 +1,4 @@
-"""ahr run / resume — CLI 执行入口。"""
+"""ahr run — CLI 执行入口。"""
 from __future__ import annotations
 
 import sys
@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Optional
 
 from runtime.factory import build_runtime
-from runtime.events.runs import run_session, resume_session
-from runtime.events.store import RunResult, new_run_dir, find_events, LOG_DIR
+from runtime.events.runs import run_session, resume_session, fork_session
+from runtime.events.store import RunResult, new_run_dir, find_events
 
 
 class _Tee:
@@ -48,16 +48,6 @@ def _run_background(task: str, mode: str) -> RunResult:
     return RunResult(run_dir=run_dir, status="bg")
 
 
-def _resume_task(runtime, events_path: Path, run_dir: Path, task: str = "", mock_llm=None) -> RunResult:
-    tee = _Tee(run_dir / "run.log", append=True)
-    old = sys.stdout
-    sys.stdout = tee
-    try:
-        return resume_session(runtime, events_path, run_dir, task, mock_llm, verbose=True)
-    finally:
-        sys.stdout = old
-
-
 def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:
     from runtime.factory import build_runtime
     from runtime.events.runs import run_session
@@ -66,29 +56,35 @@ def _bg_worker(task: str, run_dir_str: str, mode: str) -> None:
     run_session(runtime, task, run_dir, verbose=False)
 
 
+def _resolve_run_dir(path_or_id: str) -> Path | None:
+    p = Path(path_or_id)
+    if not p.exists():
+        from runtime.events.store import LOG_DIR
+        p = LOG_DIR / path_or_id
+    return p if p.exists() else None
+
+
 def cmd_run(args: Namespace):
     mode = getattr(args, "mode", "yolo")
     runtime = build_runtime(mode=mode)
 
     if args.resume:
-        run_dir = Path(args.resume)
-        _resume_task(runtime, find_events(run_dir), run_dir, args.task or "")
+        run_dir = _resolve_run_dir(args.resume)
+        if not run_dir:
+            print(f"  Error: run '{args.resume}' not found")
+            return
+        tee = _Tee(run_dir / "run.log", append=True)
+        old = sys.stdout
+        sys.stdout = tee
+        try:
+            resume_session(runtime, find_events(run_dir), run_dir, args.task or "", verbose=True)
+        finally:
+            sys.stdout = old
         return
     if args.fork:
-        from runtime.events.runs import fork_session
         fork_session(runtime, Path(args.fork), args.at, args.task or "", verbose=True)
         return
     if args.bg:
         _run_background(args.task, mode)
         return
     _run_foreground(runtime, args.task)
-
-
-def cmd_resume(args):
-    path = args.run_id
-    run_dir = path if path.startswith("/") else LOG_DIR / path
-    if not run_dir.exists():
-        print(f"  Error: run '{args.run_id}' not found")
-        return
-    runtime = build_runtime()
-    _resume_task(runtime, find_events(run_dir), run_dir, args.task or "")
