@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 from pathlib import Path
@@ -12,14 +11,11 @@ from runtime.core.agent import Agent
 from runtime.core.llm import get_llm
 from runtime.tools.builtin.task import make_task_tool
 from runtime.tools.builtin.skill import make_skill_tool
-from runtime.core.types import tool_from_info
 from runtime.context import ContextManager, build_agent_instructions
 from runtime.skills import discover_skills, format_available_skills
 from runtime.toolkit import HookPipeline, DenyListHook, AskModeHook, PlanModeHook, RateLimitHook
-from runtime.tools.builtin.file_ops import read_file, write_file, list_directory, edit_file
-from runtime.tools.builtin.code_exec import run_bash
-from runtime.tools.builtin.web_search import web_search, web_fetch
-from runtime.tools.mcp import MCPClientManager, ToolCallable, resolve_mcp_config, register_servers
+from runtime.tools import read_file, write_file, list_directory, edit_file, run_bash, web_search, web_fetch
+from runtime.tools.mcp import MCPClientManager
 from ahr.config import resolve_agents_paths, resolve_skills_dirs
 
 CACHE_DIR = Path(os.environ.get("AHR_CACHE_DIR", str(Path.home() / ".cache" / "ahr")))
@@ -66,34 +62,7 @@ def _build_hooks(mode: str = "yolo") -> HookPipeline:
 
 
 def _discover_mcp_tools() -> list:
-    servers = resolve_mcp_config()
-    if not servers:
-        return []
-
-    mcp = MCPClientManager()
-    register_servers(mcp, servers)
-
-    # 从磁盘缓存加载（不阻塞启动）
-    schemas = mcp.get_cached_tools()
-
-    # 后台异步连接 + 发现 + 更新缓存
-    mcp.background_sync()
-
-    return [_wrap_mcp_tool(mcp, s) for s in schemas]
-
-
-def _wrap_mcp_tool(mcp: MCPClientManager, schema: Any) -> Any:
-    callable_obj = ToolCallable(mcp, schema.name, schema.description or schema.name)
-    return tool_from_info({
-        "name": schema.name,
-        "description": schema.description or schema.name,
-        "args_schema": (
-            schema.input_schema
-            if isinstance(schema.input_schema, dict)
-            else {"type": "object", "properties": {}}
-        ),
-        "func": callable_obj,
-    })
+    return MCPClientManager.discover()
 
 
 # ── System Prompt 构建 ──────────────────────────────────

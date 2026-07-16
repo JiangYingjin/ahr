@@ -1,14 +1,9 @@
 """MCP 模型上下文协议客户端 — stdio / HTTP 双传输，后台非阻塞初始化。
 
-使用方式：:
+一行使用：::
 
-    from runtime.tools.mcp import MCPClientManager, resolve_mcp_config, register_servers
-
-    mcp = MCPClientManager()
-    servers = resolve_mcp_config()
-    register_servers(mcp, servers)
-    schemas = mcp.get_cached_tools()
-    mcp.background_sync()
+    from runtime.tools.mcp import MCPClientManager
+    mcp_tools = MCPClientManager.discover()
 """
 
 from runtime.tools.mcp._models import MCPToolSchema, MCPServerInfo

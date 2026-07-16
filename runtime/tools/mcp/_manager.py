@@ -97,6 +97,19 @@ class MCPClientManager:
         bg = BackgroundLoop.instance()
         bg.submit(self._bg_sync())
 
+    @classmethod
+    def discover(cls) -> list:
+        """从默认配置加载 MCP 工具（缓存优先，后台同步）。一行完成。"""
+        from runtime.tools.mcp._config import resolve_mcp_config, register_servers
+        servers = resolve_mcp_config()
+        if not servers:
+            return []
+        self = cls()
+        register_servers(self, servers)
+        tools = self.build_tools()
+        self.background_sync()
+        return tools
+
     async def _bg_sync(self) -> None:
         try:
             await self._connect_all()
@@ -138,6 +151,21 @@ class MCPClientManager:
 
     def make_tool_callable(self, schema: MCPToolSchema) -> ToolCallable:
         return ToolCallable(self, schema.name, schema.description or schema.name)
+
+    def build_tools(self) -> list:
+        """从缓存 schemas 构建可直接挂载到 Agent 的 ToolInfo 列表。"""
+        from runtime.core.types import tool_from_info
+        tools = []
+        for schema in self.get_cached_tools():
+            callable_obj = ToolCallable(self, schema.name, schema.description or schema.name)
+            tools.append(tool_from_info({
+                "name": schema.name,
+                "description": schema.description or schema.name,
+                "args_schema": schema.input_schema if isinstance(schema.input_schema, dict)
+                               else {"type": "object", "properties": {}},
+                "func": callable_obj,
+            }))
+        return tools
 
     async def close_all(self) -> None:
         for client in self._clients.values():
