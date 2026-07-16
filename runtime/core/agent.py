@@ -1,6 +1,6 @@
 """Agent — 核心 ReAct 循环，集成 ToolExecutor、Memory、Guardrails。
 
-零外部框架依赖。使用 ChatModel 进行 LLM
+零外部框架依赖。使用 LLMClient 进行 LLM
 调用、自定义消息类型，以及手动异步 ReAct while 循环。
 
 所有 LLM 调用通过流式 astream_events 生成器进行。"""

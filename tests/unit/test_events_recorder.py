@@ -69,18 +69,18 @@ class TestReconstruct:
         assert "reply" in str(s.messages)  # main thread has the user+llm messages
 
 
-class TestMockChatModel:
+class TestMockLLMClient:
     def test_from_events_and_astream(self):
-        from runtime.events.checkpoint import MockChatModel
-        m = MockChatModel([{"content": "hi", "tool_calls": []}])
+        from runtime.events.checkpoint import MockLLMClient
+        m = MockLLMClient([{"content": "hi", "tool_calls": []}])
         assert m.replay_count == 1
         import asyncio
         chunks = asyncio.run(_collect(m))
         assert "hi" in chunks[0]
 
     def test_exhausted(self):
-        from runtime.events.checkpoint import MockChatModel
-        m = MockChatModel([])
+        from runtime.events.checkpoint import MockLLMClient
+        m = MockLLMClient([])
         assert m.replay_index == m.replay_count == 0
 
 

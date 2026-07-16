@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ahr.runner import AgentRunner
-from runtime.events.checkpoint import MockChatModel
+from runtime.events.checkpoint import MockLLMClient
 
 
 @pytest.fixture(scope="session")
@@ -21,16 +21,16 @@ def workspace_root(tmp_path_factory) -> Path:
 
 @pytest.fixture
 def mock_llm_simple():
-    """MockChatModel with 2 canned responses: content only, no tools."""
-    return MockChatModel([
+    """MockLLMClient with 2 canned responses: content only, no tools."""
+    return MockLLMClient([
         {"content": "Hello! I'm a mock agent.", "tool_calls": []},
     ])
 
 
 @pytest.fixture
 def mock_llm_with_tool():
-    """MockChatModel with 3 responses including a tool call."""
-    return MockChatModel([
+    """MockLLMClient with 3 responses including a tool call."""
+    return MockLLMClient([
         {"content": "Let me read the file.", "tool_calls": []},
         {"content": "",
          "tool_calls": [{"name": "read_file", "args": {"path": "/etc/hostname"}, "id": "call_1"}]},

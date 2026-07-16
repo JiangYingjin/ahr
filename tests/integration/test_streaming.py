@@ -146,7 +146,7 @@ def test_timing_in_llm_response():
     mock = _make_mock([
         [("Hello world", [])],
     ])
-    mock._last_timing = {  # 模拟 ChatModel._last_timing 的设置
+    mock._last_timing = {  # 模拟 LLMClient._last_timing 的设置
         "ttft_ms": 150.0,
         "total_duration_ms": 1200.0,
         "tps": 45.2,
@@ -179,12 +179,12 @@ def test_timing_in_llm_response():
 
 def test_timing_recorded_to_jsonl(tmp_path):
     """duration_ms 应写入 JSONL 文件，可在重放时读出。"""
-    from runtime.events.checkpoint import MockChatModel
+    from runtime.events.checkpoint import MockLLMClient
     from runtime.events.recorder import EventRecorder, load_events
     from runtime.events.schema import LLMResponse
     from runtime.core.types import AssistantMessage
 
-    mock = MockChatModel([{"content": "Hello", "tool_calls": []}])
+    mock = MockLLMClient([{"content": "Hello", "tool_calls": []}])
     mock._last_timing = {"ttft_ms": 80.0, "total_duration_ms": 500.0, "tps": 30.0, "output_tokens": 12, "total_chars": 5}
     mock._last_usage = {"prompt_tokens": 10, "completion_tokens": 12, "total_tokens": 22}
 
@@ -205,7 +205,7 @@ def test_timing_recorded_to_jsonl(tmp_path):
     from runtime.toolkit import ToolExecutor
     from ahr.factory import build_runtime
 
-    mock2 = MockChatModel([{"content": "Hi", "tool_calls": []}])
+    mock2 = MockLLMClient([{"content": "Hi", "tool_calls": []}])
     mock2._last_timing = {"ttft_ms": 100.0, "total_duration_ms": 600.0, "tps": 25.0, "output_tokens": 15, "total_chars": 2}
     mock2._last_usage = {"prompt_tokens": 8, "completion_tokens": 15, "total_tokens": 23}
 

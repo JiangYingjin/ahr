@@ -1,4 +1,4 @@
-"""ChatModel — 独立 OpenAI 兼容的 LLM 客户端。
+"""LLMClient — 独立 OpenAI 兼容的 LLM 客户端。
 
 基于 httpx 直接实现，零 LangChain/LangGraph 依赖。
 支持流式、工具调用、推理 token 提取。
@@ -65,7 +65,7 @@ def _msgs_to_openai(messages: list) -> list[dict]:
     return result
 
 
-class ChatModel:
+class LLMClient:
     """基于原始 httpx 的 OpenAI 兼容聊天模型。
 
     无 LangChain/LangGraph 依赖。支持流式、工具调用、
@@ -81,9 +81,9 @@ class ChatModel:
         self._last_usage: dict = {}
         self._last_timing: dict = {}
 
-    def with_tools(self, tools: list) -> ChatModel:
+    def with_tools(self, tools: list) -> LLMClient:
         """返回绑定工具集的新实例，不修改原实例。"""
-        new = ChatModel.__new__(ChatModel)
+        new = LLMClient.__new__(LLMClient)
         new.__dict__.update(self.__dict__)
         new._tools = [_to_openai_schema(t) for t in tools]
         return new
@@ -209,8 +209,8 @@ ENV_KEYS = {
 }
 
 
-def get_llm(model: str | None = None, temperature: float = 0) -> ChatModel:
-    """从环境变量构建 ChatModel 实例。自动加载 .env 文件。"""
+def get_llm(model: str | None = None, temperature: float = 0) -> LLMClient:
+    """从环境变量构建 LLMClient 实例。自动加载 .env 文件。"""
     import os
     from pathlib import Path
 
@@ -240,7 +240,7 @@ def get_llm(model: str | None = None, temperature: float = 0) -> ChatModel:
             print(line)
         print("=" * 60)
         raise SystemExit(1)
-    return ChatModel(
+    return LLMClient(
         model_name=model or os.environ["MODEL_NAME"],
         api_key=os.environ["OPENAI_API_KEY"],
         base_url=os.environ["OPENAI_API_BASE"],

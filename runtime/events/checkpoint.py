@@ -1,4 +1,4 @@
-"""MockChatModel：用于确定性重放。
+"""MockLLMClient：用于确定性重放。
 
 从 JSONL 文件读取 llm_response 事件并通过相同的 Agent astream_events
 接口重放 — 不需要实际的 LLM 调用。
@@ -13,7 +13,7 @@ from typing import Any, AsyncIterator, Optional
 from runtime.core.types import AssistantMessageChunk, BaseMessage
 
 
-class MockChatModel:
+class MockLLMClient:
     def __init__(self, responses: list[dict[str, Any]]) -> None:
         self._responses: list[dict[str, Any]] = responses
         self._idx: int = 0
@@ -22,21 +22,21 @@ class MockChatModel:
         self._last_usage: dict[str, Any] = {}
 
     @classmethod
-    def from_events(cls, events: list[dict[str, Any]], thread_id: str = "main") -> MockChatModel:
-        """从事件列表构建 MockChatModel，筛选指定 thread_id 的 llm_response 事件。"""
+    def from_events(cls, events: list[dict[str, Any]], thread_id: str = "main") -> MockLLMClient:
+        """从事件列表构建 MockLLMClient，筛选指定 thread_id 的 llm_response 事件。"""
         return cls([
             e for e in events
             if e.get("type") == "llm_response" and e.get("thread_id", "main") == thread_id
         ])
 
     @classmethod
-    def from_jsonl(cls, path: str, thread_id: str = "main") -> MockChatModel:
-        """从 JSONL 文件直接加载事件并构建 MockChatModel。"""
+    def from_jsonl(cls, path: str, thread_id: str = "main") -> MockLLMClient:
+        """从 JSONL 文件直接加载事件并构建 MockLLMClient。"""
         from runtime.events.recorder import load_events
         return cls.from_events(load_events(path), thread_id)
 
-    def with_tools(self, tools: list[dict[str, Any]]) -> MockChatModel:
-        """绑定工具列表（兼容 ChatModel 接口）。"""
+    def with_tools(self, tools: list[dict[str, Any]]) -> MockLLMClient:
+        """绑定工具列表（兼容 LLMClient 接口）。"""
         self._tools = tools
         return self
 

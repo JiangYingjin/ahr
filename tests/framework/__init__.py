@@ -212,8 +212,8 @@ def make_mock_llm_responses(responses: list[dict]) -> list[dict]:
 
 
 def build_mock_chat_model(responses: list[dict]):
-    from runtime.events.checkpoint import MockChatModel
-    return MockChatModel(responses)
+    from runtime.events.checkpoint import MockLLMClient
+    return MockLLMClient(responses)
 
 
 def run_with_mock(runner, task: str, responses: list[dict]) -> tuple[Path, list[dict]]:

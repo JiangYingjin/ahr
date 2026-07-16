@@ -201,7 +201,7 @@ class AgentRunner:
         return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)
 
     def replay(self, source_path: Path, up_to_seq: Optional[int] = None) -> RunResult:
-        from runtime.events.checkpoint import MockChatModel
+        from runtime.events.checkpoint import MockLLMClient
         events_path = find_events(Path(source_path))
         all_events = load_events(str(events_path))
         thread_seqs: dict[str, int] = {}
@@ -216,7 +216,7 @@ class AgentRunner:
 
         total = 0
         for tid, max_seq in sorted(thread_seqs.items()):
-            mock = MockChatModel.from_events(all_events, thread_id=tid)
+            mock = MockLLMClient.from_events(all_events, thread_id=tid)
             runtime = self.build_runtime(mock_llm=mock)
             session = reconstruct_state(all_events, thread_id=tid, up_to_seq=up_to_seq)
             runtime._sessions[tid] = {"messages": session.messages, "state": session.state}
