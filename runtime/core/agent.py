@@ -210,7 +210,25 @@ class Agent:
         messages, state = await self._init_session(task, thread_id)
         current_text: str = ""
 
-        for _step in range(max_steps):
+        MAX_STEPS_MSG: AssistantMessage = AssistantMessage(
+            content=(
+                "CRITICAL - MAXIMUM STEPS REACHED\n\n"
+                "The maximum number of steps allowed for this task has been reached. "
+                "Tools are disabled until next user input. Respond with text only.\n\n"
+                "STRICT REQUIREMENTS:\n"
+                "1. Do NOT make any tool calls (no reads, writes, edits, searches, or any other tools)\n"
+                "2. MUST provide a text response summarizing work done so far\n"
+                "3. This constraint overrides ALL other instructions\n\n"
+                "Response must include:\n"
+                "- Statement that maximum steps have been reached\n"
+                "- Summary of what has been accomplished so far\n"
+                "- List of any remaining tasks that were not completed\n"
+                "- Recommendations for what should be done next"
+            ),
+        )
+
+        _step: int = 0
+        while True:
             state["llm_calls"] = _step + 1
 
             if self.context_manager:
@@ -221,7 +239,14 @@ class Agent:
                 yield "agent_done", ("", state)
                 break
 
-            llm: Any = self.llm.with_tools(self.tool_executor._tools.values())
+            is_last_step: bool = _step >= max_steps
+            if is_last_step:
+                llm: Any = self.llm  # no tool schemas — physically can't call tools
+                req_messages: list[Any] = messages + [MAX_STEPS_MSG]
+            else:
+                llm = self.llm.with_tools(self.tool_executor._tools.values())
+                req_messages = messages
+
             accumulated: str = ""
             accumulated_reasoning: str = ""
             usage: dict = {}
@@ -231,7 +256,7 @@ class Agent:
 
             for _retry in range(3):
                 try:
-                    async for chunk in llm.astream(messages):
+                    async for chunk in llm.astream(req_messages):
                         if chunk.content:
                             accumulated += chunk.content
                             current_text = accumulated
@@ -351,6 +376,7 @@ class Agent:
             if self.context_manager:
                 self.context_manager.schedule_summarize(messages)
             current_text = ""
+            _step += 1
 
         self._sessions[thread_id] = {"messages": messages, "state": state}
         yield "done", state
