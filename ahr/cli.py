@@ -46,10 +46,6 @@ def main():
     stop_p = sub.add_parser("stop", help="停止正在运行的运行")
     stop_p.add_argument("run_id", help="运行目录名称")
 
-    resume_p = sub.add_parser("resume", help="继续运行（可选带上新的指令）")
-    resume_p.add_argument("run_id", help="运行目录名称")
-    resume_p.add_argument("task", nargs="?", default="", help="可选的用户消息")
-
     debug_p = sub.add_parser("debug", help="检查运行时内部状态")
     debug_p.add_argument("sub", choices=["tools", "mcp", "model", "runtime", "config"], help="要检查的内容")
 

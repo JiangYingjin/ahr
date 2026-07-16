@@ -9,7 +9,7 @@ from typing import Optional
 
 from runtime.core.agent import Agent
 from runtime.factory import build_runtime
-from runtime.events.runs import run_session, resume_session, fork_session, replay_session
+from runtime.events.runs import run_session, resume_session, fork_session
 from runtime.events.store import RunResult, new_run_dir, write_meta
 
 
@@ -112,19 +112,6 @@ class AgentRunner:
         result = fork_session(self.runtime, source_path, at, task)
         print(f"  fork {source_path.name}@{at} → {result.run_dir.name} ({copied} events copied)")
         print(f"  {result.events} events → {result.run_dir / 'events.jsonl'}")
-        return result
-
-    def replay(self, source_path: Path, up_to_seq: Optional[int] = None) -> RunResult:
-        from runtime.events.recorder import load_events
-        from runtime.events.store import count_lines, find_events
-        events_path = find_events(Path(source_path))
-        all_events = load_events(str(events_path))
-        lines = count_lines(events_path)
-        thread_seqs = len({e.get("thread_id", "main") for e in all_events})
-
-        print(f"  replay: {lines} events from {events_path.parent.name}")
-        result = replay_session(source_path, up_to_seq)
-        print(f"  replayed {result.meta['replayed_steps']} steps across {thread_seqs} threads")
         return result
 
 

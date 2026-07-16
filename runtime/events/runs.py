@@ -1,6 +1,6 @@
 """运行生命周期：一次运行的事件记录与结果聚合。
 
-run_session / resume_session / fork_session / replay_session
+run_session / resume_session / fork_session
 封装完整的 EventRecorder 设置 → 记录 → recorded_invoke → 结果聚合。
 不处理 sys.stdout / _Tee / print — 那是 ahr/runner.py 的职责。"""
 
@@ -9,10 +9,8 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Optional
 
 from runtime.core.agent import Agent
-from runtime.core.mock_llm import MockLLMClient
 from runtime.events.schema import SessionInit, UserMessage
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from runtime.events.store import (
@@ -134,35 +132,3 @@ def fork_session(
     actual = count_lines(new_events)
     write_status(new_dir, "done", {"events": actual})
     return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)
-
-
-def replay_session(
-    source_path: Path,
-    up_to_seq: Optional[int] = None,
-) -> RunResult:
-    """确定性重放：从事件文件读入 MockLLMClient，逐线程重放。"""
-    events_path = find_events(Path(source_path))
-    all_events = load_events(str(events_path))
-    thread_seqs: dict[str, int] = {}
-    for e in all_events:
-        tid = e.get("thread_id", "main")
-        seq = e.get("seq", 0)
-        thread_seqs[tid] = max(thread_seqs.get(tid, 0), seq)
-
-    run_dir = events_path.parent
-    total = 0
-    for tid, max_seq in sorted(thread_seqs.items()):
-        mock = MockLLMClient.from_events(all_events, thread_id=tid)
-        from runtime.factory import build_runtime
-        runtime = build_runtime(llm_override=mock)
-        session = reconstruct_state(all_events, thread_id=tid, up_to_seq=up_to_seq)
-        runtime._sessions[tid] = {"messages": session.messages, "state": session.state}
-
-        async def _count():
-            c = 0
-            async for _ in runtime.astream_events("", tid):
-                c += 1
-            return c
-        total += asyncio.run(_count())
-
-    return RunResult(run_dir=run_dir, status="replay_done", meta={"replayed_steps": total})
