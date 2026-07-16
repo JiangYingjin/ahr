@@ -19,7 +19,7 @@ def default_tools() -> list[Any]:
     """默认工具列表：内建工具 + MCP 发现工具。"""
     tools: list[Any] = [
         read_file, write_file, list_directory, edit_file,
-        run_bash, web_search, web_fetch,
+        run_bash,  # web_search, web_fetch — 临时注释以测试 MCP Exa 工具
     ]
     tools.extend(MCPClientManager.discover())
     return tools
