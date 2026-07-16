@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ahr.runner import AgentRunner
-from runtime.events.checkpoint import MockLLMClient
+from runtime.core.mock_llm import MockLLMClient
 
 
 @pytest.fixture(scope="session")

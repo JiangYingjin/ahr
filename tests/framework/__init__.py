@@ -212,7 +212,7 @@ def make_mock_llm_responses(responses: list[dict]) -> list[dict]:
 
 
 def build_mock_chat_model(responses: list[dict]):
-    from runtime.events.checkpoint import MockLLMClient
+    from runtime.core.mock_llm import MockLLMClient
     return MockLLMClient(responses)
 
 

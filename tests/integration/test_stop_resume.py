@@ -9,7 +9,7 @@ from tests.framework import assert_seq_monotonic
 
 class TestStopResumeIntegration:
     def test_resume_keeps_seq_contiguous(self, runner, tmp_path):
-        from runtime.events.checkpoint import MockLLMClient
+        from runtime.core.mock_llm import MockLLMClient
         from runtime.events.schema import UserMessage
         from runtime.events.recorder import EventRecorder
         from runtime.factory import build_runtime
@@ -26,7 +26,7 @@ class TestStopResumeIntegration:
         assert_seq_monotonic(load_events_from(ep), "main")
 
     def test_resume_discards_pending(self, runner, tmp_path):
-        from runtime.events.checkpoint import MockLLMClient
+        from runtime.core.mock_llm import MockLLMClient
         from runtime.events.recorder import load_events
         ep = tmp_path / "pending.jsonl"
         events = [

@@ -185,7 +185,7 @@ class AgentRunner:
                 f.write(json.dumps(e, ensure_ascii=False) + "\n")
                 copied += 1
 
-        runtime = build_runtime(mode=self.mode)
+        runtime = self.runtime
         runtime._sessions["fork"] = {"messages": messages, "state": state}
         print(f"  fork {source_path.name}@{at} → {new_dir.name} ({copied} events copied)")
 
@@ -199,7 +199,7 @@ class AgentRunner:
         return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)
 
     def replay(self, source_path: Path, up_to_seq: Optional[int] = None) -> RunResult:
-        from runtime.events.checkpoint import MockLLMClient
+        from runtime.core.mock_llm import MockLLMClient
         events_path = find_events(Path(source_path))
         all_events = load_events(str(events_path))
         thread_seqs: dict[str, int] = {}

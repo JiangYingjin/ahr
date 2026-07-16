@@ -179,7 +179,7 @@ def test_timing_in_llm_response():
 
 def test_timing_recorded_to_jsonl(tmp_path):
     """duration_ms 应写入 JSONL 文件，可在重放时读出。"""
-    from runtime.events.checkpoint import MockLLMClient
+    from runtime.core.mock_llm import MockLLMClient
     from runtime.events.recorder import EventRecorder, load_events
     from runtime.events.schema import LLMResponse
     from runtime.core.types import AssistantMessage

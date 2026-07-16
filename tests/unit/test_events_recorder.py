@@ -71,7 +71,7 @@ class TestReconstruct:
 
 class TestMockLLMClient:
     def test_from_events_and_astream(self):
-        from runtime.events.checkpoint import MockLLMClient
+        from runtime.core.mock_llm import MockLLMClient
         m = MockLLMClient([{"content": "hi", "tool_calls": []}])
         assert m.replay_count == 1
         import asyncio
@@ -79,7 +79,7 @@ class TestMockLLMClient:
         assert "hi" in chunks[0]
 
     def test_exhausted(self):
-        from runtime.events.checkpoint import MockLLMClient
+        from runtime.core.mock_llm import MockLLMClient
         m = MockLLMClient([])
         assert m.replay_index == m.replay_count == 0
 

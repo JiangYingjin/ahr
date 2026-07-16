@@ -9,7 +9,7 @@ from runtime.core.types import (
 )
 from runtime.events.schema import Event, SessionInit, UserMessage, LLMResponse, ToolResult, AgentDone
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state, ReconstructedSession
-from runtime.events.checkpoint import MockLLMClient
+from runtime.core.mock_llm import MockLLMClient
 from runtime.guardrails import InputValidator, OutputValidator, is_config_protected
 from runtime.skills import SkillInfo, discover_skills, format_available_skills, load_skill_content
 
