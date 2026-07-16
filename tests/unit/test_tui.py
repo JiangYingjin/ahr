@@ -3,7 +3,7 @@ from ahr.tui import BANNER, _current_mode
 
 
 def test_banner_contains_ahr():
-    assert "AHR" in BANNER
+    assert "AHR" in BANNER.renderable
 
 
 def test_default_mode():

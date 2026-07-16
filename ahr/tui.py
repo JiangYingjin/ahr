@@ -1,6 +1,5 @@
-"""ahr 交互式 REPL — 多轮对话支持，进程内 Agent 同 thread_id 循环。
+"""ahr 交互式 REPL — 进程内 Agent 同 thread_id 多轮对话。
 
-输入多条消息，Agent 在同一个会话上下文中连续作答。
 命令：
   /mode [yolo|plan|ask]  切换执行模式
   /tools                  列出可用工具
@@ -11,25 +10,22 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 from pathlib import Path
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.prompt import Prompt
 
 from runtime.factory import build_runtime
 from runtime.settings import settings
 
-BANNER = r"""
-  ╔══════════════════════════════╗
-  ║  AHR  Agent Harness Runtime ║
-  ║  REPL                       ║
-  ╚══════════════════════════════╝
-  Commands:
-    /tools   — list all tools
-    /mode    — show/change mode (yolo|plan|ask)
-    /help    — show this help
-    /quit    — exit
-"""
-
+console = Console()
 CONFIG_PATH: Path = settings.config_path
+
+BANNER = Panel.fit(
+    "AHR  Agent Harness Runtime  —  REPL",
+    subtitle="/help for commands",
+)
 
 
 def _current_mode() -> str:
@@ -48,7 +44,7 @@ def _set_mode(mode: str):
 
 
 def repl():
-    print(BANNER)
+    console.print(BANNER)
     mode = _current_mode()
 
     agent = build_runtime(mode=mode)
@@ -56,9 +52,9 @@ def repl():
 
     while True:
         try:
-            line = input(f"\n[{mode}]> ").strip()
+            line = Prompt.ask(f"[bold]{mode}[/bold]").strip()
         except (EOFError, KeyboardInterrupt):
-            print("\nGoodbye!")
+            console.print("\nGoodbye!")
             break
 
         if not line:
@@ -67,41 +63,40 @@ def repl():
         if line.startswith("/"):
             cmd = line.lower().split()[0]
             if cmd in ("/quit", "/exit", "/q"):
-                print("Goodbye!")
+                console.print("Goodbye!")
                 break
             elif cmd == "/tools":
-                print()
+                console.print()
                 for t in agent.tools:
-                    print(f"  {t.name}: {t.description}")
+                    console.print(f"  [cyan]{t.name}[/cyan]: {t.description}")
                 continue
             elif cmd == "/mode":
                 parts = line.split()
                 if len(parts) > 1 and parts[1] in ("yolo", "plan", "ask"):
                     mode = parts[1]
                     _set_mode(mode)
-                    print(f"Mode -> {mode}")
+                    console.print(f"Mode -> [bold]{mode}[/bold]")
                 else:
-                    print(f"Current mode: {mode}")
-                    print("Usage: /mode [yolo|plan|ask]")
+                    console.print(f"Current mode: [bold]{mode}[/bold]")
+                    console.print("Usage: /mode [yolo|plan|ask]")
                 continue
             elif cmd == "/help":
-                print(BANNER)
+                console.print(BANNER)
                 continue
             else:
-                print(f"Unknown: {cmd}. Type /help")
+                console.print(f"Unknown: {cmd}. Type /help")
                 continue
 
-        print()
+        console.print()
         try:
             _run_interactive(agent, line, thread_id)
         except KeyboardInterrupt:
-            print("\n(interrupted)")
+            console.print("\n[yellow](interrupted)[/yellow]")
         except Exception as exc:
-            print(f"\nError: {exc}")
+            console.print(f"\n[red]Error:[/red] {exc}")
 
 
 def _run_interactive(agent, task: str, thread_id: str):
-    """进程内运行 Agent，同 thread_id 保持上下文。"""
     in_reasoning = False
     stream_started = False
 
@@ -110,35 +105,35 @@ def _run_interactive(agent, task: str, thread_id: str):
         async for event_type, data in agent.astream_events(task, thread_id):
             if event_type == "token":
                 if in_reasoning:
-                    print("", flush=True)
+                    console.print("", highlight=False)
                     in_reasoning = False
                 if not stream_started:
-                    print("  ", end="", flush=True)
+                    console.print("  ", end="", highlight=False)
                     stream_started = True
-                print(data[0], end="", flush=True)
+                console.print(data[0], end="", highlight=False)
 
             elif event_type == "reasoning":
                 if not in_reasoning:
-                    print("\n  --- ", end="", flush=True)
+                    console.print("\n  [dim]--- ", end="", highlight=False)
                     in_reasoning = True
-                print(data, end="", flush=True)
+                console.print(f"[dim]{data}[/dim]", end="", highlight=False)
 
             elif event_type == "tool_start":
                 if in_reasoning:
-                    print("", flush=True)
+                    console.print("", highlight=False)
                     in_reasoning = False
                 name, targs = data[0], data[1]
                 args_str = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
-                print(f"\n\n  -> {name}({args_str})", flush=True)
+                console.print(f"\n\n  [cyan]-> {name}({args_str})[/cyan]", highlight=False)
 
             elif event_type == "tool_result":
                 tool_name, content = data[0], data[1]
-                print(f"\n  <- {tool_name}", flush=True)
+                console.print(f"\n  [green]<- {tool_name}[/green]", highlight=False)
                 for line in str(content)[:200].splitlines():
-                    print(f"     {line}", flush=True)
+                    console.print(f"     {line}", highlight=False)
 
             elif event_type in ("agent_done", "done"):
-                print()
+                console.print()
                 break
 
     asyncio.run(_stream())
