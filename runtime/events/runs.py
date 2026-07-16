@@ -26,8 +26,7 @@ def run_session(
         run_dir = new_run_dir()
     events_path: Path = run_dir / "events.jsonl"
 
-    llm = getattr(runtime, "llm", None)
-    model_name: str = getattr(llm, "model_name", "") if llm else ""
+    model_name: str = getattr(runtime.llm, "model_name", "")
     write_meta(run_dir, {"run_id": run_dir.name, "model": model_name,
                           "events": 0, "prompt_tokens": 0, "completion_tokens": 0,
                           "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
@@ -35,8 +34,8 @@ def run_session(
     with EventRecorder(str(events_path), flush_interval=5) as rec:
         set_event_sink(
             lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
-        rec.record(SessionInit(system_prompt=getattr(runtime, "system_prompt", ""),
-                                tools=[t.name for t in getattr(runtime, "tools", [])], model=model_name))
+        rec.record(SessionInit(system_prompt=runtime.system_prompt,
+                                tools=[t.name for t in runtime.tools], model=model_name))
         rec.record(UserMessage(content=task))
         _, meta = asyncio.run(runtime.recorded_invoke(task, rec, run_dir=run_dir))
 
