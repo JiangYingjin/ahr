@@ -16,10 +16,7 @@ from runtime.core.types import (
 )
 
 
-ROLE_MAP = {
-    "human": "user", "ai": "assistant", "system": "system",
-    "tool": "tool", "user": "user", "assistant": "assistant",
-}
+ROLE_MAP = {"human": "user", "ai": "assistant"}
 
 
 def _to_openai_schema(tool: Any) -> dict:

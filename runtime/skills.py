@@ -39,11 +39,11 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     return headers, m.group(2).strip()
 
 
-def discover_skills(dirs: list[Path]) -> list[SkillInfo]:
-    """从目录列表中扫描 SKILL.md 文件。"""
+def discover_skills(*paths: Path) -> list[SkillInfo]:
+    """从目录列表中扫描 SKILL.md 文件，自动跳过不存在的目录。"""
     seen: set[str] = set()
     skills: list[SkillInfo] = []
-    for d in dirs:
+    for d in paths:
         if not d.is_dir():
             continue
         for f in sorted(d.rglob("SKILL.md")):

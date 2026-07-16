@@ -19,20 +19,20 @@ class TestDiscoverSkills:
         d = tmp_path / "skills" / "my-skill"
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text("---\nname: my-skill\ndescription: Does X.\n---\n\nBody.")
-        skills = discover_skills([d.parent])
+        skills = discover_skills(d.parent)
         assert len(skills) == 1 and skills[0].name == "my-skill"
 
     def test_dedup(self, tmp_path):
         for p in (tmp_path / "a", tmp_path / "b"):
             p.mkdir(parents=True)
             (p / "SKILL.md").write_text("---\nname: same\ndescription: x\n---\n\nBody.")
-        assert len(discover_skills([tmp_path / "a", tmp_path / "b"])) == 1
+        assert len(discover_skills(tmp_path / "a", tmp_path / "b")) == 1
 
     def test_fallback_name(self, tmp_path):
         d = tmp_path / "skills" / "my-skill"
         d.mkdir(parents=True)
         (d / "SKILL.md").write_text("No frontmatter.")
-        assert discover_skills([d.parent])[0].name == "my-skill"
+        assert discover_skills(d.parent)[0].name == "my-skill"
 
 
 class TestFormatAvailableSkills:

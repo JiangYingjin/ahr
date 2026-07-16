@@ -38,15 +38,13 @@ def _build_system_prompt() -> str:
     agents_path = settings.agents_path
     if agents_path.exists():
         parts.append(build_agent_instructions([agents_path]))
-    skills_dir = settings.skills_dir
-    if skills_dir.is_dir():
-        skills = discover_skills([skills_dir])
-        if skills:
-            parts.append(
-                "Skills provide specialized instructions for specific tasks. "
-                "Use the load_skill tool to load a skill when a task matches its description."
-            )
-            parts.append(format_available_skills(skills))
+    skills = discover_skills(settings.skills_dir)
+    if skills:
+        parts.append(
+            "Skills provide specialized instructions for specific tasks. "
+            "Use the load_skill tool to load a skill when a task matches its description."
+        )
+        parts.append(format_available_skills(skills))
     if not parts:
         parts.append("You are a helpful AI agent with access to tools.")
     return "\n\n".join(parts)
@@ -69,11 +67,9 @@ def build_runtime(llm_override=None, mode: str = "yolo") -> Agent:
     tools = _build_tool_list()
     hooks = _build_hooks(mode)
     llm = llm_override or get_llm()
-    skills_dir = settings.skills_dir
-    if skills_dir.is_dir():
-        skills = discover_skills([skills_dir])
-        if skills:
-            tools.append(make_skill_tool(skills))
+    skills = discover_skills(settings.skills_dir)
+    if skills:
+        tools.append(make_skill_tool(skills))
     tools.append(make_task_tool(llm, tools, hooks=hooks, context_manager=ContextManager()))
     return Agent(
         llm=llm, tools=tools, context=ContextManager(), hooks=hooks,
