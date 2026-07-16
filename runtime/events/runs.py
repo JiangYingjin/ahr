@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from runtime.core.agent import Agent
 from runtime.events.schema import SessionInit, UserMessage
@@ -18,11 +19,28 @@ from runtime.events.store import (
 from runtime.tools.builtin.task import set_event_sink
 
 
+class _Tee:
+    def __init__(self, path: Path, append: bool = False):
+        self._orig = sys.stdout
+        self._f = open(path, "a" if append else "w", encoding="utf-8")
+
+    def write(self, text: str):
+        self._orig.write(text); self._orig.flush()
+        self._f.write(text); self._f.flush()
+
+    def flush(self):
+        self._orig.flush(); self._f.flush()
+
+    def close(self):
+        self._f.close()
+
+
 def run_session(
     runtime: Agent,
     task: str,
     run_dir: Optional[Path] = None,
     verbose: bool = True,
+    log_file: bool = True,
 ) -> RunResult:
     if run_dir is None:
         run_dir = new_run_dir()
@@ -64,50 +82,59 @@ def resume_session(
     task: str = "",
     mock_llm: object = None,
     verbose: bool = True,
+    log_file: bool = True,
 ) -> RunResult:
-    all_events = load_events(str(events_path))
-    session = reconstruct_state(all_events)
-    messages, state = session.messages, session.state
-    pending_tc = session.pending_tool_calls
+    if log_file:
+        tee = _Tee(run_dir / "run.log", append=True)
+        old: Any = sys.stdout
+        sys.stdout = tee
+    try:
+        all_events = load_events(str(events_path))
+        session = reconstruct_state(all_events)
+        messages, state = session.messages, session.state
+        pending_tc = session.pending_tool_calls
 
-    if pending_tc:
-        summary = "; ".join(
-            f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
-            for tc in pending_tc)
+        if pending_tc:
+            summary = "; ".join(
+                f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
+                for tc in pending_tc)
+            if verbose:
+                print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded: {summary}")
+            for msg in reversed(messages):
+                if hasattr(msg, "tool_calls") and msg.tool_calls:
+                    msg.tool_calls = [tc for tc in msg.tool_calls
+                                      if not any(ptc["id"] == tc.get("id") for ptc in pending_tc)]
+                    break
+
         if verbose:
-            print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded: {summary}")
-        for msg in reversed(messages):
-            if hasattr(msg, "tool_calls") and msg.tool_calls:
-                msg.tool_calls = [tc for tc in msg.tool_calls
-                                  if not any(ptc["id"] == tc.get("id") for ptc in pending_tc)]
-                break
+            print(f"  resume {run_dir.name}  +{task!r}" if task else f"  resume {run_dir.name}  (continue)")
 
-    if verbose:
-        print(f"  resume {run_dir.name}  +{task!r}" if task else f"  resume {run_dir.name}  (continue)")
+        rt = runtime
+        if mock_llm:
+            from runtime.factory import build_runtime
+            rt = build_runtime(llm_override=mock_llm)
+        rt._sessions["main"] = {"messages": messages, "state": state}
 
-    rt = runtime
-    if mock_llm:
-        from runtime.factory import build_runtime
-        rt = build_runtime(llm_override=mock_llm)
-    rt._sessions["main"] = {"messages": messages, "state": state}
+        with EventRecorder(str(events_path), flush_interval=5) as rec:
+            set_event_sink(
+                lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
+            if task:
+                rec.record(UserMessage(content=task))
+            _, meta = asyncio.run(rt.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id="main"))
 
-    with EventRecorder(str(events_path), flush_interval=5) as rec:
-        set_event_sink(
-            lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
-        if task:
-            rec.record(UserMessage(content=task))
-        _, meta = asyncio.run(rt.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id="main"))
-
-    rec.flush()
-    actual = count_lines(events_path)
-    usage = aggregate_usage(events_path)
-    write_status(run_dir, "done", {"events": actual, "tool_calls": usage["tool_calls"],
-                   "prompt_tokens": usage["prompt_tokens"],
-                   "completion_tokens": usage["completion_tokens"],
-                   "cache_rate": usage["cache_rate"], "cost": usage["cost"]})
-    if verbose:
-        print(f"  +{actual} events -> {events_path}")
-    return RunResult(run_dir=run_dir, events=actual, tool_calls=usage["tool_calls"], status="done", meta=meta)
+        rec.flush()
+        actual = count_lines(events_path)
+        usage = aggregate_usage(events_path)
+        write_status(run_dir, "done", {"events": actual, "tool_calls": usage["tool_calls"],
+                       "prompt_tokens": usage["prompt_tokens"],
+                       "completion_tokens": usage["completion_tokens"],
+                       "cache_rate": usage["cache_rate"], "cost": usage["cost"]})
+        if verbose:
+            print(f"  +{actual} events -> {events_path}")
+        return RunResult(run_dir=run_dir, events=actual, tool_calls=usage["tool_calls"], status="done", meta=meta)
+    finally:
+        if log_file:
+            sys.stdout = old
 
 
 def fork_session(
@@ -116,6 +143,7 @@ def fork_session(
     at: str,
     task: str,
     verbose: bool = True,
+    log_file: bool = True,
 ) -> RunResult:
     events_path = find_events(source_path)
     all_events = load_events(str(events_path))
@@ -138,17 +166,25 @@ def fork_session(
             f.write(json.dumps(e, ensure_ascii=False) + "\n")
             copied += 1
 
-    runtime._sessions["fork"] = {"messages": messages, "state": state}
+    if log_file:
+        tee = _Tee(new_dir / "run.log")
+        old: Any = sys.stdout
+        sys.stdout = tee
+    try:
+        runtime._sessions["fork"] = {"messages": messages, "state": state}
 
-    with EventRecorder(str(new_events), flush_interval=5) as rec:
-        set_event_sink(
-            lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
-        rec.record(UserMessage(content=task))
-        _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
+        with EventRecorder(str(new_events), flush_interval=5) as rec:
+            set_event_sink(
+                lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main")))
+            rec.record(UserMessage(content=task))
+            _, meta = asyncio.run(runtime.recorded_invoke(task, rec, "fork"))
 
-    actual = count_lines(new_events)
-    write_status(new_dir, "done", {"events": actual})
-    if verbose:
-        print(f"  fork {source_path.name}@{at} -> {new_dir.name} ({copied} events copied)")
-        print(f"  {actual} events -> {new_events}")
-    return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)
+        actual = count_lines(new_events)
+        write_status(new_dir, "done", {"events": actual})
+        if verbose:
+            print(f"  fork {source_path.name}@{at} -> {new_dir.name} ({copied} events copied)")
+            print(f"  {actual} events -> {new_events}")
+        return RunResult(run_dir=new_dir, events=actual, tool_calls=meta["tool_calls"], status="done", meta=meta)
+    finally:
+        if log_file:
+            sys.stdout = old
