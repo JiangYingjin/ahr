@@ -83,11 +83,8 @@ class BackgroundLoop:
 # ── 磁盘缓存（HTTP 客户端专用）───────────────────────────
 
 
-class DiskCache:
-    """TTL 文件缓存，存储 MCP 工具模式。
-
-    用于避免启动时重复 HTTP 往返。
-    """
+class ToolSchemaCache:
+    """TTL 文件缓存，存储 MCP 工具模式。避免启动时重复 HTTP 往返。"""
 
     def __init__(self, name: str, cache_dir: Path | None = None) -> None:
         cache_dir = cache_dir or Path(
@@ -243,7 +240,7 @@ class HTTPMCPClient(JsonRpcTransport):
         self._name: str = name
         self._url: str = url
         self._api_key: str = api_key
-        self._cache: DiskCache = DiskCache(name)
+        self._cache: ToolSchemaCache = ToolSchemaCache(name)
 
     async def connect(self) -> None:
         cached = self._cache.load()
