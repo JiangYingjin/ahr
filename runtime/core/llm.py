@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator, Optional
 import httpx
 
 from runtime.core.types import (
-    AssistantMessageChunk,
+    AssistantMessageChunk, ToolInfo,
 )
 import json
 
