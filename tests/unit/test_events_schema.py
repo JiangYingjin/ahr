@@ -4,7 +4,7 @@ import json
 import os
 import tempfile
 
-from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, StepDone
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, TurnDone
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state, thread_events, ReconstructedSession
 from runtime.core.types import AssistantMessage, ToolMessage, SystemMessage
 
@@ -43,10 +43,11 @@ class TestEventSchema:
         assert d["tool"] == "write_file"
         assert d["success"] is True
 
-    def test_step_done_fields(self):
-        e = StepDone(tool_calls=3, total_tokens=1000)
+    def test_turn_done_fields(self):
+        e = TurnDone(steps=3, tool_calls=3, total_tokens=1000)
         d = e.to_dict()
-        assert "events" not in d, "events field removed, use steps+tool_calls"
+        assert "events" not in d, "events field removed"
+        assert d["steps"] == 3
         assert d["tool_calls"] == 3
         assert d["total_tokens"] == 1000
 

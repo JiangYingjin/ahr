@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, StepDone
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, TurnDone
 
 
 # ── Event assertions ──────────────────────────────────────
@@ -114,10 +114,13 @@ def assert_meta_matches_events(events_path, meta_path):
     actual["cache_rate"] = round(crt / pt, 4) if pt > 0 else 0
     actual["cost"] = round(actual["cost"], 6)
 
-    step_count = sum(1 for e in events if e.get("type") == "step_done")
+    llm_count = sum(1 for e in events if e.get("type") == "llm_response")
+    turn_count = sum(1 for e in events if e.get("type") == "turn_done")
     errors = []
-    if meta.get("steps", 0) != step_count:
-        errors.append(f"steps: meta={meta.get('steps')} actual={step_count}")
+    if meta.get("steps", 0) != llm_count:
+        errors.append(f"steps: meta={meta.get('steps')} llm_responses={llm_count}")
+    if meta.get("turns", 0) != turn_count:
+        errors.append(f"turns: meta={meta.get('turns')} turn_done={turn_count}")
     if meta.get("tool_calls", 0) != actual["tool_calls"]:
         errors.append(f"tool_calls: meta={meta.get('tool_calls')} actual={actual['tool_calls']}")
     for k in ("prompt_tokens", "completion_tokens", "cache_read_tokens", "input_tokens"):
@@ -165,8 +168,8 @@ def assert_cross_validate(events: list[dict], meta: dict):
 
     ad_total = {}
     for e in events:
-        if e["type"] == "step_done":
-            for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens", "cost", "tool_calls"):
+        if e["type"] == "turn_done":
+            for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens", "cost", "steps", "tool_calls"):
                 ad_total[k] = ad_total.get(k, 0) + (e.get(k, 0) or 0)
 
     for k in ("prompt_tokens", "completion_tokens", "input_tokens", "cache_read_tokens"):
@@ -188,7 +191,7 @@ def assert_cross_validate(events: list[dict], meta: dict):
 def assert_meta_present(meta_path):
     with open(meta_path) as f:
         meta = json.load(f)
-    required = ["steps", "tool_calls", "prompt_tokens", "completion_tokens",
+    required = ["steps", "turns", "tool_calls", "prompt_tokens", "completion_tokens",
                 "cache_read_tokens", "input_tokens", "cache_rate", "cost",
                 "total_duration_ms", "status", "run_id", "created_at"]
     missing = [k for k in required if k not in meta]
@@ -200,9 +203,9 @@ def assert_meta_matches_resume_run(events_path, meta_path):
     assert_meta_matches_events(events_path, meta_path)
     with open(meta_path) as f:
         meta = json.load(f)
-    step_count = sum(1 for line in open(events_path) if line.strip() and json.loads(line).get("type") == "step_done")
-    if meta.get("steps", 0) != step_count:
-        raise AssertionError(f"[meta] resume steps mismatch: meta={meta.get('steps')} jsonl_step_count={step_count}")
+    llm_count = sum(1 for line in open(events_path) if line.strip() and json.loads(line).get("type") == "llm_response")
+    if meta.get("steps", 0) != llm_count:
+        raise AssertionError(f"[meta] resume steps mismatch: meta={meta.get('steps')} jsonl_llm_count={llm_count}")
 
 
 # ── Test helpers ──────────────────────────────────────────
@@ -274,9 +277,9 @@ def make_session_events(
                        "content": tr.get("content", ""), "success": tr.get("success", True),
                        "ts": ts, "event_version": 1})
         tool_call_count[0] += 1
-    if step_done:
-        events.append({"type": "step_done", "thread_id": "main", "seq": ns(),
-                       "tool_calls": tool_call_count[0], "total_tokens": 100,
+    if turn_done:
+        events.append({"type": "turn_done", "thread_id": "main", "seq": ns(),
+                       "steps": len(llm_responses or []), "tool_calls": tool_call_count[0], "total_tokens": 100,
                        "ts": ts, "event_version": 1})
     return events
 

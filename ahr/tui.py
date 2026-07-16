@@ -146,7 +146,7 @@ def _run_interactive(agent, task: str, thread_id: str):
                     console.print(f"     {line}")
                 console.print()
 
-            elif event_type in ("step_done", "done"):
+            elif event_type in ("turn_done", "done"):
                 if cursor_saved and response_text.strip():
                     console.file.write("\0338\033[J")
                     console.file.flush()

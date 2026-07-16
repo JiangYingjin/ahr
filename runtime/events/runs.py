@@ -65,7 +65,7 @@ def run_session(
 
     model_name: str = runtime.llm.model_name
     write_meta(run_dir, {"run_id": run_dir.name, "model": model_name,
-                          "steps": 0, "prompt_tokens": 0, "completion_tokens": 0,
+                          "steps": 0, "turns": 0, "prompt_tokens": 0, "completion_tokens": 0,
                           "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "tool_calls": 0})
 
     with EventRecorder(str(events_path), flush_interval=5) as rec:
@@ -134,7 +134,7 @@ def resume_session(
 
         rec.flush()
         usage = aggregate_usage(events_path)
-        write_status(run_dir, "done", {"steps": usage["steps"], "tool_calls": usage["tool_calls"],
+        write_status(run_dir, "done", {"steps": usage["steps"], "turns": usage["turns"], "tool_calls": usage["tool_calls"],
                        "prompt_tokens": usage["prompt_tokens"],
                        "completion_tokens": usage["completion_tokens"],
                        "cache_rate": usage["cache_rate"], "cost": usage["cost"]})

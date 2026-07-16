@@ -57,7 +57,7 @@ def read_meta(run_dir: Path) -> dict:
 
 def write_status(run_dir: Path, status: str, meta: dict) -> None:
     parts: list[str] = [status]
-    for k in ("steps", "tool_calls", "prompt_tokens", "completion_tokens",
+    for k in ("steps", "turns", "tool_calls", "prompt_tokens", "completion_tokens",
               "cache_read_tokens", "input_tokens", "cache_rate", "cost",
               "total_duration_ms", "pending"):
         v = meta.get(k)
@@ -74,9 +74,9 @@ def write_status(run_dir: Path, status: str, meta: dict) -> None:
 
 def aggregate_usage(events_path: Path) -> dict:
     if not events_path.exists():
-        return {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": 0, "steps": 0,
+        return {"prompt_tokens": 0, "completion_tokens": 0, "tool_calls": 0, "steps": 0, "turns": 0,
                 "cache_read_tokens": 0, "input_tokens": 0, "cache_rate": 0, "cost": 0}
-    prompt = completion = cache_read = input_t = tool_calls = steps = 0
+    prompt = completion = cache_read = input_t = tool_calls = steps = turns = 0
     cost: float = 0.0
     first_ts = last_ts = None
     for line in open(events_path):
@@ -98,6 +98,7 @@ def aggregate_usage(events_path: Path) -> dict:
             except (ValueError, TypeError):
                 pass
         if e.get("type") == "llm_response":
+            steps += 1
             u: dict = e.get("usage", {}) or {}
             prompt += u.get("prompt_tokens", u.get("input_tokens", 0)) or 0
             completion += u.get("completion_tokens", u.get("output_tokens", 0)) or 0
@@ -107,11 +108,11 @@ def aggregate_usage(events_path: Path) -> dict:
             cost += cd.get("upstream_inference_cost", 0) or 0
         elif e.get("type") == "tool_result":
             tool_calls += 1
-        elif e.get("type") == "step_done":
-            steps += 1
+        elif e.get("type") == "turn_done":
+            turns += 1
     total_duration_ms: float = round((last_ts - first_ts).total_seconds() * 1000, 1) if first_ts and last_ts else 0.0
     return {
-        "steps": steps, "prompt_tokens": prompt, "completion_tokens": completion,
+        "steps": steps, "turns": turns, "prompt_tokens": prompt, "completion_tokens": completion,
         "tool_calls": tool_calls, "cache_read_tokens": cache_read, "input_tokens": input_t,
         "cache_rate": round(cache_read / prompt, 4) if prompt else 0,
         "cost": cost, "total_duration_ms": total_duration_ms,

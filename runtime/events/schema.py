@@ -93,9 +93,10 @@ class ToolResult(Event):
 
 
 @dataclass
-class StepDone(Event):
-    """Agent 完成事件：记录该 thread 的 token 用量、耗时、工具调用等。"""
-    type: str = "step_done"
+class TurnDone(Event):
+    """Agent turn 完成事件：记录该 turn 的步数、工具调用、token 用量等。"""
+    type: str = "turn_done"
+    steps: int = 0
     tool_calls: int = 0
     total_tokens: int = 0
     prompt_tokens: int = 0

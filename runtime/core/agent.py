@@ -52,7 +52,7 @@ class Agent:
         last_output: str = ""
         state: dict = {}
         async for event_type, data in self.astream_events(task, thread_id, max_steps=max_steps):
-            if event_type == "step_done":
+            if event_type == "turn_done":
                 last_output, state = data
             elif event_type == "done":
                 state = data
@@ -72,7 +72,7 @@ class Agent:
         quiet: bool = False,
     ) -> tuple[int, dict]:
         """运行并自动记录事件到 EventRecorder。替换 AgentRunner._record_stream。"""
-        from runtime.events.schema import LLMResponse, ToolResult, StepDone
+        from runtime.events.schema import LLMResponse, ToolResult, TurnDone
 
         llm_calls: int = 0
         tool_count: int = 0
@@ -163,12 +163,12 @@ class Agent:
                     if d.get("tool_calls"):
                         sink.flush()
 
-            elif event_type == "step_done":
+            elif event_type == "turn_done":
                 meta["last_output"], _state = data
                 if sink:
                     u: dict = meta
-                    sink.record(StepDone(
-                        thread_id=thread_id,
+                    sink.record(TurnDone(
+                        thread_id=thread_id, steps=llm_calls,
                         tool_calls=meta["tool_calls"],
                         total_tokens=u.get("prompt_tokens", 0) + u.get("completion_tokens", 0),
                         prompt_tokens=u.get("prompt_tokens", 0),
@@ -224,7 +224,7 @@ class Agent:
 
             if self.input_validator and self._check_input_blocked(messages, state):
                 self._sessions[thread_id] = {"messages": messages, "state": state}
-                yield "step_done", ("", state)
+                yield "turn_done", ("", state)
                 break
 
             is_last_step: bool = _step >= max_steps
@@ -328,7 +328,7 @@ class Agent:
                     messages.append(AssistantMessage(content=f"[Output blocked] {msg}"))
                     state["errors"] = state["errors"] + [msg]
                     self._sessions[thread_id] = {"messages": messages, "state": state}
-                    yield "step_done", (current_text, state)
+                    yield "turn_done", (current_text, state)
                     break
 
             messages.append(response)
@@ -336,7 +336,7 @@ class Agent:
             if not tc_list:
                 state["_usage"] = self._get_usage_stats(llm)
                 self._sessions[thread_id] = {"messages": messages, "state": state}
-                yield "step_done", (current_text, state)
+                yield "turn_done", (current_text, state)
                 break
 
             async def _exec_one(tc: dict[str, Any]) -> tuple[dict[str, Any], str, float]:

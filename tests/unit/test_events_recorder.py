@@ -3,7 +3,7 @@
 import json, tempfile
 from pathlib import Path
 
-from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, StepDone
+from runtime.events.schema import SessionInit, UserMessage, LLMResponse, ToolResult, TurnDone
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from runtime.core.types import AssistantMessage, ToolMessage, SystemMessage
 
@@ -35,7 +35,7 @@ class TestReconstruct:
             {"type": "session_init", "thread_id": "main", "seq": 1, "system_prompt": "", "tools": [], "model": ""},
             {"type": "user_message", "thread_id": "main", "seq": 2, "content": "hi"},
             {"type": "llm_response", "thread_id": "main", "seq": 3, "content": "ok", "tool_calls": []},
-            {"type": "step_done", "thread_id": "main", "seq": 4, "events": 3, "tool_calls": 0, "total_tokens": 0},
+            {"type": "turn_done", "thread_id": "main", "seq": 4, "steps": 1, "tool_calls": 0, "total_tokens": 0},
         ]
         s = reconstruct_state(events)
         assert s.state["llm_calls"] == 1

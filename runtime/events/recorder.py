@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from runtime.events.schema import Event, SessionInit, LLMResponse, ToolResult, StepDone
+from runtime.events.schema import Event, SessionInit, LLMResponse, ToolResult, TurnDone
 from runtime.core.types import BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage
 
 
@@ -228,7 +228,7 @@ def _accumulate_state(events: list[dict[str, Any]], thread_id: str = "main",
         elif t == "tool_result":
             if not e.get("success", True):
                 state["errors"].append(f"{e.get('tool', '?')}: failed")
-        elif t == "step_done":
+        elif t == "turn_done":
             state["done"] = True
             if e.get("errors"):
                 state["errors"].extend(e["errors"])
