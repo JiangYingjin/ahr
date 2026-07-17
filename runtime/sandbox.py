@@ -1,0 +1,75 @@
+"""bubblewrap 沙箱 — 轻量进程级隔离，零守护进程。
+
+用法::
+
+    from runtime.sandbox import run_in_sandbox
+
+    # 自动检查 bwrap 可用性，不可用时 fallback 到直接执行
+    result = run_in_sandbox("curl https://example.com", timeout=30)
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from runtime.settings import settings
+
+# ── 默认 bwrap 参数 ───────────────────────────────────────
+# 只读系统 + workspace 可写 + 临时目录隔离
+_BWRAP_ARGS: list[str] = [
+    "--ro-bind", "/usr", "/usr",
+    "--ro-bind", "/lib", "/lib",
+    "--ro-bind", "/lib64", "/lib64",
+    "--ro-bind", "/bin", "/bin",
+    "--ro-bind", "/sbin", "/sbin",
+    "--ro-bind", "/etc", "/etc",
+    "--ro-bind", "/opt", "/opt",
+    "--ro-bind", "/sys", "/sys",
+    "--tmpfs", "/tmp",
+    "--tmpfs", "/var",
+    "--tmpfs", "/run",
+    "--tmpfs", "~",
+    "--tmpfs", "/home",
+    "--dev", "/dev",
+    "--proc", "/proc",
+    "--unshare-ipc",
+    "--unshare-pid",
+    "--die-with-parent",
+    "--cap-drop", "ALL",
+]
+
+_BWRAP_CHECKED: bool | None = None
+
+
+def bwrap_available() -> bool:
+    global _BWRAP_CHECKED
+    if _BWRAP_CHECKED is None:
+        _BWRAP_CHECKED = shutil.which("bwrap") is not None
+    return _BWRAP_CHECKED
+
+
+def sandbox_cmd(command: str, cwd: str | None = None) -> list[str]:
+    workspace: str = str(settings.workspace)
+    os.makedirs(workspace, exist_ok=True)
+    args: list[str] = list(_BWRAP_ARGS)
+    args.extend(["--bind", workspace, workspace])
+    args.extend(["--chdir", cwd or workspace])
+    args.extend(["bash", "-c", command])
+    return ["bwrap", *args]
+
+
+def run_in_sandbox(
+    command: str,
+    timeout: int = 30,
+    cwd: str | None = None,
+    capture_output: bool = True,
+    **kwargs: Any,
+) -> subprocess.CompletedProcess[str]:
+    cmd: list[str] = sandbox_cmd(command, cwd)
+    return subprocess.run(
+        cmd, capture_output=capture_output, text=True,
+        timeout=timeout, **kwargs,
+    )

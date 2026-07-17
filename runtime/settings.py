@@ -94,6 +94,7 @@ class Settings:
         self.skills_dir: Path = _path("skills_dir", self.ahr_dir / "skills")
 
         self.default_mode: str = overrides.get("default_mode", "yolo")
+        self.sandbox_enabled: bool = overrides.get("sandbox_enabled", False)
 
     def evolve(self, **overrides: Any) -> Settings:
         d: dict[str, Any] = dict(self.__dict__)

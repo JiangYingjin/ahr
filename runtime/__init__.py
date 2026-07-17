@@ -29,6 +29,7 @@ from runtime.events.recorder import EventRecorder, load_events, reconstruct_stat
 from runtime.core.mock_llm import MockLLMClient
 from runtime.guardrails import InputValidator, OutputValidator, is_config_protected
 from runtime.skills import SkillInfo, discover_skills, format_available_skills, load_skill_content
+from runtime.sandbox import bwrap_available, run_in_sandbox, sandbox_cmd
 
 __all__ = [
     "Runtime",
@@ -40,4 +41,5 @@ __all__ = [
     "MockLLMClient",
     "InputValidator", "OutputValidator", "is_config_protected",
     "SkillInfo", "discover_skills", "format_available_skills", "load_skill_content",
+    "bwrap_available", "run_in_sandbox", "sandbox_cmd",
 ]

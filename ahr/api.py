@@ -61,6 +61,7 @@ class Agent:
         api_key: str | None = None,
         api_base: str | None = None,
         journal: bool = False,
+        sandbox: bool = False,
         settings: object = None,
     ) -> None:
         self._tools: list | None = tools
@@ -70,6 +71,7 @@ class Agent:
         self._api_key: str | None = api_key
         self._api_base: str | None = api_base
         self._journal: bool = journal
+        self._sandbox: bool = sandbox
         self._settings: object = settings
         self._rt: Any = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -115,12 +117,15 @@ class Agent:
             )
         else:
             llm = get_llm()
+        rt_settings = self._settings
+        if self._sandbox:
+            rt_settings = (rt_settings or settings).evolve(sandbox_enabled=True)
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
         self._rt = Runtime(
             llm=llm, tools=self._tools, mode=self._mode,
             system_prompt=self._system_prompt, journal=self._journal,
-            settings=self._settings,
+            settings=rt_settings,
         )
         self._loop.run_until_complete(self._rt.__aenter__())
 
