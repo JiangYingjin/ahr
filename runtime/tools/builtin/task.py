@@ -10,14 +10,18 @@ from runtime.core.types import tool, ToolInfo
 from runtime.context import ContextManager
 from runtime.toolkit import HookPipeline
 from runtime.events.protocol import WorkerEventSink, NullEventSink
+from runtime.settings import settings
 
-SUBAGENT_SYSTEM_PROMPT: str = (
-    "You are a sub-agent collaborating with other agents. "
-    "Write your findings to the shared workspace so other agents can read them. "
-    "Shared workspace: ~/.local/share/ahr/workspace/wall/  "
-    "(use write_file to write, read_file to read). "
-    "Other agents' outputs are written as .md files in that directory."
-)
+
+def _subagent_prompt() -> str:
+    ws = str(settings.workspace)
+    return (
+        "You are a sub-agent collaborating with other agents. "
+        "Write your findings to the shared workspace so other agents can read them. "
+        f"Shared workspace: {ws}/wall/  "
+        "(use write_file to write, read_file to read). "
+        "Other agents' outputs are written as .md files in that directory."
+    )
 
 
 class _SinkHolder:
@@ -49,13 +53,13 @@ def make_task_tool(
         if sink_fn:
             sink_fn("session_init", {
                 "type": "session_init", "thread_id": worker_id,
-                "system_prompt": prompt, "tools": [getattr(t, "name", str(t)) for t in tools],
+                "system_prompt": prompt, "tools": [t.name for t in tools],
             })
 
         sub: Engine = Engine(
             llm=llm, tools=tools,
             hooks=hooks, context=context_manager,
-            system_prompt=SUBAGENT_SYSTEM_PROMPT,
+            system_prompt=_subagent_prompt(),
         )
         ws: WorkerEventSink | None = WorkerEventSink(sink_fn, worker_id) if sink_fn else None
         _, meta = await sub.recorded_invoke(prompt, sink=ws or NullEventSink(), thread_id=worker_id, quiet=True)

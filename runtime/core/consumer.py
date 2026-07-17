@@ -182,7 +182,7 @@ class EventConsumer:
             elif ev.type == TURN_DONE:
                 meta["last_output"], _state = ev.data
                 meta["_llm_calls"] = llm_calls
-                errors = _state.get("errors", [])
+                errors = _state.errors if hasattr(_state, "errors") else _state.get("errors", [])
                 if errors:
                     meta["errors"] = meta.get("errors", []) + errors
                 self.sink.record(TurnDone(
@@ -196,7 +196,7 @@ class EventConsumer:
                     cache_rate=round(meta["cache_read_tokens"] / max(meta["prompt_tokens"], 1), 4),
                     cost=meta["cost"],
                     total_duration_ms=round((time.monotonic() - _first_event_time) * 1000, 1),
-                    errors=_state.get("errors", []),
+                    errors=errors,
                 ))
 
         meta["total_duration_ms"] = round((time.monotonic() - _first_event_time) * 1000, 1)

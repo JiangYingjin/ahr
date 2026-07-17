@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from runtime.events.schema import Event
-from runtime.core.types import BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage
+from runtime.core.types import BaseMessage, UserMessage, AssistantMessage, ToolMessage, SystemMessage, ToolCall
 
 
 @dataclass
@@ -174,7 +174,9 @@ def _accumulate_messages(events: list[dict[str, Any]], thread_id: str = "main",
             messages.append(UserMessage(content=e.get("content", "")))
         elif t == "llm_response":
             content = e.get("content", "")
-            tc = e.get("tool_calls", [])
+            raw_tc = e.get("tool_calls", []) or []
+            tc = [ToolCall(name=t["name"], args=t.get("args", {}), id=t.get("id", ""))
+                  for t in raw_tc]
             usage = e.get("usage", {})
             msg = AssistantMessage(content=content, tool_calls=tc or None)
             if usage:

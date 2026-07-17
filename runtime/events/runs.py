@@ -113,8 +113,9 @@ async def resume_session(
                 print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded: {summary}")
             for msg in reversed(messages):
                 if hasattr(msg, "tool_calls") and msg.tool_calls:
+                    pending_ids = {ptc["id"] for ptc in pending_tc}
                     msg.tool_calls = [tc for tc in msg.tool_calls
-                                      if not any(ptc["id"] == tc.get("id") for ptc in pending_tc)]
+                                      if tc.id not in pending_ids]
                     break
 
         if verbose:
@@ -124,7 +125,7 @@ async def resume_session(
         if mock_llm:
             from runtime.factory import build_runtime
             rt = build_runtime(llm_override=mock_llm)
-        rt._sessions["main"] = {"messages": messages, "state": state}
+        rt._sessions.set_raw("main", messages, state)
 
         with EventRecorder(str(events_path), flush_interval=5) as rec:
             sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
@@ -181,7 +182,7 @@ async def fork_session(
         old: Any = sys.stdout
         sys.stdout = tee
     try:
-        runtime._sessions["fork"] = {"messages": messages, "state": state}
+        runtime._sessions.set_raw("fork", messages, state)
 
         with EventRecorder(str(new_events), flush_interval=5) as rec:
             sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))

@@ -19,11 +19,12 @@ from __future__ import annotations
 from typing import Any
 
 from ahr.api import Agent, AgentResult, run as _ahr_run
+from runtime import Runtime
 from runtime.tools.builtin import (
     read_file, write_file, list_directory, edit_file,
     run_bash, web_search, web_fetch,
 )
-from runtime.core.types import tool, ToolInfo, StreamEvent
+from runtime.core.types import tool, ToolInfo, ToolCall, StreamEvent
 
 
 def run(task: str, **kwargs: Any) -> AgentResult:
@@ -41,7 +42,9 @@ def run(task: str, **kwargs: Any) -> AgentResult:
 __all__ = [
     "Agent",
     "AgentResult",
+    "Runtime",
     "StreamEvent",
+    "ToolCall",
     "run",
     "tool", "ToolInfo",
     "read_file", "write_file", "list_directory", "edit_file",
