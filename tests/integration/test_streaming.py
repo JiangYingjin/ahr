@@ -173,7 +173,7 @@ def test_timing_recorded_to_jsonl(tmp_path):
     e2e_path = tmp_path / "e2e_events.jsonl"
     with EventRecorder(str(e2e_path)) as rec:
         import asyncio
-        asyncio.run(runtime.recorded_invoke("test", rec, tmp_path / "run_dir"))
+        asyncio.run(runtime.recorded_invoke("test", rec))
 
     loaded2 = load_events(e2e_path)
     llm_events = [e for e in loaded2 if e["type"] == "llm_response"]

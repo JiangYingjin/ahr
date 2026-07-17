@@ -9,6 +9,11 @@ from pathlib import Path
 from runtime.settings import settings
 
 
+def run_dir(run_id: str) -> Path:
+    """将 run_id 解析为目录 Path。"""
+    return settings.log_dir / run_id
+
+
 def make_run_id() -> str:
     """可读、可排序、sub-second 唯一的运行 ID。
 
@@ -20,6 +25,11 @@ def make_run_id() -> str:
 
 def new_run_dir(run_id: str | None = None) -> Path:
     rid: str = run_id or make_run_id()
+    if len(rid.encode("utf-8")) > 200:
+        raise ValueError(
+            f"run_id too long ({len(rid)} chars / {len(rid.encode('utf-8'))} bytes) — "
+            f"max 200 bytes to leave room for events.jsonl etc."
+        )
     path: Path = settings.log_dir / rid
     path.mkdir(parents=True, exist_ok=True)
     return path

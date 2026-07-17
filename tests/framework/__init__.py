@@ -223,14 +223,12 @@ def build_mock_chat_model(responses: list[dict]):
 def run_with_mock(task: str, responses: list[dict]) -> tuple[Path, list[dict]]:
     from runtime.factory import build_runtime
     from runtime.events.runs import run_session
-    from runtime.events.store import new_run_dir
 
     mock = build_mock_chat_model(responses)
     runtime = build_runtime(llm_override=mock)
-    run_dir = new_run_dir()
-    asyncio.run(run_session(runtime, task, run_dir))
-    loaded = [json.loads(line) for line in open(run_dir / "events.jsonl") if line.strip()]
-    return run_dir, loaded
+    result = asyncio.run(run_session(runtime, task))
+    loaded = [json.loads(line) for line in open(result.run_dir / "events.jsonl") if line.strip()]
+    return result.run_dir, loaded
 
 
 def create_events_file(events: list[dict], path: Optional[Path] = None) -> Path:

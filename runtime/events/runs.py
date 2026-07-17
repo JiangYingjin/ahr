@@ -5,7 +5,6 @@ CLI 在命令行层用 ``asyncio.run()`` 桥接。
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import signal
@@ -18,7 +17,7 @@ from runtime.events.schema import SessionInit, UserMessage
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from runtime.events.store import (
     RunResult, aggregate_usage,
-    find_events, new_run_dir, read_meta, write_meta, write_status,
+    new_run_dir, read_meta, write_meta, write_status, run_dir as _run_dir,
 )
 
 
@@ -49,12 +48,11 @@ def _inject_sink(
 async def run_session(
     runtime: Engine,
     task: str,
-    run_dir: Path | None = None,
+    run_id: str | None = None,
     verbose: bool = True,
     log_file: bool = True,
 ) -> RunResult:
-    if run_dir is None:
-        run_dir = new_run_dir()
+    run_dir: Path = new_run_dir(run_id)
     events_path: Path = run_dir / "events.jsonl"
 
     if verbose:
@@ -75,7 +73,7 @@ async def run_session(
         rec.record(SessionInit(system_prompt=runtime.system_prompt,
                                 tools=[t.name for t in runtime.tools], model=model_name))
         rec.record(UserMessage(content=task))
-        _, meta = await runtime.recorded_invoke(task, rec, run_dir=run_dir)
+        _, meta = await runtime.recorded_invoke(task, rec, run_id=run_dir.name)
 
     meta.update(aggregate_usage(events_path))
     write_status(run_dir, "done", meta)
@@ -88,16 +86,19 @@ async def run_session(
 
 async def resume_session(
     runtime: Engine,
-    events_path: Path,
-    run_dir: Path,
+    run_id: str,
     task: str = "",
     mock_llm: object = None,
     verbose: bool = True,
     log_file: bool = True,
 ) -> RunResult:
+    run_dir: Path = _run_dir(run_id)
+    events_path: Path = run_dir / "events.jsonl"
+    if not run_dir.exists():
+        raise FileNotFoundError(f"run '{run_id}' not found at {run_dir}")
     if log_file:
         tee = _Tee(run_dir / "run.log", append=True)
-        old: Any = sys.stdout
+        old_stdout: Any = sys.stdout
         sys.stdout = tee
     try:
         all_events = load_events(str(events_path))
@@ -132,7 +133,7 @@ async def resume_session(
             _inject_sink(runtime, sink_fn)
             if task:
                 rec.record(UserMessage(content=task))
-            _, meta = await rt.recorded_invoke(task or "continue", rec, run_dir=run_dir, thread_id="main")
+            _, meta = await rt.recorded_invoke(task or "continue", rec, run_id=run_dir.name, thread_id="main")
 
         rec.flush()
         usage = aggregate_usage(events_path)
@@ -145,18 +146,19 @@ async def resume_session(
         return RunResult(run_dir=run_dir, steps=usage["steps"], tool_calls=usage["tool_calls"], status="done", meta=meta)
     finally:
         if log_file:
-            sys.stdout = old
+            sys.stdout = old_stdout
 
 
 async def fork_session(
     runtime: Engine,
-    source_path: Path,
+    source_id: str,
     at: str,
     task: str,
     verbose: bool = True,
     log_file: bool = True,
 ) -> RunResult:
-    events_path = find_events(source_path)
+    source_dir: Path = _run_dir(source_id)
+    events_path: Path = source_dir / "events.jsonl"
     all_events = load_events(str(events_path))
     thread_id, seq_str = at.split(":")
     fork_seq = int(seq_str)
@@ -166,7 +168,7 @@ async def fork_session(
     new_dir = new_run_dir()
     new_events = new_dir / "events.jsonl"
     write_meta(new_dir, {"run_id": new_dir.name, "model": state.get("model", ""),
-                          "parent": source_path.name, "fork_at": {thread_id: fork_seq}})
+                          "parent": source_id, "fork_at": {thread_id: fork_seq}})
     copied = 0
     with open(new_events, "w") as f:
         for e in all_events:
@@ -179,7 +181,7 @@ async def fork_session(
 
     if log_file:
         tee = _Tee(new_dir / "run.log")
-        old: Any = sys.stdout
+        old_stdout: Any = sys.stdout
         sys.stdout = tee
     try:
         runtime._sessions.set_raw("fork", messages, state)
@@ -193,15 +195,20 @@ async def fork_session(
         usage = aggregate_usage(new_events)
         write_status(new_dir, "done", {"steps": usage["steps"]})
         if verbose:
-            print(f"  fork {source_path.name}@{at} -> {new_dir.name} ({copied} events copied)")
+            print(f"  fork {source_id}@{at} -> {new_dir.name} ({copied} events copied)")
             print(f"  {usage['steps']} steps, {usage['tool_calls']} tool calls")
         return RunResult(run_dir=new_dir, steps=usage["steps"], tool_calls=usage["tool_calls"], status="done", meta=usage)
     finally:
         if log_file:
-            sys.stdout = old
+            sys.stdout = old_stdout
 
 
-def stop_session(run_dir: Path, verbose: bool = True) -> str:
+def stop_session(run_id: str, verbose: bool = True) -> str:
+    run_dir: Path = _run_dir(run_id)
+    if not run_dir.exists():
+        if verbose:
+            print(f"  Error: run '{run_id}' not found")
+        return "not_found"
     meta = read_meta(run_dir)
     pid = meta.get("pid")
     if not pid:

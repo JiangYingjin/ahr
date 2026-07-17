@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from runtime.settings import settings
+from runtime.events.store import run_dir as _run_dir
 
 
 def _parse_ids(s: str) -> set[int]:
@@ -17,19 +17,12 @@ def _list_pending(run_dir: Path):
     return sorted(pending_dir.glob("*.json"))
 
 
-def _resolve_run(run_id: str) -> Path | None:
-    run_dir = settings.log_dir / run_id
-    if not run_dir.exists():
-        print(f"  Error: run '{run_id}' not found")
-        return None
-    return run_dir
-
-
 def _act(run_id: str, action: str, feedback: str, ids: str | None):
-    run_dir = _resolve_run(run_id)
-    if not run_dir:
+    rd = _run_dir(run_id)
+    if not rd.exists():
+        print(f"  Error: run '{run_id}' not found")
         return
-    pending = _list_pending(run_dir)
+    pending = _list_pending(rd)
     if not pending:
         print("  (no pending approvals)")
         return

@@ -114,9 +114,9 @@ class PlanModeHook(ToolHook):
 class AskModeHook(ToolHook):
     """ASK 模式钩子：写操作通过文件系统等待人工审批。"""
 
-    def __init__(self, enabled: bool = False, run_dir: str = "") -> None:
+    def __init__(self, enabled: bool = False, run_id: str = "") -> None:
         self.enabled: bool = enabled
-        self.run_dir: str = run_dir
+        self.run_id: str = run_id
         self._pending: dict[str, Path] = {}
 
     def before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
@@ -145,8 +145,9 @@ class AskModeHook(ToolHook):
         return False, "[Timeout] Approval timed out (300s)"
 
     def _find_ask_run_dir(self) -> Path:
-        if self.run_dir:
-            return Path(self.run_dir)
+        if self.run_id:
+            from runtime.events.store import run_dir
+            return run_dir(self.run_id)
         from runtime.settings import settings
         default = settings.log_dir
         try:

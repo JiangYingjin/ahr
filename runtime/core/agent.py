@@ -12,7 +12,6 @@ import json
 import time
 import httpx
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, AsyncGenerator
 
 from runtime.core.types import (
@@ -136,7 +135,7 @@ class Engine:
         )
 
     async def recorded_invoke(
-        self, task: str, sink: EventSink | None = None, run_dir: Path | None = None,
+        self, task: str, sink: EventSink | None = None, run_id: str | None = None,
         thread_id: str = "default", stop_token: StopToken | None = None,
         quiet: bool = False,
     ) -> tuple[int, dict]:

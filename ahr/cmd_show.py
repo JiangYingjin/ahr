@@ -2,30 +2,29 @@
 
 import json
 
-from runtime.settings import settings
-from runtime.events.store import read_meta, read_status, count_events, count_threads, read_meta as _read_meta
+from runtime.events.store import read_meta, read_status, count_events, count_threads, run_dir as _run_dir
 
 
 def cmd_show(args):
-    run_dir = settings.log_dir / args.run_id
-    if not run_dir.exists():
+    rd = _run_dir(args.run_id)
+    if not rd.exists():
         print(f"  Error: run '{args.run_id}' not found")
         return
-    meta = read_meta(run_dir)
-    status, tokens, tools, pending = read_status(run_dir)
+    meta = read_meta(rd)
+    status, tokens, tools, pending = read_status(rd)
     print(f"  Run:       {args.run_id}")
     print(f"  Status:    {status}", end="")
     print(f"  ({pending} pending)" if pending else "")
     print(f"  Model:     {meta.get('model', '?')}")
     print(f"  Created:   {(meta.get('created_at', '?') or '?')[:19]}")
-    events_path = run_dir / "events.jsonl"
-    event_count = count_events(run_dir)
+    events_path = rd / "events.jsonl"
+    event_count = count_events(rd)
     print(f"  Events:    {event_count}  |  Tokens: {tokens:,}  |  Tools: {tools}")
-    threads = count_threads(run_dir) if events_path.exists() else ""
+    threads = count_threads(rd) if events_path.exists() else ""
     if threads:
         print(f"  Threads:   {threads}")
 
-    pending_dir = run_dir / "pending"
+    pending_dir = rd / "pending"
     if pending_dir.exists():
         ps = sorted(pending_dir.glob("*.json"))
         if ps:
