@@ -1,9 +1,7 @@
 """ahr ps — 列出活跃和已完成的运行。"""
 
-import json
-from pathlib import Path
-
 from runtime.settings import settings
+from runtime.events.store import read_meta, read_status, count_events
 
 
 def cmd_ps(args):
@@ -20,53 +18,10 @@ def cmd_ps(args):
     for d in dirs[:20]:
         if not d.is_dir():
             continue
-        meta = _read_meta(d)
-        status, step, tokens, tools = _read_status(d)
+        meta = read_meta(d)
+        status, tokens, tools, _ = read_status(d)
         pid = meta.get("pid", "?")
-        ec = _count_events(d)
+        ec = count_events(d)
         print(f"  {str(pid):>7}  {d.name:32s}  {status:20s}  {ec:>6}  {tokens:>9,}  {tools:>4}")
     if len(dirs) > 20:
         print(f"  ... ({len(dirs) - 20} more)")
-
-
-def _count_events(d: Path) -> int:
-    p = d / "events.jsonl"
-    if not p.exists():
-        return 0
-    try:
-        return sum(1 for line in open(p) if line.strip())
-    except OSError:
-        return 0
-
-
-def _read_meta(d: Path) -> dict:
-    p = d / "meta.json"
-    if not p.exists():
-        return {}
-    try:
-        return json.loads(p.read_text())
-    except (json.JSONDecodeError, OSError):
-        return {}
-
-
-def _read_status(d: Path):
-    p = d / "status"
-    if not p.exists():
-        return "?", 0, 0, 0
-    try:
-        parts = p.read_text().strip().split()
-        status = parts[0] if parts else "?"
-        events = _extract(parts, "events", int)
-        inp = _extract(parts, "prompt_tokens", int)
-        out = _extract(parts, "completion_tokens", int)
-        tools = _extract(parts, "tool_calls", int)
-        return status, events, inp + out, tools
-    except (OSError, ValueError):
-        return "?", 0, 0, 0
-
-
-def _extract(parts: list, key: str, typ=type):
-    for p in parts:
-        if p.startswith(key + "="):
-            return typ(p.split("=", 1)[1])
-    return 0

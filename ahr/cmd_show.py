@@ -1,9 +1,9 @@
 """ahr show — 单个运行的详细信息。"""
 
 import json
-from pathlib import Path
 
 from runtime.settings import settings
+from runtime.events.store import read_meta, read_status, count_events, count_threads, read_meta as _read_meta
 
 
 def cmd_show(args):
@@ -11,17 +11,17 @@ def cmd_show(args):
     if not run_dir.exists():
         print(f"  Error: run '{args.run_id}' not found")
         return
-    meta = _read_meta(run_dir)
-    status, tokens, tools, pending = _read_status(run_dir)
+    meta = read_meta(run_dir)
+    status, tokens, tools, pending = read_status(run_dir)
     print(f"  Run:       {args.run_id}")
     print(f"  Status:    {status}", end="")
     print(f"  ({pending} pending)" if pending else "")
     print(f"  Model:     {meta.get('model', '?')}")
     print(f"  Created:   {(meta.get('created_at', '?') or '?')[:19]}")
     events_path = run_dir / "events.jsonl"
-    event_count = sum(1 for _ in open(events_path) if _.strip()) if events_path.exists() else 0
+    event_count = count_events(run_dir)
     print(f"  Events:    {event_count}  |  Tokens: {tokens:,}  |  Tools: {tools}")
-    threads = _count_threads(events_path) if events_path.exists() else ""
+    threads = count_threads(run_dir) if events_path.exists() else ""
     if threads:
         print(f"  Threads:   {threads}")
 
@@ -52,47 +52,3 @@ def cmd_show(args):
                         print(f"    {tid}  seq={seq}  {t}")
                 except (json.JSONDecodeError, KeyError):
                     pass
-
-
-def _read_meta(d: Path) -> dict:
-    p = d / "meta.json"
-    if not p.exists():
-        return {}
-    try:
-        return json.loads(p.read_text())
-    except (json.JSONDecodeError, OSError):
-        return {}
-
-
-def _read_status(d: Path):
-    p = d / "status"
-    if not p.exists():
-        return "?", 0, 0, 0
-    try:
-        parts = p.read_text().strip().split()
-        status = parts[0] if parts else "?"
-        tokens = _extract(parts, "tokens", int)
-        tools = _extract(parts, "tool_calls", int)
-        pending = _extract(parts, "pending", int)
-        return status, tokens, tools, pending
-    except (OSError, ValueError):
-        return "?", 0, 0, 0
-
-
-def _count_threads(p: Path) -> str:
-    try:
-        threads = set()
-        with open(p) as f:
-            for line in f:
-                if line.strip():
-                    threads.add(json.loads(line).get("thread_id", "main"))
-        return " + ".join(sorted(threads)[:5])
-    except (json.JSONDecodeError, OSError):
-        return "?"
-
-
-def _extract(parts: list, key: str, typ=type):
-    for p in parts:
-        if p.startswith(key + "="):
-            return typ(p.split("=", 1)[1])
-    return 0

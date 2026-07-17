@@ -51,26 +51,31 @@ def main():
     sub.add_parser("help", help="显示帮助信息", add_help=False)
 
     args = parser.parse_args()
-    if args.command == "run":
-        cmd_run(args)
-    elif args.command in ("tui", None):
-        cmd_tui()
-    elif args.command in ("help", "?"):
-        parser.print_help()
-    elif args.command == "ps":
-        cmd_ps(args)
-    elif args.command == "approve":
-        cmd_approve(args)
-    elif args.command == "reject":
-        cmd_reject(args)
-    elif args.command == "show":
-        cmd_show(args)
-    elif args.command == "stop":
-        cmd_stop(args)
-    elif args.command == "debug":
-        cmd_debug(args)
-    else:
-        parser.print_help()
+    try:
+        if args.command == "run":
+            cmd_run(args)
+        elif args.command in ("tui", None):
+            cmd_tui()
+        elif args.command in ("help", "?"):
+            parser.print_help()
+        elif args.command == "ps":
+            cmd_ps(args)
+        elif args.command == "approve":
+            cmd_approve(args)
+        elif args.command == "reject":
+            cmd_reject(args)
+        elif args.command == "show":
+            cmd_show(args)
+        elif args.command == "stop":
+            cmd_stop(args)
+        elif args.command == "debug":
+            cmd_debug(args)
+        else:
+            parser.print_help()
+    except Exception as exc:
+        print(f"  Error: {exc}")
+        if "OPENAI_API_KEY" in str(exc) or "MODEL_NAME" in str(exc):
+            print("  Hint: create a .env file with OPENAI_API_KEY, OPENAI_API_BASE, MODEL_NAME")
 
 
 if __name__ == "__main__":

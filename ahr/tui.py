@@ -18,6 +18,7 @@ from rich.panel import Panel
 
 from runtime.factory import build_runtime
 from runtime.settings import settings
+from runtime.core.types import CONTENT, REASONING, TOOL_START, TOOL_RESULT, TURN_DONE, DONE
 
 console = Console()
 CONFIG_PATH: Path = settings.config_path
@@ -114,7 +115,7 @@ def _run_interactive(agent, task: str, thread_id: str):
     async def _stream():
         nonlocal in_reasoning, cursor_saved, response_text
         async for ev in agent.astream_events(task, thread_id):
-            if ev.type == "content":
+            if ev.type == CONTENT:
                 if in_reasoning:
                     console.print("\n")
                     in_reasoning = False
@@ -122,12 +123,12 @@ def _run_interactive(agent, task: str, thread_id: str):
                 response_text += ev.data[0]
                 console.print(ev.data[0], end="", highlight=False)
 
-            elif ev.type == "reasoning":
+            elif ev.type == REASONING:
                 if not in_reasoning:
                     in_reasoning = True
                 console.print(f"[dim]{ev.data}[/dim]", end="", highlight=False)
 
-            elif ev.type == "tool_start":
+            elif ev.type == TOOL_START:
                 if in_reasoning:
                     console.print("\n")
                     in_reasoning = False
@@ -138,14 +139,14 @@ def _run_interactive(agent, task: str, thread_id: str):
                 args_str = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
                 console.print(f"{nl}[cyan]-> {name}({args_str})[/cyan]")
 
-            elif ev.type == "tool_result":
+            elif ev.type == TOOL_RESULT:
                 tool_name, content = ev.data[0], ev.data[1]
                 console.print(f"\n[green]<- {tool_name}[/green]")
                 for line in str(content)[:200].splitlines():
                     console.print(f"     {line}")
                 console.print()
 
-            elif ev.type in ("turn_done", "done"):
+            elif ev.type in (TURN_DONE, DONE):
                 if cursor_saved and response_text.strip():
                     console.file.write("\0338\033[J")
                     console.file.flush()
