@@ -8,4 +8,3 @@ results/
 *.egg-info/
 dist/
 build/
-docs/interview_qa.md

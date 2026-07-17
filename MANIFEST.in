@@ -1,0 +1,7 @@
+exclude docs/
+exclude .env
+exclude .env.example
+exclude results/
+prune tests
+global-exclude *.pyc
+global-exclude __pycache__

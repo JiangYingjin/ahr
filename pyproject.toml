@@ -2,20 +2,37 @@
 name = "ahr"
 version = "0.1.0"
 description = "Agent Harness Runtime — standalone Agent runtime with TUI, MCP, and streaming support"
+readme = "README.md"
+license = "MIT"
+authors = [
+    {name = "Jiang Yingjin"},
+]
 requires-python = ">=3.11"
 dependencies = [
-    "mcp",
     "httpx",
+    "mcp",
     "rich",
     "tqdm",
 ]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Homepage = "https://github.com/JiangYingjin/ahr"
+Repository = "https://github.com/JiangYingjin/ahr"
 
 [project.scripts]
 ahr = "ahr.cli:main"
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
+    "pytest >=8",
     "pytest-asyncio",
     "ruff",
 ]
@@ -31,3 +48,4 @@ addopts = "--smoke=skip -q"
 
 [tool.setuptools.packages.find]
 include = ["ahr*", "runtime*"]
+exclude = ["docs*", "tests*", "results*"]
