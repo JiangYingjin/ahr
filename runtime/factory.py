@@ -66,10 +66,11 @@ def build_runtime(
     tools: list = tools_override if tools_override is not None else default_tools()
     hooks: HookPipeline = _build_hooks(mode)
     llm: LLMProtocol = llm_override or get_llm(cfg)
-    skills = discover_skills(cfg.skills_dir)
-    if skills:
-        tools.append(make_skill_tool(skills))
-    tools.append(make_task_tool(llm, tools, hooks=hooks, context_manager=ContextManager()))
+    if tools_override is None:
+        skills = discover_skills(cfg.skills_dir)
+        if skills:
+            tools.append(make_skill_tool(skills))
+        tools.append(make_task_tool(llm, tools, hooks=hooks, context_manager=ContextManager()))
     return Engine(
         llm=llm, tools=tools, context=ContextManager(), hooks=hooks,
         system_prompt=build_system_prompt(cfg.agents_path, cfg.skills_dir),

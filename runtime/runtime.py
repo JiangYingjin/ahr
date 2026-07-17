@@ -52,6 +52,13 @@ class Runtime:
 
     async def __aenter__(self) -> Runtime:
         from runtime.factory import build_runtime
+        from runtime.settings import settings as _global_settings
+
+        # 注入自定义设置到全局单例，确保所有工具（code_exec/sandbox/file_ops）正确读取
+        if self._settings is not None:
+            self._saved_settings = dict(_global_settings.__dict__)
+            _global_settings.__dict__.update(self._settings.__dict__)
+
         agent: Engine = build_runtime(
             llm_override=self._llm,
             tools_override=self._tools,
@@ -64,6 +71,9 @@ class Runtime:
         return self
 
     async def __aexit__(self, *args: Any) -> None:
+        from runtime.settings import settings as _global_settings
+        if hasattr(self, '_saved_settings'):
+            _global_settings.__dict__.update(self._saved_settings)
         self._agent = None
 
     # ── 公共方法 ─────────────────────────────────────

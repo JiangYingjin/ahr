@@ -56,7 +56,7 @@ class DenyListHook(ToolHook):
         (r">\s*/dev/sd", "> /dev/sda"),
         (r"chmod\s+777", "chmod 777"),
         (r":\(\)\s*\{", "fork bomb"),
-        (r"wget\s+.*\||curl\s+.*\|", "pipe from network"),
+        (r"wget\s+.*\|\s*(?:bash|sh)\b|curl\s+.*\|\s*(?:bash|sh)\b", "pipe into shell"),
     ]
 
     def before(self, tool_name: str, args: dict[str, Any]) -> HookResult:
