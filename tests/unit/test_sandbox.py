@@ -37,7 +37,9 @@ def test_sandbox_cmd_structure() -> None:
     assert "--cap-drop" in cmd
     assert "--chdir" in cmd
     assert cmd[cmd.index("--chdir") + 1] == "/workspace"
-    assert cmd[-3:] == ["bash", "-c", "echo hi"]
+    # 最后三段: bash, -c, "&& py_setup; echo hi"
+    assert cmd[-2] == "-c"
+    assert cmd[-1].endswith("echo hi")
 
 
 # ── dim 3: 隔离执行 ──────────────────────────────────────
@@ -135,3 +137,21 @@ def test_tools_override_no_task() -> None:
     names2 = [t.name for t in agent2.tools]
     assert "task" in names2, f"默认应有 task: {names2}"
     assert "run_bash" in names2
+
+
+# ── dim 8: pip install --user + import ─────────────────────
+
+def test_sandbox_pip_user_install(tmp_path: Path) -> None:
+    from runtime.settings import settings as _orig
+    ev = _orig.evolve(workspace=tmp_path / "ws")
+    import runtime.sandbox as sb
+    import runtime.tools.builtin.code_exec as ce
+    sb.settings = ev; ce.settings = ev
+    try:
+        r = sb.run_in_sandbox(
+            "pip install --user colorama 2>&1 | tail -3; "
+            "python3 -c 'import colorama; print(\"import OK\")'"
+        )
+        assert "import OK" in r.stdout, f"pip install --user 后 import 失败:\n{r.stdout}\n{r.stderr}"
+    finally:
+        sb.settings = _orig; ce.settings = _orig

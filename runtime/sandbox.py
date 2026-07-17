@@ -4,14 +4,15 @@
 
     from runtime.sandbox import run_in_sandbox
 
-    # 自动检查 bwrap 可用性，不可用时 fallback 到直接执行
-    result = run_in_sandbox("curl https://example.com", timeout=30)
+    自动检查 bwrap 可用性，不可用时 fallback 到直接执行。
+    自动配置 Python 环境使 ``pip install --user`` 可用。
 """
 from __future__ import annotations
 
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,14 @@ _BWRAP_ARGS: list[str] = [
     "--cap-drop", "ALL",
 ]
 
+# ── Python 用户 site-packages（tmpfs 内） ────────────────
+# pip --user 写入此路径；PYTHONPATH 确保 Python 能找到
+_PY_VER = f"{sys.version_info.major}.{sys.version_info.minor}"
+_PY_SETUP = (
+    f"mkdir -p ~/.local/lib/python{_PY_VER}/site-packages; "
+    f"export PYTHONPATH=~/.local/lib/python{_PY_VER}/site-packages:$PYTHONPATH; "
+)
+
 _BWRAP_CHECKED: bool | None = None
 
 
@@ -57,7 +66,7 @@ def sandbox_cmd(command: str, cwd: str | None = None) -> list[str]:
     args: list[str] = list(_BWRAP_ARGS)
     args.extend(["--bind", workspace, workspace])
     args.extend(["--chdir", cwd or workspace])
-    args.extend(["bash", "-c", command])
+    args.extend(["bash", "-c", _PY_SETUP + command])
     return ["bwrap", *args]
 
 

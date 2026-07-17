@@ -20,6 +20,13 @@ def cmd_show(args):
     events_path = rd / "events.jsonl"
     event_count = count_events(rd)
     print(f"  Events:    {event_count}  |  Tokens: {tokens:,}  |  Tools: {tools}")
+    print(f"\n  Files:")
+    print(f"    jsonl:    {events_path}")
+    log_path = rd / "run.log"
+    print(f"    log:      {log_path}")
+    meta_path = rd / "meta.json"
+    print(f"    meta:     {meta_path}")
+    print(f"    status:   {rd / 'status'}")
     threads = count_threads(rd) if events_path.exists() else ""
     if threads:
         print(f"  Threads:   {threads}")
