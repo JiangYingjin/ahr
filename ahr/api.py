@@ -121,10 +121,17 @@ class Agent:
         )
         self._loop.run_until_complete(self._rt.__aenter__())
 
-    def run(self, task: str, thread_id: str = "default") -> AgentResult:
-        """同步执行任务。同一实例的连续调用共享会话历史。"""
+    def run(
+        self, task: str, thread_id: str = "default",
+        run_id: str | None = None,
+    ) -> AgentResult:
+        """同步执行任务。
+
+        同一实例的连续调用共享会话历史。
+        传入 ``run_id`` 可自定义持久化目录名（如 UUID、任务编号）。
+        """
         self._ensure()
-        return self._loop.run_until_complete(self._rt.run(task, thread_id))
+        return self._loop.run_until_complete(self._rt.run(task, thread_id, run_id))
 
     def stream(self, task: str, thread_id: str = "default") -> Generator[StreamEvent, None, None]:
         """同步事件流生成器，逐事件产出 ``StreamEvent``。"""
@@ -205,7 +212,7 @@ class Agent:
 # ── 顶层快捷函数 ─────────────────────────────────────
 
 
-def run(task: str, **kwargs: Any) -> AgentResult:
+def run(task: str, run_id: str | None = None, **kwargs: Any) -> AgentResult:
     """最快的一行执行。
 
     Usage::
@@ -214,7 +221,9 @@ def run(task: str, **kwargs: Any) -> AgentResult:
         result = ahr.run("查一下股价")
         print(result)
 
+        result = ahr.run("查一下股价", run_id="my-job-001")
+
     ``**kwargs`` 透传给 ``Agent()``（如 ``tools=`` / ``model=`` / ``system_prompt=``）。
     """
     with Agent(**kwargs) as a:
-        return a.run(task)
+        return a.run(task, run_id=run_id)

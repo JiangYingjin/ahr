@@ -51,3 +51,23 @@ class TestMetaConsistency:
         assert_meta_matches_events(run_dir / "events.jsonl", run_dir / "meta.json")
         meta = json.loads(open(run_dir / "meta.json").read())
         assert_cross_validate(events, meta)
+
+    def test_custom_run_id_persists_in_meta(self, tmp_path):
+        import asyncio
+        from runtime.events.runs import run_session
+        from runtime.events.store import new_run_dir
+        from runtime.core.mock_llm import MockLLMClient
+        from runtime.factory import build_runtime
+        from runtime.settings import settings as _s
+
+        mock = MockLLMClient([{"content": "hello", "tool_calls": []}])
+        rt = build_runtime(llm_override=mock)
+        orig = _s.log_dir
+        _s.log_dir = tmp_path
+        try:
+            result = asyncio.run(run_session(rt, "hi", new_run_dir("intg-run-001")))
+            assert result.run_id == "intg-run-001"
+            meta = json.loads((result.run_dir / "meta.json").read_text())
+            assert meta.get("run_id") == "intg-run-001"
+        finally:
+            _s.log_dir = orig

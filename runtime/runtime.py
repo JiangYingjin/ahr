@@ -68,22 +68,28 @@ class Runtime:
 
     # ── 公共方法 ─────────────────────────────────────
 
-    async def run(self, task: str, thread_id: str = "default") -> AgentResult:
+    async def run(
+        self, task: str, thread_id: str = "default",
+        run_id: str | None = None,
+    ) -> AgentResult:
         agent: Engine = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")
-        if self._journal:
-            return await self._run_journal(task, thread_id)
+        if self._journal or run_id is not None:
+            return await self._run_journal(task, thread_id, run_id)
         _, meta = await agent.recorded_invoke(task, thread_id=thread_id)
         return AgentResult.from_meta(meta)
 
-    async def _run_journal(self, task: str, thread_id: str) -> AgentResult:
+    async def _run_journal(
+        self, task: str, thread_id: str,
+        run_id: str | None = None,
+    ) -> AgentResult:
         from runtime.events.store import new_run_dir, write_meta, write_status, aggregate_usage
         from runtime.events.recorder import EventRecorder
         from runtime.events.schema import SessionInit, UserMessage
 
         agent = self._agent
-        run_dir = new_run_dir()
+        run_dir = new_run_dir(run_id)
         events_path = run_dir / "events.jsonl"
         model_name = agent.llm.model_name
         write_meta(run_dir, {"run_id": run_dir.name, "model": model_name})

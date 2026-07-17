@@ -19,6 +19,7 @@ def _bg_run(mode: str, task: str, run_dir: Path) -> None:
 def cmd_run(args: Namespace) -> None:
     try:
         mode = getattr(args, "mode", "yolo")
+        run_id: str | None = getattr(args, "run_id", None)
         runtime = build_runtime(mode=mode)
 
         if args.resume:
@@ -32,12 +33,12 @@ def cmd_run(args: Namespace) -> None:
             asyncio.run(fork_session(runtime, Path(args.fork), args.at, args.task or "", verbose=True, log_file=True))
             return
         if args.bg:
-            run_dir = new_run_dir()
+            run_dir = new_run_dir(run_id)
             p = multiprocessing.Process(target=_bg_run, args=(mode, args.task, run_dir))
             p.start()
             print(f"[background] PID: {p.pid}")
             return
-        asyncio.run(run_session(runtime, args.task, verbose=True, log_file=True))
+        asyncio.run(run_session(runtime, args.task, new_run_dir(run_id), verbose=True, log_file=True))
     except ConfigurationError as exc:
         print(f"  Configuration Error: {exc}")
     except (ConnectionError, TimeoutError) as exc:

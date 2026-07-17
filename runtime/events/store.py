@@ -9,9 +9,18 @@ from pathlib import Path
 from runtime.settings import settings
 
 
-def new_run_dir() -> Path:
-    run_id: str = "run_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:21]
-    path: Path = settings.log_dir / run_id
+def make_run_id() -> str:
+    """可读、可排序、sub-second 唯一的运行 ID。
+
+    格式 ``run-20260717-190321-123456``，用 ``-`` 代替 ``_`` 便于 shell 双击选中。
+    外部调用方可传入任意字符串（如 UUID）到各 run() 的 ``run_id`` 参数。
+    """
+    return "run-" + datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+
+
+def new_run_dir(run_id: str | None = None) -> Path:
+    rid: str = run_id or make_run_id()
+    path: Path = settings.log_dir / rid
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -171,3 +180,7 @@ class RunResult:
     status: str = ""
     meta: dict = field(default_factory=dict)
     output: str = ""
+
+    @property
+    def run_id(self) -> str:
+        return self.run_dir.name

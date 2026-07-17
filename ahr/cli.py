@@ -26,6 +26,7 @@ def main():
     run_p.add_argument("--bg", action="store_true", help="后台运行")
     run_p.add_argument("--mode", choices=["yolo", "plan", "ask"], default="yolo",
                        help="yolo=全自动, plan=只读, ask=写/执行需确认")
+    run_p.add_argument("--run-id", help="自定义运行 ID（默认自动生成 run-<timestamp>）")
 
     sub.add_parser("tui", help="交互式 REPL（类似 miniClaudeCode）")
     sub.add_parser("ps", help="列出运行中的运行并显示实时状态")
