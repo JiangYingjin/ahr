@@ -81,7 +81,7 @@ class Settings:
         self.model_name: str = overrides.get("model_name", os.environ.get("MODEL_NAME", ""))
 
         home: Path = Path.home()
-        self.log_dir: Path = overrides.get("log_dir", home / "log" / "ahr" / "runs")
+        self.log_dir: Path = overrides.get("log_dir", home / ".local" / "state" / "ahr" / "runs")
         self.cache_dir: Path = overrides.get("cache_dir", home / ".cache" / "ahr")
         self.workspace: Path = overrides.get("workspace", home / ".local" / "share" / "ahr" / "workspace")
         self.mcp_config: Path = overrides.get("mcp_config", home / ".config" / "ahr" / "mcp.json")
