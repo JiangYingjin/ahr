@@ -1,4 +1,4 @@
-"""工具执行引擎 — ToolCall, ToolExecutor, truncate。
+"""工具执行引擎 — ToolExecutor, truncate。
 
 执行工具调用、解析工具调用、超限截断。审批逻辑委托给 HookPipeline。
 """
@@ -12,16 +12,10 @@ import uuid
 from inspect import iscoroutinefunction
 from typing import Any
 
-from runtime.core.types import AssistantMessage, ToolInfo, ToolMessage
+from runtime.core.types import AssistantMessage, ToolCall, ToolInfo, ToolMessage
+# backward compat: ToolCall was defined here before being moved to types.py
 from runtime.settings import settings
 from runtime.toolkit import HookPipeline, HookDecision
-
-
-class ToolCall:
-    def __init__(self, name: str, args: dict[str, Any], id: str) -> None:
-        self.name: str = name
-        self.args: dict[str, Any] = args
-        self.id: str = id
 
 
 class ToolExecutor:
@@ -31,10 +25,9 @@ class ToolExecutor:
         self.hooks: HookPipeline = hooks or HookPipeline()
 
     def parse_calls(self, message: AssistantMessage) -> list[ToolCall]:
-        if not hasattr(message, "tool_calls") or not message.tool_calls:
+        if not message.tool_calls:
             return []
-        return [ToolCall(name=tc["name"], args=tc.get("args", {}), id=tc.get("id", f"call_{i}"))
-                for i, tc in enumerate(message.tool_calls)]
+        return message.tool_calls
 
     async def aexecute(self, call: ToolCall) -> str:
         hook_result = self.hooks.run_before(call.name, call.args)
@@ -55,7 +48,7 @@ class ToolExecutor:
             try:
                 if attempt > 0:
                     await asyncio.sleep(0.5 * (2 ** (attempt - 1)))
-                fn = tool._info.get("func") if hasattr(tool, "_info") else None
+                fn = tool.func
                 if fn and iscoroutinefunction(fn):
                     result = await fn(**call.args)
                 else:
@@ -69,7 +62,7 @@ class ToolExecutor:
         tool = self._tools.get(call.name)
         if not tool:
             return f"Tool '{call.name}' not found. Available: {list(self._tools.keys())}"
-        fn = tool._info.get("func") if hasattr(tool, "_info") else None
+        fn = tool.func
         last_error: str = ""
         for attempt in range(1 + self.max_retries):
             try:

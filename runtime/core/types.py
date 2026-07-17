@@ -7,7 +7,13 @@ import inspect
 import re
 
 
-# ── 消息类型 ─────────────────────────────────────────────────────────────
+# ── 消息类型 ─────────────────────────────────────────────
+
+class MessageType:
+    USER = "user"
+    ASSISTANT = "assistant"
+    TOOL = "tool"
+    SYSTEM = "system"
 
 
 @dataclass
@@ -15,30 +21,25 @@ class BaseMessage:
     content: str = ""
 
     @property
-    def type(self) -> str:
-        ...
+    def type(self) -> str: ...
 
 
 @dataclass
 class UserMessage(BaseMessage):
     @property
     def type(self) -> str:
-        return "user"
+        return MessageType.USER
 
 
 @dataclass
 class AssistantMessage(BaseMessage):
-    tool_calls: list[dict[str, Any]] | None = None
+    tool_calls: list[ToolCall] | None = None
     usage_metadata: dict[str, Any] | None = None
     additional_kwargs: dict[str, Any] | None = None
 
     @property
     def type(self) -> str:
-        return "assistant"
-
-
-# 向后兼容别名
-
+        return MessageType.ASSISTANT
 
 
 @dataclass
@@ -49,7 +50,7 @@ class AssistantMessageChunk(BaseMessage):
 
     @property
     def type(self) -> str:
-        return "assistant"
+        return MessageType.ASSISTANT
 
 
 @dataclass
@@ -59,21 +60,30 @@ class ToolMessage(BaseMessage):
 
     @property
     def type(self) -> str:
-        return "tool"
+        return MessageType.TOOL
 
 
 @dataclass
 class SystemMessage(BaseMessage):
     @property
     def type(self) -> str:
-        return "system"
+        return MessageType.SYSTEM
 
 
-# ── Tool protocol ──────────────────────────────────────────────────────
+# ── ToolCall — 结构化工具调用 ────────────────────────────
+
+
+@dataclass
+class ToolCall:
+    name: str = ""
+    args: dict[str, Any] = field(default_factory=dict)
+    id: str = ""
+
+
+# ── Tool protocol ─────────────────────────────────────────
 
 
 class BaseTool(Protocol):
-    """最简工具协议 — 仅含 name、description、args_schema 和 invoke。"""
     name: str
     description: str
     args_schema: type
@@ -82,7 +92,6 @@ class BaseTool(Protocol):
 
 
 def _infer_schema(func: Callable[..., Any]) -> dict[str, Any]:
-    """从函数的类型注解和 docstring 构建 JSON Schema（含参数描述）。"""
     hints: dict[str, Any] = get_type_hints(func)
     sig: inspect.Signature = inspect.signature(func)
     props: dict[str, Any] = {}
@@ -107,7 +116,6 @@ def _infer_schema(func: Callable[..., Any]) -> dict[str, Any]:
 
 
 def _parse_param_descriptions(doc: str) -> dict[str, str]:
-    """从 Google 风格 docstring 的 Args 节提取参数描述。"""
     match: re.Match[str] | None = re.search(r"(?:Args|参数):\n(.*?)(?:\n\S|$)", doc, re.DOTALL)
     if not match:
         return {}
@@ -121,7 +129,6 @@ def _parse_param_descriptions(doc: str) -> dict[str, str]:
 
 
 def _pytype_to_jsonschema(t: type) -> dict[str, Any]:
-    """将 Python 类型映射为 JSON Schema 类型描述。"""
     origin: Any = getattr(t, "__origin__", None)
     if origin is Union:
         args: tuple[Any, ...] = getattr(t, "__args__", ())
@@ -144,41 +151,23 @@ def _pytype_to_jsonschema(t: type) -> dict[str, Any]:
 
 def tool(func: Callable[..., Any] | None = None, *,
          name: str | None = None, description: str | None = None) -> ToolInfo | Callable[..., ToolInfo]:
-    """装饰器，将函数包装为 ToolInfo。"""
     def _wrap(f: Callable[..., Any]) -> ToolInfo:
         tname: str = name or f.__name__
         doc: str = (f.__doc__ or "").strip()
         tdesc: str = description or doc.split("\n")[0].strip() if doc else ""
         schema: dict[str, Any] = _infer_schema(f)
-        info: dict[str, Any] = {
-            "name": tname,
-            "description": tdesc,
-            "args_schema": schema,
-            "func": f,
-        }
-        f._ahr_tool_name = tname  # type: ignore[attr-defined]
-        f._ahr_tool_description = tdesc  # type: ignore[attr-defined]
-        return ToolInfo(info)
+        f._ahr_tool_name = tname
+        f._ahr_tool_description = tdesc
+        return ToolInfo(name=tname, description=tdesc, args_schema=schema, func=f)
     return _wrap(func) if func else _wrap
 
 
+@dataclass
 class ToolInfo:
-    """轻量工具包装器，可在类型提示中替代 BaseTool。"""
-
-    def __init__(self, info: dict[str, Any]) -> None:
-        self._info: dict[str, Any] = info
-
-    @property
-    def name(self) -> str:
-        return str(self._info["name"])
-
-    @property
-    def description(self) -> str:
-        return str(self._info["description"])
-
-    @property
-    def args_schema(self) -> type:
-        return dict
+    name: str = ""
+    description: str = ""
+    args_schema: dict[str, Any] = field(default_factory=dict)
+    func: Callable[..., Any] = field(default=lambda: lambda **k: "")
 
     def to_openai_spec(self) -> dict[str, Any]:
         return {
@@ -186,27 +175,29 @@ class ToolInfo:
             "function": {
                 "name": self.name,
                 "description": self.description,
-                "parameters": self._info["args_schema"],
+                "parameters": self.args_schema,
             },
         }
 
     def invoke(self, args: dict[str, Any]) -> str:
-        return str(self._info["func"](**args))
+        return str(self.func(**args))
 
     def __call__(self, **kwargs: Any) -> str:
-        """``callable(tool)`` 代理到 ``invoke()``。"""
         return self.invoke(kwargs)
 
 
 def tool_from_info(info: dict[str, Any]) -> ToolInfo:
-    """从包含 name/description/args_schema/func 的字典创建 ToolInfo。"""
-    return ToolInfo(info)
+    return ToolInfo(
+        name=info["name"],
+        description=info.get("description", ""),
+        args_schema=info.get("args_schema", {"type": "object", "properties": {}}),
+        func=info["func"],
+    )
 
 
-# ── Event types ───────────────────────────────────────────
+# ── StreamEvent — 流式事件（保持简单，后续可加 discriminated union） ──
 
 
-# 事件类型常量（替代魔术字符串）
 CONTENT: str = "content"
 REASONING: str = "reasoning"
 TOOL_START: str = "tool_start"
@@ -218,14 +209,6 @@ DONE: str = "done"
 
 @dataclass
 class StreamEvent:
-    """结构化流式事件。
-
-    由 ``astream_events`` / ``Agent.stream()`` 产出。通过 ``.type`` 和 ``.data`` 访问::
-
-        async for ev in agent.astream_events(task):
-            if ev.type == content:
-                text, full = ev.data
-    """
     type: str = ""
     data: Any = None
 
@@ -235,7 +218,6 @@ class StreamEvent:
 
 @dataclass
 class StopToken:
-    """线程安全的停止标记，替代模块级全局变量。"""
     _stopped: bool = field(default=False, repr=False)
 
     @property
@@ -246,9 +228,11 @@ class StopToken:
         self._stopped = True
 
 
+# ── AgentResult ──────────────────────────────────────────────
+
+
 @dataclass
 class AgentResult:
-    """Agent invoke 的类型化返回值。"""
     output: str = ""
     llm_calls: int = 0
     total_tokens: int = 0
@@ -261,12 +245,10 @@ class AgentResult:
 
     @property
     def tools(self) -> list[dict]:
-        """本次执行调用的工具列表。"""
         return list(self.tool_results)
 
     @property
     def tool_names(self) -> list[str]:
-        """去重的工具名列表。"""
         seen: set[str] = set()
         names: list[str] = []
         for t in self.tool_results:
@@ -278,13 +260,28 @@ class AgentResult:
 
     @property
     def token_usage(self) -> dict:
-        """快捷访问 token 用量。"""
         return dict(self.usage)
+
+    @classmethod
+    def from_meta(cls, meta: dict) -> AgentResult:
+        return cls(
+            output=meta.get("last_output", ""),
+            llm_calls=meta.get("_llm_calls", 0),
+            total_tokens=meta.get("prompt_tokens", 0) + meta.get("completion_tokens", 0),
+            tool_results=meta.get("tool_log", []),
+            errors=meta.get("errors", []),
+            usage={k: meta.get(k, 0) for k in (
+                "prompt_tokens", "completion_tokens", "input_tokens",
+                "cache_read_tokens", "cost",
+            )},
+            duration_ms=meta.get("total_duration_ms", 0.0),
+        )
 
 
 __all__ = [
+    "MessageType",
     "BaseMessage", "UserMessage", "AssistantMessage", "ToolMessage", "SystemMessage",
-    "AssistantMessageChunk", "AgentResult",
+    "AssistantMessageChunk", "AgentResult", "ToolCall",
     "tool", "ToolInfo", "tool_from_info", "StopToken",
     "StreamEvent",
     "CONTENT", "REASONING", "TOOL_START", "TOOL_RESULT",
