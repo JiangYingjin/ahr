@@ -105,6 +105,8 @@ class Runtime:
         write_meta(run_dir, {"run_id": run_dir.name, "model": model_name})
 
         with EventRecorder(str(events_path), flush_interval=5) as rec:
+            sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
+            agent.set_task_sink(sink_fn)
             rec.record(SessionInit(
                 system_prompt=agent.system_prompt,
                 tools=[t.name for t in agent.tools],
