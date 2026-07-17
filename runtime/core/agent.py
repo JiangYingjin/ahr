@@ -111,7 +111,7 @@ class Engine:
 
             elif ev.type == "reasoning":
                 if not in_reasoning:
-                    _print("\n  🧠 ", end="", flush=True); in_reasoning = True
+                    _print("\n🧠 ", end="", flush=True); in_reasoning = True
                 _print(ev.data, end="", flush=True)
 
             elif ev.type == "tool_start":
@@ -125,7 +125,7 @@ class Engine:
                     tool_ids[call_id] = tool_count
                     tool_args[call_id] = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
                 meta["tool_log"].append({"name": name, "args": targs or {}, "seq": tool_count})
-                _print(f"\n🔧 {name}({tool_args.get(call_id, '')})", flush=True)
+                _print(f"\n🔧 [{tool_count}] {name}({tool_args.get(call_id, '')})", flush=True)
 
             elif ev.type == "tool_result":
                 tool_name: str = ev.data[0]
