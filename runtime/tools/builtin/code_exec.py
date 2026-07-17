@@ -8,8 +8,6 @@ import subprocess
 from runtime.core.types import tool, ToolInfo
 from runtime.settings import settings
 
-WORKSPACE: str = str(settings.workspace)
-
 
 @tool
 def run_bash(command: str, timeout: int | None = None, cwd: str | None = None) -> str:
@@ -21,14 +19,15 @@ def run_bash(command: str, timeout: int | None = None, cwd: str | None = None) -
         timeout: Timeout in seconds (default: 30).
         cwd: Working directory (default: workspace root).
     """
-    os.makedirs(WORKSPACE, exist_ok=True)
+    _workspace = str(settings.workspace)
+    os.makedirs(_workspace, exist_ok=True)
     try:
         timeout_val: int = int(timeout) if timeout is not None else 30
         result: subprocess.CompletedProcess[str] = subprocess.run(
             ["bash", "-c", command],
             capture_output=True, text=True,
             timeout=timeout_val,
-            cwd=cwd or WORKSPACE,
+            cwd=cwd or _workspace,
         )
         output: str = ""
         if result.stdout:

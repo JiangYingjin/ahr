@@ -20,14 +20,20 @@ SUBAGENT_SYSTEM_PROMPT: str = (
 )
 
 
+class _SinkHolder:
+    """Mutable holder for lazy sink injection. Set by Engine.set_task_sink()."""
+    def __init__(self) -> None:
+        self.fn: Callable[[str, dict[str, Any]], Any] | None = None
+
+
 def make_task_tool(
     llm: LLMProtocol,
     tools: list,
     hooks: HookPipeline | None = None,
     context_manager: ContextManager | None = None,
 ) -> ToolInfo:
-    """创建 task 工具。通过 task_tool.sink 注入运行时事件记录器。"""
-    _sink_ref: list[Callable[[str, dict[str, Any]], Any] | None] = [None]
+    """创建 task 工具。通过 task._sink_holder 注入运行时事件记录器。"""
+    holder = _SinkHolder()
     _worker_counter: itertools.count = itertools.count(1)
 
     @tool
@@ -38,10 +44,10 @@ def make_task_tool(
             prompt: Detailed description of the sub-task.
         """
         worker_id: str = f"worker_{next(_worker_counter)}"
-        sink = _sink_ref[0]
+        sink_fn = holder.fn
 
-        if sink:
-            sink("session_init", {
+        if sink_fn:
+            sink_fn("session_init", {
                 "type": "session_init", "thread_id": worker_id,
                 "system_prompt": prompt, "tools": [getattr(t, "name", str(t)) for t in tools],
             })
@@ -51,7 +57,7 @@ def make_task_tool(
             hooks=hooks, context=context_manager,
             system_prompt=SUBAGENT_SYSTEM_PROMPT,
         )
-        ws: WorkerEventSink | None = WorkerEventSink(sink, worker_id) if sink else None
+        ws: WorkerEventSink | None = WorkerEventSink(sink_fn, worker_id) if sink_fn else None
         _, meta = await sub.recorded_invoke(prompt, sink=ws or NullEventSink(), thread_id=worker_id, quiet=True)
 
         lines: list[str] = [f"<task state=\"{'completed' if not meta.get('errors') else 'failed'}\">"]
@@ -74,5 +80,5 @@ def make_task_tool(
         lines.append("</task>")
         return "\n".join(lines)
 
-    task._set_sink = lambda s: _sink_ref.__setitem__(0, s)
+    task._sink_holder = holder
     return task

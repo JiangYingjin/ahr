@@ -108,6 +108,60 @@ def aggregate_usage(events_path: Path) -> dict:
     }
 
 
+def read_status(run_dir: Path) -> tuple[str, int, int, int]:
+    """解析运行状态文件。返回 (status, tokens_sum, tool_calls, pending)。"""
+    p = run_dir / "status"
+    if not p.exists():
+        return "?", 0, 0, 0
+    try:
+        parts = p.read_text().strip().split()
+        status = parts[0] if parts else "?"
+        tokens = _extract_int(parts, "prompt_tokens", 0) + _extract_int(parts, "completion_tokens", 0) or 0
+        tools = _extract_int(parts, "tool_calls", 0)
+        pending = _extract_int(parts, "pending", 0)
+        return status, tokens, tools, pending
+    except (OSError, ValueError):
+        return "?", 0, 0, 0
+
+
+def _extract_int(parts: list[str], key: str, default: int = 0) -> int:
+    for p in parts:
+        if p.startswith(key + "="):
+            try:
+                return int(p.split("=", 1)[1])
+            except (ValueError, IndexError):
+                return default
+    return default
+
+
+def count_events(run_dir: Path) -> int:
+    """统计 events.jsonl 中的事件行数。"""
+    p = run_dir / "events.jsonl"
+    if not p.exists():
+        return 0
+    try:
+        return sum(1 for line in open(p) if line.strip())
+    except OSError:
+        return 0
+
+
+def count_threads(run_dir: Path) -> str:
+    """扫描 events.jsonl 中的 thread_id 去重列表。"""
+    p = run_dir / "events.jsonl"
+    if not p.exists():
+        return ""
+    try:
+        threads = set()
+        with open(p) as f:
+            for line in f:
+                if line.strip():
+                    e = json.loads(line)
+                    threads.add(e.get("thread_id", "main"))
+        return " + ".join(sorted(threads)[:5])
+    except (json.JSONDecodeError, OSError):
+        return "?"
+
+
 @dataclass
 class RunResult:
     """运行结果 — 跨 CLI/API 层复用。"""

@@ -9,19 +9,22 @@ from runtime.guardrails import is_config_protected
 
 from runtime.settings import settings
 
-WORKSPACE: str = str(settings.workspace)
+
+def _workspace() -> str:
+    return str(settings.workspace)
 
 
 def _safe_workspace() -> str:
-    os.makedirs(WORKSPACE, exist_ok=True)
-    return os.path.abspath(WORKSPACE)
+    ws = _workspace()
+    os.makedirs(ws, exist_ok=True)
+    return os.path.abspath(ws)
 
 
 def _safe_path(path: str) -> tuple[str, str | None]:
     workspace: str = _safe_workspace()
     abs_path: str = os.path.abspath(os.path.join(workspace, path))
     if not abs_path.startswith(workspace):
-        return abs_path, f"Error: path must be relative to workspace ({WORKSPACE})"
+        return abs_path, f"Error: path must be relative to workspace ({_workspace()})"
     return abs_path, None
 
 
