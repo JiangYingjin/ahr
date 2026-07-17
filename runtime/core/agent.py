@@ -125,7 +125,7 @@ class Engine:
                     tool_ids[call_id] = tool_count
                     tool_args[call_id] = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
                 meta["tool_log"].append({"name": name, "args": targs or {}, "seq": tool_count})
-                _print(f"\n  ── {name}({tool_args.get(call_id, '')}) ──", flush=True)
+                _print(f"\n🔧 {name}({tool_args.get(call_id, '')})", flush=True)
 
             elif ev.type == "tool_result":
                 tool_name: str = ev.data[0]
@@ -135,14 +135,14 @@ class Engine:
                 n: int = tool_ids.pop(call_id, tool_count) if call_id else tool_count
                 args_str: str = tool_args.pop(call_id, "") if call_id else ""
                 success: bool = not str(content).startswith("Error")
-                _print(f"\n  {'✅' if success else '❌'} [{n}] {tool_name}({args_str}) {f'({dur:.0f}ms)' if dur else ''}", flush=True)
+                _print(f"\n{'✅' if success else '❌'} [{n}] {tool_name}({args_str}) {f'({dur:.0f}ms)' if dur else ''}", flush=True)
                 for entry in meta["tool_log"]:
                     if entry["name"] == tool_name and entry.get("seq") == n:
                         entry["result_preview"] = str(content)[:200]
                         entry["success"] = success
                         break
                 for line in str(content)[:200].splitlines():
-                    _print(f"     {line}", flush=True)
+                    _print(f"  {line}", flush=True)
                 if active_sink:
                     active_sink.record(ToolResult(content=str(content), tool=tool_name,
                                            tool_call_id=call_id, success=success,
