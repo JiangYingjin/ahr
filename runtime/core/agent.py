@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import httpx
 import json
 import time
 from pathlib import Path
@@ -47,11 +48,12 @@ class Engine:
         self._lock: asyncio.Lock = asyncio.Lock()
 
     def set_task_sink(self, sink_fn: Any) -> None:
-        """为 task 工具设置事件 sink。替代 ``_inject_sink`` 的全局函数模式。"""
+        """为 task 工具设置事件 sink。通过 _sink_holder 注入。"""
         self._task_sink_fn = sink_fn
         for t in self.tools:
-            if hasattr(t, "_set_sink"):
-                t._set_sink(sink_fn)
+            holder = getattr(t, '_sink_holder', None)
+            if holder is not None:
+                holder.fn = sink_fn
 
     # ── 异步 invoke（消费 astream_events） ─────────────────────────
 
@@ -79,125 +81,20 @@ class Engine:
         thread_id: str = "default", stop_token: StopToken | None = None,
         quiet: bool = False,
     ) -> tuple[int, dict]:
-        """运行并自动记录事件到 EventSink。
+        """运行并记录事件到 EventSink。UI 输出委托给 Printer Protocol。
 
         ``sink`` 参数覆盖构造时的 ``sink``，为 None 则使用构造时的 sink。
         子 Agent 通过 ``WorkerEventSink`` 将事件写入父 JSONL。
         """
-        from runtime.events.schema import LLMResponse, ToolResult, TurnDone
+        from runtime.core.consumer import EventConsumer, ConsolePrinter, NullPrinter
 
         active_sink: EventSink = sink if sink is not None else (self._sink or NullEventSink())
-        llm_calls: int = 0
-        tool_count: int = 0
-        tool_ids: dict[str, int] = {}
-        tool_args: dict[str, str] = {}
-        in_reasoning: bool = False
-        meta: dict = {"tool_calls": 0, "_llm_calls": 0, "last_output": "",
-                "prompt_tokens": 0,
-                "completion_tokens": 0, "cache_read_tokens": 0,
-                "input_tokens": 0, "cache_rate": 0, "cost": 0,
-                "tool_log": []}
-        _first_event_time: float = time.monotonic()
-        _print = lambda *a, **kw: None if quiet else print(*a, **kw)
-
-        async for ev in self.astream_events(task, thread_id):
-            if stop_token and stop_token.is_set:
-                break
-
-            if ev.type == "content":
-                if in_reasoning:
-                    _print("\n", flush=True); in_reasoning = False
-                _print(ev.data[0], end="", flush=True)
-
-            elif ev.type == "reasoning":
-                if not in_reasoning:
-                    _print("\n🧠 ", end="", flush=True); in_reasoning = True
-                _print(ev.data, end="", flush=True)
-
-            elif ev.type == "tool_start":
-                if in_reasoning:
-                    _print("", flush=True); in_reasoning = False
-                name: str = ev.data[0]
-                targs: dict | None = ev.data[1]
-                call_id: str = ev.data[2] if len(ev.data) >= 3 else ""
-                tool_count += 1
-                if call_id:
-                    tool_ids[call_id] = tool_count
-                    tool_args[call_id] = ", ".join(f"{k}={v!r}" for k, v in (targs or {}).items())
-                meta["tool_log"].append({"name": name, "args": targs or {}, "seq": tool_count})
-                _print(f"\n🔧 [{tool_count}] {name}({tool_args.get(call_id, '')})", flush=True)
-
-            elif ev.type == "tool_result":
-                tool_name: str = ev.data[0]
-                content: str = ev.data[1]
-                call_id: str = ev.data[2] if len(ev.data) >= 3 else ""
-                dur: float = ev.data[3] if len(ev.data) >= 4 else 0.0
-                n: int = tool_ids.pop(call_id, tool_count) if call_id else tool_count
-                args_str: str = tool_args.pop(call_id, "") if call_id else ""
-                success: bool = not str(content).startswith("Error")
-                _print(f"\n{'✅' if success else '❌'} [{n}] {tool_name}({args_str}) {f'({dur:.0f}ms)' if dur else ''}", flush=True)
-                for entry in meta["tool_log"]:
-                    if entry["name"] == tool_name and entry.get("seq") == n:
-                        entry["result_preview"] = str(content)[:200]
-                        entry["success"] = success
-                        break
-                for line in str(content)[:200].splitlines():
-                    _print(f"  {line}", flush=True)
-                if active_sink:
-                    active_sink.record(ToolResult(content=str(content), tool=tool_name,
-                                           tool_call_id=call_id, success=success,
-                                           duration_ms=dur))
-                meta["tool_calls"] += 1
-
-            elif ev.type == "llm_response":
-                d: dict = ev.data
-                llm_calls += 1
-                u: dict = d.get("usage", {}) or {}
-                meta["prompt_tokens"] += u.get("prompt_tokens", 0)
-                meta["completion_tokens"] += u.get("completion_tokens", 0)
-                meta["input_tokens"] += u.get("input_tokens", 0)
-                meta["cache_read_tokens"] += u.get("cache_read_tokens", 0)
-                cd: dict = u.get("cost_details") or {}
-                meta["cost"] += cd.get("upstream_inference_cost", 0) or 0
-                if active_sink:
-                    active_sink.record(LLMResponse(
-                        content=d.get("content", ""), tool_calls=d.get("tool_calls", []),
-                        usage=d.get("usage", {}), model=d.get("model", ""),
-                        generation_id=d.get("generation_id", ""),
-                        reasoning=d.get("reasoning", ""),
-                        duration_ms=d.get("duration_ms", 0.0),
-                        ttft_ms=d.get("ttft_ms", 0.0),
-                        tps=d.get("tps", 0.0),
-                        cache_rate=d.get("cache_rate", 0.0),
-                        cost=d.get("cost", 0.0),
-                    ))
-                    if d.get("tool_calls"):
-                        active_sink.flush()
-
-            elif ev.type == "turn_done":
-                meta["last_output"], _state = ev.data
-                meta["_llm_calls"] = llm_calls
-                errors = _state.get("errors", [])
-                if errors:
-                    meta["errors"] = meta.get("errors", []) + errors
-                if active_sink:
-                    u: dict = meta
-                    active_sink.record(TurnDone(
-                        thread_id=thread_id, steps=llm_calls,
-                        tool_calls=meta["tool_calls"],
-                        total_tokens=u.get("prompt_tokens", 0) + u.get("completion_tokens", 0),
-                        prompt_tokens=u.get("prompt_tokens", 0),
-                        completion_tokens=u.get("completion_tokens", 0),
-                        input_tokens=u.get("input_tokens", 0),
-                        cache_read_tokens=u.get("cache_read_tokens", 0),
-                        cache_rate=round(u.get("cache_read_tokens", 0) / max(u.get("prompt_tokens", 1), 1), 4),
-                        cost=u.get("cost", 0),
-                        total_duration_ms=round((time.monotonic() - _first_event_time) * 1000, 1),
-                        errors=_state.get("errors", []),
-                    ))
-
-        meta["total_duration_ms"] = round((time.monotonic() - _first_event_time) * 1000, 1)
-        return llm_calls, meta
+        printer = NullPrinter() if quiet else ConsolePrinter()
+        consumer = EventConsumer(printer=printer, sink=active_sink)
+        return await consumer.consume(
+            self.astream_events(task, thread_id),
+            thread_id=thread_id, stop_token=stop_token,
+        )
 
     # ── 流式事件生成器（供 TUI / CLI 使用） ──────────────────────────
 
@@ -285,7 +182,7 @@ class Engine:
                         if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
                             usage = dict(chunk.usage_metadata)
                     break  # LLM 流成功，跳出 retry 循环
-                except Exception:
+                except (httpx.HTTPError, json.JSONDecodeError, ConnectionError, TimeoutError):
                     if _retry < 2:
                         await asyncio.sleep(1.0 * (2 ** _retry))
                         continue
