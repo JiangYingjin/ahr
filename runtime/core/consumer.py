@@ -9,7 +9,7 @@ Engine.recorded_invoke() 为向后兼容的薄壳。"""
 from __future__ import annotations
 
 import time
-from typing import Any, AsyncGenerator, Protocol
+from typing import Any, AsyncGenerator, Callable, Protocol
 
 from runtime.core.types import (
     StreamEvent, StopToken,
@@ -89,9 +89,11 @@ class EventConsumer:
         )
     """
 
-    def __init__(self, printer: Printer | None = None, sink: EventSink | None = None) -> None:
+    def __init__(self, printer: Printer | None = None, sink: EventSink | None = None,
+                 meta_writer: Callable[[dict], None] | None = None) -> None:
         self.printer: Printer = printer or NullPrinter()
         self.sink: EventSink = sink or NullEventSink()
+        self._meta_writer = meta_writer
 
     async def consume(
         self,
@@ -178,6 +180,16 @@ class EventConsumer:
                 ))
                 if d.get("tool_calls"):
                     self.sink.flush()
+                if self._meta_writer:
+                    self._meta_writer({
+                        "steps": llm_calls,
+                        "tool_calls": meta["tool_calls"],
+                        "prompt_tokens": meta["prompt_tokens"],
+                        "completion_tokens": meta["completion_tokens"],
+                        "cache_read_tokens": meta["cache_read_tokens"],
+                        "input_tokens": meta["input_tokens"],
+                        "cost": meta["cost"],
+                    })
 
             elif ev.type == TURN_DONE:
                 meta["last_output"], _state = ev.data

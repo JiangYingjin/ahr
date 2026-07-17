@@ -46,6 +46,20 @@ def resolve_run_dir(path_or_id: str) -> Path | None:
     return p if p.exists() else None
 
 
+def write_live_meta(run_dir: Path, meta: dict) -> None:
+    """幂等写入正在运行的 meta.json。
+
+    保留已有的 run_id/created_at/model 等字段，
+    覆盖/增补运行中的计数指标。
+    运行结束时由 ``write_status(…, "done", …)`` 覆盖为终态。
+    """
+    p: Path = run_dir / "meta.json"
+    current: dict = json.loads(p.read_text()) if p.exists() else {}
+    current["status"] = "running"
+    current.update(meta)
+    p.write_text(json.dumps(current, ensure_ascii=False))
+
+
 def write_meta(run_dir: Path, info: dict) -> None:
     (run_dir / "meta.json").write_text(
         json.dumps({**info, "event_version": 1,

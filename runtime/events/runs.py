@@ -16,8 +16,8 @@ from runtime.core.agent import Engine
 from runtime.events.schema import SessionInit, UserMessage
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from runtime.events.store import (
-    RunResult, aggregate_usage,
-    new_run_dir, read_meta, write_meta, write_status, run_dir as _run_dir,
+    RunResult, aggregate_usage, run_dir as _resolve_run_dir, write_live_meta,
+    find_events, new_run_dir, read_meta, write_meta, write_status,
 )
 
 
@@ -73,7 +73,10 @@ async def run_session(
         rec.record(SessionInit(system_prompt=runtime.system_prompt,
                                 tools=[t.name for t in runtime.tools], model=model_name))
         rec.record(UserMessage(content=task))
-        _, meta = await runtime.recorded_invoke(task, rec, run_id=run_dir.name)
+        _, meta = await runtime.recorded_invoke(
+            task, rec, run_id=run_dir.name,
+            meta_writer=(lambda m: write_live_meta(run_dir, m)),
+        )
 
     meta.update(aggregate_usage(events_path))
     write_status(run_dir, "done", meta)
@@ -92,7 +95,7 @@ async def resume_session(
     verbose: bool = True,
     log_file: bool = True,
 ) -> RunResult:
-    run_dir: Path = _run_dir(run_id)
+    run_dir: Path = _resolve_run_dir(run_id)
     events_path: Path = run_dir / "events.jsonl"
     if not run_dir.exists():
         raise FileNotFoundError(f"run '{run_id}' not found at {run_dir}")
@@ -133,7 +136,8 @@ async def resume_session(
             _inject_sink(runtime, sink_fn)
             if task:
                 rec.record(UserMessage(content=task))
-            _, meta = await rt.recorded_invoke(task or "continue", rec, run_id=run_dir.name, thread_id="main")
+            _, meta = await rt.recorded_invoke(task or "continue", rec, run_id=run_dir.name, thread_id="main",
+                                               meta_writer=(lambda m: write_live_meta(run_dir, m)))
 
         rec.flush()
         usage = aggregate_usage(events_path)
@@ -157,7 +161,7 @@ async def fork_session(
     verbose: bool = True,
     log_file: bool = True,
 ) -> RunResult:
-    source_dir: Path = _run_dir(source_id)
+    source_dir: Path = _resolve_run_dir(source_id)
     events_path: Path = source_dir / "events.jsonl"
     all_events = load_events(str(events_path))
     thread_id, seq_str = at.split(":")
@@ -190,7 +194,8 @@ async def fork_session(
             sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
             _inject_sink(runtime, sink_fn)
             rec.record(UserMessage(content=task))
-            _, meta = await runtime.recorded_invoke(task, rec, "fork")
+            _, meta = await runtime.recorded_invoke(task, rec, "fork",
+                                                     meta_writer=(lambda m: write_live_meta(new_dir, m)))
 
         usage = aggregate_usage(new_events)
         write_status(new_dir, "done", {"steps": usage["steps"]})
@@ -204,7 +209,7 @@ async def fork_session(
 
 
 def stop_session(run_id: str, verbose: bool = True) -> str:
-    run_dir: Path = _run_dir(run_id)
+    run_dir: Path = _resolve_run_dir(run_id)
     if not run_dir.exists():
         if verbose:
             print(f"  Error: run '{run_id}' not found")

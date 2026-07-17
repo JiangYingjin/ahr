@@ -12,7 +12,7 @@ import json
 import time
 import httpx
 from dataclasses import dataclass, field
-from typing import Any, AsyncGenerator
+from typing import Any, AsyncGenerator, Callable
 
 from runtime.core.types import (
     AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken, AgentResult,
@@ -137,12 +137,12 @@ class Engine:
     async def recorded_invoke(
         self, task: str, sink: EventSink | None = None, run_id: str | None = None,
         thread_id: str = "default", stop_token: StopToken | None = None,
-        quiet: bool = False,
+        quiet: bool = False, meta_writer: Callable[[dict], None] | None = None,
     ) -> tuple[int, dict]:
         from runtime.core.consumer import EventConsumer, ConsolePrinter, NullPrinter
         active_sink: EventSink = sink if sink is not None else (self._sink or NullEventSink())
         printer = NullPrinter() if quiet else ConsolePrinter()
-        consumer = EventConsumer(printer=printer, sink=active_sink)
+        consumer = EventConsumer(printer=printer, sink=active_sink, meta_writer=meta_writer)
         return await consumer.consume(
             self.astream_events(task, thread_id),
             thread_id=thread_id, stop_token=stop_token,
