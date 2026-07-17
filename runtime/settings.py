@@ -1,17 +1,16 @@
-"""运行时配置 — 纯数据类，无 import-time 磁盘 I/O。
+"""运行时配置 — 纯数据类，延迟绑定 os.environ。
 
 优先级链（高 → 低）:
   shell 环境变量 > .env 文件 > ~/.config/ahr/config.json
 
 用法::
 
-    from runtime.settings import load_env, reload_settings, settings
+    from runtime.settings import load_env, settings
 
-    # CLI 入口调用一次，合并所有来源到 os.environ
+    # CLI 入口调用一次，自动合并所有来源并刷新全局 settings
     load_env()
-    reload_settings()  # 刷新全局 settings
 
-    # 库消费者可跳过以上，直接构造：
+    # 库消费者也可直接构造（不依赖全局单例）：
     s = Settings(openai_api_key="sk-...")
 """
 from __future__ import annotations
@@ -57,13 +56,13 @@ def _load_dotenv(path: Path | None = None) -> None:
 
 
 def load_env(dotenv_path: str | Path | None = None) -> None:
-    """合并所有配置来源到 os.environ。
+    """合并所有配置来源到 os.environ 并刷新全局 settings 单例。
 
-    调用多次安全（setdefault 保证已存在的值不被覆盖）。
-    不触碰全局 settings 实例。
+    调用后无需额外 ``reload_settings()``。
     """
     _load_json(Path.home() / ".config" / "ahr" / "config.json")
     _load_dotenv(dotenv_path)
+    reload_settings()
 
 
 # ── Settings 数据类 ──────────────────────────────────────
@@ -80,16 +79,19 @@ class Settings:
         self.openai_api_base: str = overrides.get("openai_api_base", os.environ.get("OPENAI_API_BASE", ""))
         self.model_name: str = overrides.get("model_name", os.environ.get("MODEL_NAME", ""))
 
-        home: Path = Path.home()
-        self.log_dir: Path = overrides.get("log_dir", home / ".local" / "state" / "ahr" / "runs")
-        self.cache_dir: Path = overrides.get("cache_dir", home / ".cache" / "ahr")
-        self.workspace: Path = overrides.get("workspace", home / ".local" / "share" / "ahr" / "workspace")
-        self.mcp_config: Path = overrides.get("mcp_config", home / ".config" / "ahr" / "mcp.json")
-        self.config_path: Path = overrides.get("config_path", home / ".config" / "ahr" / "config.json")
+        def _path(key: str, default: Path) -> Path:
+            return Path(overrides.get(key, default))
 
-        self.ahr_dir: Path = overrides.get("ahr_dir", home / ".ahr")
-        self.agents_path: Path = overrides.get("agents_path", self.ahr_dir / "AGENTS.md")
-        self.skills_dir: Path = overrides.get("skills_dir", self.ahr_dir / "skills")
+        home: Path = Path.home()
+        self.log_dir: Path = _path("log_dir", home / ".local" / "state" / "ahr" / "runs")
+        self.cache_dir: Path = _path("cache_dir", home / ".cache" / "ahr")
+        self.workspace: Path = _path("workspace", home / ".local" / "share" / "ahr" / "workspace")
+        self.mcp_config: Path = _path("mcp_config", home / ".config" / "ahr" / "mcp.json")
+        self.config_path: Path = _path("config_path", home / ".config" / "ahr" / "config.json")
+
+        self.ahr_dir: Path = _path("ahr_dir", home / ".ahr")
+        self.agents_path: Path = _path("agents_path", self.ahr_dir / "AGENTS.md")
+        self.skills_dir: Path = _path("skills_dir", self.ahr_dir / "skills")
 
         self.default_mode: str = overrides.get("default_mode", "yolo")
 

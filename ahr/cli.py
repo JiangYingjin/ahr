@@ -2,7 +2,7 @@
 
 import argparse
 
-from runtime.settings import load_env, reload_settings
+from runtime.settings import load_env
 from ahr.cmd_run import cmd_run
 from ahr.cmd_ps import cmd_ps
 from ahr.tui import repl as cmd_tui
@@ -13,8 +13,7 @@ from ahr.cmd_show import cmd_show
 
 
 def main():
-    load_env()                # 合并 config.json + .env 到 os.environ
-    reload_settings()         # 从 os.environ 刷新全局 settings
+    load_env()                # 合并 config.json + .env 到 os.environ 并刷新 settings
     parser = argparse.ArgumentParser(description="Agent Harness Runtime")
     sub = parser.add_subparsers(dest="command")
 
