@@ -10,9 +10,9 @@
         tools=[my_custom_tool],
         mode="yolo",
     ) as rt:
-        async for event_type, data in rt.stream("Do something"):
-            if event_type == "content":
-                print(data[0], end="")
+        async for ev in rt.stream("Do something"):
+            if ev.type == "content":
+                print(ev.data[0], end="")
 
         result = await rt.run("Do something")
         print(result.output)
@@ -52,7 +52,6 @@ class Runtime:
 
     async def __aenter__(self) -> Runtime:
         from runtime.factory import build_runtime
-
         agent: Engine = build_runtime(
             llm_override=self._llm,
             tools_override=self._tools,
@@ -70,28 +69,13 @@ class Runtime:
     # ── 公共方法 ─────────────────────────────────────
 
     async def run(self, task: str, thread_id: str = "default") -> AgentResult:
-        """执行任务并返回 AgentResult。
-
-        若 ``journal=True``（构造时设定），自动创建 run 目录、写 events.jsonl + meta.json。
-        """
         agent: Engine = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")
         if self._journal:
             return await self._run_journal(task, thread_id)
         _, meta = await agent.recorded_invoke(task, thread_id=thread_id)
-        return AgentResult(
-            output=meta.get("last_output", ""),
-            llm_calls=meta.get("_llm_calls", 0),
-            total_tokens=meta.get("prompt_tokens", 0) + meta.get("completion_tokens", 0),
-            tool_results=meta.get("tool_log", []),
-            errors=meta.get("errors", []),
-            usage={k: meta.get(k, 0) for k in (
-                "prompt_tokens", "completion_tokens", "input_tokens",
-                "cache_read_tokens", "cost",
-            )},
-            duration_ms=meta.get("total_duration_ms", 0.0),
-        )
+        return AgentResult.from_meta(meta)
 
     async def _run_journal(self, task: str, thread_id: str) -> AgentResult:
         from runtime.events.store import new_run_dir, write_meta, write_status, aggregate_usage
@@ -105,7 +89,8 @@ class Runtime:
         write_meta(run_dir, {"run_id": run_dir.name, "model": model_name})
 
         with EventRecorder(str(events_path), flush_interval=5) as rec:
-            sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
+            def sink_fn(_t, d):
+                rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
             agent.set_task_sink(sink_fn)
             rec.record(SessionInit(
                 system_prompt=agent.system_prompt,
@@ -117,26 +102,11 @@ class Runtime:
 
         meta.update(aggregate_usage(events_path))
         write_status(run_dir, "done", meta)
-        return AgentResult(
-            output=meta.get("last_output", ""),
-            llm_calls=meta.get("_llm_calls", 0),
-            total_tokens=meta.get("prompt_tokens", 0) + meta.get("completion_tokens", 0),
-            tool_results=meta.get("tool_log", []),
-            errors=meta.get("errors", []),
-            usage={k: meta.get(k, 0) for k in (
-                "prompt_tokens", "completion_tokens", "input_tokens",
-                "cache_read_tokens", "cost",
-            )},
-            duration_ms=meta.get("total_duration_ms", 0.0),
-        )
+        return AgentResult.from_meta(meta)
 
     def stream(
-        self,
-        task: str,
-        thread_id: str = "default",
-        max_steps: int = 25,
+        self, task: str, thread_id: str = "default", max_steps: int = 25,
     ) -> AsyncGenerator[StreamEvent, None]:
-        """流式入口：逐事件产出 ``StreamEvent``。"""
         agent: Engine = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")
@@ -144,5 +114,4 @@ class Runtime:
 
     @property
     def agent(self) -> Engine | None:
-        """底层 Agent 实例。高级自定义使用。"""
         return self._agent

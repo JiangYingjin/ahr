@@ -7,18 +7,17 @@
 from __future__ import annotations
 
 import json
-from typing import AsyncIterator, Optional, Protocol, runtime_checkable
+from typing import AsyncIterator, Protocol, runtime_checkable
 
 import httpx
 
 from runtime.core.types import (
-    AssistantMessageChunk, BaseMessage, ToolInfo,
+    AssistantMessageChunk, BaseMessage, ToolCall, ToolInfo,
 )
 
 
 @runtime_checkable
 class LLMProtocol(Protocol):
-    """LLM 客户端的公共契约。Agent 只依赖此接口。"""
     model_name: str
 
     def with_tools(self, tools: list) -> LLMProtocol: ...
@@ -26,8 +25,7 @@ class LLMProtocol(Protocol):
     async def astream(self, messages: list[BaseMessage]) -> AsyncIterator[AssistantMessageChunk]: ...
 
 
-def _to_openai_schema(tool: ToolInfo) -> dict:
-    """将工具（ToolInfo 或 BaseTool 类）转换为 OpenAI 工具格式。"""
+def _to_openai_schema(tool: object) -> dict:
     if hasattr(tool, "to_openai_spec"):
         return tool.to_openai_spec()
     schema = getattr(tool, "args_schema", None)
@@ -37,8 +35,16 @@ def _to_openai_schema(tool: ToolInfo) -> dict:
         params = {"type": "object", "properties": s.get("properties", {}), "required": s.get("required", [])}
     return {
         "type": "function",
-        "function": {"name": tool.name, "description": getattr(tool, "description", ""), "parameters": params},
+        "function": {"name": getattr(tool, "name", ""), "description": getattr(tool, "description", ""), "parameters": params},
     }
+
+
+def _tool_call_to_dict(tc: ToolCall | dict) -> dict:
+    if isinstance(tc, ToolCall):
+        return {"id": tc.id, "type": "function",
+                "function": {"name": tc.name, "arguments": json.dumps(tc.args)}}
+    return {"id": tc.get("id", ""), "type": "function",
+            "function": {"name": tc.get("name", ""), "arguments": json.dumps(tc.get("args", {}))}}
 
 
 def _msgs_to_openai(messages: list) -> list[dict]:
@@ -57,11 +63,7 @@ def _msgs_to_openai(messages: list) -> list[dict]:
             content = "".join(b.get("text", "") for b in content if isinstance(b, dict)) or ""
         d = {"role": role, "content": content}
         if hasattr(m, "tool_calls") and m.tool_calls:
-            d["tool_calls"] = [
-                {"id": tc.get("id", ""), "type": "function",
-                 "function": {"name": tc["name"], "arguments": json.dumps(tc.get("args", {}))}}
-                for tc in m.tool_calls
-            ]
+            d["tool_calls"] = [_tool_call_to_dict(tc) for tc in m.tool_calls]
         if role == "tool":
             d["tool_call_id"] = getattr(m, "tool_call_id", "")
             d["name"] = getattr(m, "name", "")
@@ -70,32 +72,22 @@ def _msgs_to_openai(messages: list) -> list[dict]:
 
 
 class LLMClient:
-    """基于原始 httpx 的 OpenAI 兼容聊天模型。
-
-    无 LangChain/LangGraph 依赖。支持流式、工具调用、
-    推理 token 提取和用量追踪。
-    """
-
     def __init__(self, model_name: str = "", api_key: str = "", base_url: str = "", temperature: float = 0):
         self.model_name = model_name
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.temperature = temperature
-        self._tools: Optional[list[dict]] = None
+        self._tools: list[dict] | None = None
         self._last_usage: dict = {}
         self._last_timing: dict = {}
 
     def with_tools(self, tools: list) -> LLMClient:
-        """返回绑定工具集的新实例，不修改原实例。"""
-        new = LLMClient.__new__(LLMClient)
-        new.__dict__.update(self.__dict__)
+        new = LLMClient(model_name=self.model_name, api_key=self.api_key,
+                        base_url=self.base_url, temperature=self.temperature)
         new._tools = [_to_openai_schema(t) for t in tools]
         return new
 
-    # ── 流式 ──────────────────────────────────────────────────────────
-
     async def astream(self, messages: list) -> AsyncIterator[AssistantMessageChunk]:
-        """异步流式调用 LLM，逐 chunk 产出。"""
         import time
         req_start: float = time.monotonic()
         body: dict = self._build_body(messages, stream=True)
@@ -108,10 +100,7 @@ class LLMClient:
                 async for chunk in self._parse_sse_async(resp.aiter_lines(), req_start):
                     yield chunk
 
-    # ── SSE 解析 ──────────────────────────────────────────────────────
-
     async def _parse_sse_async(self, lines: AsyncIterator[bytes | str], req_start: float | None = None) -> AsyncIterator[AssistantMessageChunk]:
-        """异步逐行解析 SSE 流，chunk 到即产出，记录 TTFT/总耗时/TPS。"""
         import time
         if req_start is None:
             req_start = time.monotonic()
@@ -143,7 +132,7 @@ class LLMClient:
             if not choices:
                 continue
             delta: dict = choices[0].get("delta", {})
-            msg: Optional[AssistantMessageChunk] = self._delta_to_chunk(delta)
+            msg: AssistantMessageChunk | None = self._delta_to_chunk(delta)
             if msg:
                 now: float = time.monotonic()
                 if first_token_time is None:
@@ -162,16 +151,11 @@ class LLMClient:
         tps: float = round(output_tokens / decode_duration, 1) if decode_duration > 0 and output_tokens > 0 else 0.0
         self._last_usage = usage_final if usage_final else usage
         self._last_timing = {
-            "ttft_ms": ttft_ms,
-            "total_duration_ms": total_duration_ms,
-            "tps": tps,
-            "output_tokens": output_tokens,
-            "total_chars": total_chars,
-            "generation_id": gen_id,
+            "ttft_ms": ttft_ms, "total_duration_ms": total_duration_ms, "tps": tps,
+            "output_tokens": output_tokens, "total_chars": total_chars, "generation_id": gen_id,
         }
 
-    def _delta_to_chunk(self, delta: dict) -> Optional[AssistantMessageChunk]:
-        """将 SSE delta 转为 AssistantMessageChunk。"""
+    def _delta_to_chunk(self, delta: dict) -> AssistantMessageChunk | None:
         content = delta.get("content", "") or ""
         reasoning = delta.get("reasoning", "") or ""
         tool_call_chunks = []
@@ -184,15 +168,12 @@ class LLMClient:
             })
         if not content and not reasoning and not tool_call_chunks:
             return None
-        kw = {"content": content, "tool_call_chunks": tool_call_chunks}
+        kw: dict = {"content": content, "tool_call_chunks": tool_call_chunks}
         if reasoning:
             kw.setdefault("additional_kwargs", {})["reasoning"] = reasoning
         return AssistantMessageChunk(**kw)
 
-    # ── HTTP 核心 ──────────────────────────────────────────────────────
-
     def _build_body(self, messages: list, stream: bool) -> dict:
-        """构建 OpenAI API 请求体。"""
         body = {
             "model": self.model_name,
             "messages": _msgs_to_openai(messages),
@@ -205,25 +186,13 @@ class LLMClient:
 
 
 class ConfigurationError(Exception):
-    """LLM 配置缺失或无效。调用方应捕获并决定处理方式。"""
-
-
-# ── 工厂函数 ──────────────────────────────────────────────────────────────
+    pass
 
 
 def get_llm(settings: object = None, model: str | None = None, temperature: float = 0) -> LLMClient:
-    """从 settings 构建 LLMClient 实例。
-
-    Args:
-        settings: Settings 实例（或具有 openai_api_key/openai_api_base/model_name 属性的对象）。
-                  默认为 runtime.settings 的全局单例。
-        model: 可选模型名覆盖。
-        temperature: 温度参数。
-    """
     if settings is None:
         from runtime.settings import settings as _s
         settings = _s
-
     if not settings.openai_api_key or not settings.openai_api_base or not settings.model_name:
         raise ConfigurationError(
             "Missing LLM configuration. Create a .env file with:\n"

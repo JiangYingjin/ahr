@@ -1,4 +1,4 @@
-"""Agent — 核心 ReAct 循环，集成 ToolExecutor、Memory。
+"""Engine — 核心 ReAct 循环，集成 ToolExecutor、Memory。
 
 零外部框架依赖。使用 LLMClient 进行 LLM
 调用、自定义消息类型，以及手动异步 ReAct while 循环。
@@ -8,26 +8,88 @@
 from __future__ import annotations
 
 import asyncio
-import httpx
 import json
 import time
+import httpx
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, AsyncGenerator
 
 from runtime.core.types import (
     AssistantMessage, UserMessage, ToolMessage, SystemMessage, StopToken, AgentResult,
-    StreamEvent, CONTENT, REASONING, TOOL_START, TOOL_RESULT, LLM_RESPONSE, TURN_DONE, DONE,
+    StreamEvent, ToolCall,
+    CONTENT, REASONING, TOOL_START, TOOL_RESULT, LLM_RESPONSE, TURN_DONE, DONE,
 )
-from runtime.core.executor import ToolExecutor, ToolCall, truncate
+from runtime.core.executor import ToolExecutor, truncate
 from runtime.core.llm import LLMProtocol
 from runtime.context import ContextManager
 from runtime.toolkit import HookPipeline
 from runtime.events.protocol import EventSink, NullEventSink
 
 
-class Engine:
-    """Agent 主类：异步 ReAct 循环，集成工具调用、记忆和沙箱。"""
+@dataclass
+class SessionState:
+    messages: list = field(default_factory=list)
+    task: str = ""
+    llm_calls: int = 0
+    total_tokens: int = 0
+    tool_results: list = field(default_factory=list)
+    errors: list = field(default_factory=list)
+    _usage: dict = field(default_factory=dict)
 
+
+class SessionManager:
+    def __init__(self) -> None:
+        self._sessions: dict[str, SessionState] = {}
+        self._lock: asyncio.Lock = asyncio.Lock()
+
+    def get_or_init(self, thread_id: str, task: str,
+                    system_prompt: str) -> tuple[list, SessionState]:
+        existing = self._sessions.get(thread_id)
+        if existing:
+            messages = list(existing.messages)
+            if task:
+                messages.append(UserMessage(content=task))
+            state = SessionState(
+                messages=messages,
+                llm_calls=0,
+                total_tokens=existing.total_tokens,
+                tool_results=list(existing.tool_results),
+                errors=list(existing.errors),
+                _usage=dict(existing._usage),
+            )
+            return messages, state
+
+        messages = [SystemMessage(content=system_prompt), UserMessage(content=task)]
+        state = SessionState(task=task)
+        return messages, state
+
+    def save(self, thread_id: str, messages: list, state: SessionState) -> None:
+        self._sessions[thread_id] = SessionState(
+            messages=list(messages), task=state.task,
+            total_tokens=state.total_tokens,
+            tool_results=list(state.tool_results),
+            errors=list(state.errors),
+            _usage=dict(state._usage),
+        )
+
+    def clear(self) -> None:
+        self._sessions.clear()
+
+    def set_raw(self, thread_id: str, messages: list, state_dict: dict) -> None:
+        self._sessions[thread_id] = SessionState(
+            messages=list(messages), task=state_dict.get("task", ""),
+            total_tokens=state_dict.get("total_tokens", 0),
+            tool_results=list(state_dict.get("tool_results", [])),
+            errors=list(state_dict.get("errors", [])),
+            _usage=dict(state_dict.get("_usage", {})),
+        )
+
+    def remove(self, thread_id: str) -> None:
+        self._sessions.pop(thread_id, None)
+
+
+class Engine:
     def __init__(
         self,
         llm: LLMProtocol,
@@ -44,23 +106,20 @@ class Engine:
         self.context_manager: ContextManager | None = context
         self._sink: EventSink | None = sink
         self._task_sink_fn: Any = None
-        self._sessions: dict[str, dict] = {}
-        self._lock: asyncio.Lock = asyncio.Lock()
+        self._sessions: SessionManager = SessionManager()
 
     def set_task_sink(self, sink_fn: Any) -> None:
-        """为 task 工具设置事件 sink。通过 _sink_holder 注入。"""
         self._task_sink_fn = sink_fn
         for t in self.tools:
             holder = getattr(t, '_sink_holder', None)
             if holder is not None:
                 holder.fn = sink_fn
 
-    # ── 异步 invoke（消费 astream_events） ─────────────────────────
+    # ── 异步 invoke ────────────────────────────────────
 
     async def ainvoke(self, task: str, thread_id: str = "default", max_steps: int = 25) -> AgentResult:
-        """异步入口：消费 astream_events 并返回 AgentResult。"""
         last_output: str = ""
-        state: dict = {}
+        state: SessionState = SessionState()
         async for ev in self.astream_events(task, thread_id, max_steps=max_steps):
             if ev.type == TURN_DONE:
                 last_output, state = ev.data
@@ -68,12 +127,12 @@ class Engine:
                 state = ev.data
         return AgentResult(
             output=last_output,
-            llm_calls=state.get("llm_calls", 0),
-            total_tokens=state.get("total_tokens", 0),
-            tool_results=state.get("tool_results", []),
-            errors=state.get("errors", []),
-            usage=state.get("_usage", {}),
-            duration_ms=state.get("_usage", {}).get("total_duration_ms", 0.0),
+            llm_calls=state.llm_calls,
+            total_tokens=state.total_tokens,
+            tool_results=state.tool_results,
+            errors=state.errors,
+            usage=state._usage,
+            duration_ms=state._usage.get("total_duration_ms", 0.0),
         )
 
     async def recorded_invoke(
@@ -81,13 +140,7 @@ class Engine:
         thread_id: str = "default", stop_token: StopToken | None = None,
         quiet: bool = False,
     ) -> tuple[int, dict]:
-        """运行并记录事件到 EventSink。UI 输出委托给 Printer Protocol。
-
-        ``sink`` 参数覆盖构造时的 ``sink``，为 None 则使用构造时的 sink。
-        子 Agent 通过 ``WorkerEventSink`` 将事件写入父 JSONL。
-        """
         from runtime.core.consumer import EventConsumer, ConsolePrinter, NullPrinter
-
         active_sink: EventSink = sink if sink is not None else (self._sink or NullEventSink())
         printer = NullPrinter() if quiet else ConsolePrinter()
         consumer = EventConsumer(printer=printer, sink=active_sink)
@@ -96,54 +149,35 @@ class Engine:
             thread_id=thread_id, stop_token=stop_token,
         )
 
-    # ── 流式事件生成器（供 TUI / CLI 使用） ──────────────────────────
+    # ── 流式事件生成器 ──────────────────────────────────
 
     async def astream_events(
-        self,
-        task: str,
-        thread_id: str = "default",
-        max_steps: int = 25,
-    ) -> AsyncGenerator[tuple[str, Any], None]:
-        """异步 ReAct 主循环，以事件流形式逐步产出 token、工具调用和结果。"""
-        messages: list[Any]
-        state: dict
-        messages, state = await self._init_session(task, thread_id)
+        self, task: str, thread_id: str = "default", max_steps: int = 25,
+    ) -> AsyncGenerator[StreamEvent, None]:
+        messages: list
+        state: SessionState
+        messages, state = self._init_session(task, thread_id)
         current_text: str = ""
 
-        MAX_STEPS_MSG: AssistantMessage = AssistantMessage(
-            content=(
-                "CRITICAL - MAXIMUM STEPS REACHED\n\n"
-                "The maximum number of steps allowed for this task has been reached. "
-                "Tools are disabled until next user input. Respond with text only.\n\n"
-                "STRICT REQUIREMENTS:\n"
-                "1. Do NOT make any tool calls (no reads, writes, edits, searches, or any other tools)\n"
-                "2. MUST provide a text response summarizing work done so far\n"
-                "3. This constraint overrides ALL other instructions\n\n"
-                "Response must include:\n"
-                "- Statement that maximum steps have been reached\n"
-                "- Summary of what has been accomplished so far\n"
-                "- List of any remaining tasks that were not completed\n"
-                "- Recommendations for what should be done next"
-            ),
-        )
+        max_steps_msg = AssistantMessage(content=self._max_steps_prompt())
 
         _step: int = 0
         while True:
-            state["llm_calls"] = _step + 1
+            state.llm_calls = _step + 1
 
             if self.context_manager:
                 messages = self.context_manager.trim_messages(messages)
 
             is_last_step: bool = _step >= max_steps
-            llm: LLMProtocol = self.llm.with_tools(self.tool_executor._tools.values())
-            req_messages: list[Any] = messages + [MAX_STEPS_MSG] if is_last_step else messages
+            llm = self.llm.with_tools(self.tool_executor._tools.values())
+            req_messages = messages + [max_steps_msg] if is_last_step else messages
 
-            accumulated: str = ""
-            accumulated_reasoning: str = ""
+            accumulated = ""
+            accumulated_reasoning = ""
             usage: dict = {}
             _tc_buffers: dict[int, dict[str, str]] = {}
             _prefetch_cache: dict[str, tuple[str, str, float]] = {}
-            _tool_tasks: dict[str, asyncio.Task[None]] = {}
+            _tool_tasks: dict[str, asyncio.Task] = {}
 
             for _retry in range(3):
                 try:
@@ -153,27 +187,26 @@ class Engine:
                             current_text = accumulated
                             yield StreamEvent(CONTENT, (chunk.content, accumulated))
 
-                        akw: dict[str, Any] = chunk.additional_kwargs or {}
-                        reasoning: str = akw.get("reasoning", "") if isinstance(akw, dict) else ""
+                        akw = chunk.additional_kwargs or {}
+                        reasoning = akw.get("reasoning", "") if isinstance(akw, dict) else ""
                         if reasoning:
                             accumulated_reasoning += reasoning
                             yield StreamEvent(REASONING, reasoning)
 
                         for tc in chunk.tool_call_chunks or []:
-                            idx: int = tc.get("index", 0)
+                            idx = tc.get("index", 0)
                             if idx not in _tc_buffers:
                                 _tc_buffers[idx] = {"name": "", "args": "", "id": ""}
-                            b: dict[str, str] = _tc_buffers[idx]
+                            b = _tc_buffers[idx]
                             if tc.get("id"): b["id"] = tc["id"]
                             if tc.get("name"): b["name"] = tc["name"]
                             if tc.get("args"): b["args"] += tc["args"]
                             if (b["name"] and b["id"] and b["args"].strip().startswith("{")
                                     and b["args"].strip().endswith("}") and b["id"] not in _tool_tasks):
                                 try:
-                                    parsed_args: dict[str, Any] = json.loads(b["args"])
-                                    call_id: str = b["id"]
-                                    _tool_tasks[call_id] = asyncio.create_task(
-                                        self._prefetch_tool(b["name"], parsed_args, call_id, _prefetch_cache)
+                                    parsed_args = json.loads(b["args"])
+                                    _tool_tasks[b["id"]] = asyncio.create_task(
+                                        self._prefetch_tool(b["name"], parsed_args, b["id"], _prefetch_cache)
                                     )
                                     yield StreamEvent(TOOL_START, (b["name"], parsed_args, b["id"]))
                                 except json.JSONDecodeError:
@@ -181,110 +214,94 @@ class Engine:
 
                         if chunk.usage_metadata and chunk.usage_metadata.get("total_tokens", 0):
                             usage = dict(chunk.usage_metadata)
-                    break  # LLM 流成功，跳出 retry 循环
+                    break
                 except (httpx.HTTPError, json.JSONDecodeError, ConnectionError, TimeoutError):
                     if _retry < 2:
                         await asyncio.sleep(1.0 * (2 ** _retry))
                         continue
                     raise
 
-            # 从实际使用的 llm 副本读取 timing/usage（with_tools 返回新实例）
-            timing: dict = getattr(llm, "_last_timing", {})
-            duration_ms: float = timing.get("total_duration_ms", 0.0)
-            gen_id: str = timing.get("generation_id", "")
-            lu: dict = getattr(llm, "_last_usage", {})
+            timing = getattr(llm, "_last_timing", {})
+            duration_ms = timing.get("total_duration_ms", 0.0)
+            gen_id = timing.get("generation_id", "")
+            lu = getattr(llm, "_last_usage", {})
             if lu and lu.get("total_tokens", 0) > (usage.get("total_tokens", 0) or 0):
                 usage = dict(lu)
-            state["total_tokens"] += usage.get("total_tokens", 0)
-            tc_list: list[dict[str, Any]] = []
-            for b in _tc_buffers.values():
-                if b["name"] and b["id"] and b["args"]:
-                    try:
-                        tc_list.append({"name": b["name"], "args": json.loads(b["args"]), "id": b["id"]})
-                    except json.JSONDecodeError:
-                        pass
+            state.total_tokens += usage.get("total_tokens", 0)
 
-            # llm_response 在流结束后立即产出，不等 tool prefetch
+            tc_list = self._flush_tc_buffers(_tc_buffers)
+
             yield StreamEvent(LLM_RESPONSE, {
-                "content": accumulated,
-                "reasoning": accumulated_reasoning,
-                "tool_calls": tc_list,
-                "usage": usage,
-                "model": getattr(llm, "model_name", ""),
-                "generation_id": gen_id,
-                "duration_ms": round(duration_ms, 1),
+                "content": accumulated, "reasoning": accumulated_reasoning,
+                "tool_calls": [{"name": tc.name, "args": tc.args, "id": tc.id} for tc in tc_list],
+                "usage": usage, "model": getattr(llm, "model_name", ""),
+                "generation_id": gen_id, "duration_ms": round(duration_ms, 1),
                 "ttft_ms": timing.get("ttft_ms", 0.0),
                 "tps": timing.get("tps", 0.0),
                 "cache_rate": round(usage.get("cache_read_tokens", 0) / usage.get("prompt_tokens", 1), 4) if usage.get("prompt_tokens") else 0,
                 "cost": usage.get("cost_details", {}).get("upstream_inference_cost", 0) or 0,
             })
 
-            # 等所有 prefetch 完成后再产出 tool_result
             if _tool_tasks:
                 await asyncio.gather(*_tool_tasks.values(), return_exceptions=True)
 
-            response: AssistantMessage = AssistantMessage(content=accumulated)
+            response = AssistantMessage(content=accumulated)
             if tc_list:
                 response.tool_calls = tc_list
-
             messages.append(response)
 
             if not tc_list:
-                state["_usage"] = self._get_usage_stats(llm)
-                self._sessions[thread_id] = {"messages": messages, "state": state}
+                state._usage = self._get_usage_stats(llm)
+                self._sessions.save(thread_id, messages, state)
                 yield StreamEvent(TURN_DONE, (current_text, state))
                 break
 
-            async def _exec_one(tc: dict[str, Any]) -> tuple[dict[str, Any], str, float]:
-                cid: str = tc["id"]
+            async def _exec_one(tc: ToolCall) -> tuple[ToolCall, str, float]:
+                cid = tc.id
                 if cid in _tool_tasks:
                     await _tool_tasks[cid]
                 if cid in _prefetch_cache:
-                    _tname: str
-                    r: str
-                    dur: float
                     _tname, r, dur = _prefetch_cache.pop(cid)
                 else:
-                    r, dur = await self._run_tool(tc["name"], tc["args"])
+                    r, dur = await self._run_tool(tc.name, tc.args)
                 return tc, r, dur
-            tasks: list[asyncio.Task[tuple[dict[str, Any], str, float]]] = [_exec_one(tc) for tc in tc_list]
+
+            tasks = [_exec_one(tc) for tc in tc_list]
             for tc, result, dur in await asyncio.gather(*tasks):
-                yield StreamEvent(TOOL_RESULT, (tc["name"], result, tc["id"], dur))
-                state["tool_results"] += [{"tool": tc["name"], "content": truncate(result)}]
-                messages.append(ToolMessage(content=result, tool_call_id=tc["id"], name=tc["name"]))
+                yield StreamEvent(TOOL_RESULT, (tc.name, result, tc.id, dur))
+                state.tool_results.append({"tool": tc.name, "content": truncate(result)})
+                messages.append(ToolMessage(content=result, tool_call_id=tc.id, name=tc.name))
 
             if self.context_manager:
                 self.context_manager.schedule_summarize(messages)
             current_text = ""
             _step += 1
 
-        self._sessions[thread_id] = {"messages": messages, "state": state}
+        self._sessions.save(thread_id, messages, state)
         yield StreamEvent(DONE, state)
 
-    # ── 内部方法 ──────────────────────────────────────────────────────
+    # ── 内部方法 ─────────────────────────────────────────
 
-    async def _init_session(self, task: str, thread_id: str) -> tuple[list[Any], dict]:
-        """初始化或恢复会话状态。"""
-        async with self._lock:
-            existing: dict | None = self._sessions.get(thread_id)
-            if existing:
-                messages: list[Any] = list(existing["messages"])
-                if task:
-                    messages.append(UserMessage(content=task))
-                state: dict = dict(existing["state"])
-                state["llm_calls"] = 0
-                return messages, state
+    def _init_session(self, task: str, thread_id: str) -> tuple[list, SessionState]:
+        messages, state = self._sessions.get_or_init(thread_id, task, self.system_prompt)
+        return messages, state
 
-            messages = [SystemMessage(content=self.system_prompt), UserMessage(content=task)]
-            state = {
-                "task": task, "llm_calls": 0, "total_tokens": 0,
-                "tool_results": [], "errors": [], "_usage": {},
-            }
-            return messages, state
+    def _flush_tc_buffers(self, buffers: dict[int, dict]) -> list[ToolCall]:
+        calls: list[ToolCall] = []
+        for b in buffers.values():
+            if b["name"] and b["id"] and b["args"]:
+                try:
+                    calls.append(ToolCall(
+                        name=b["name"],
+                        args=json.loads(b["args"]),
+                        id=b["id"],
+                    ))
+                except json.JSONDecodeError:
+                    pass
+        return calls
 
-    def _get_usage_stats(self, llm: LLMProtocol | None = None) -> dict:
-        """获取最近的 token 用量和耗时统计。"""
-        lu: dict = getattr(llm if llm else self.llm, "_last_usage", {})
+    def _get_usage_stats(self, llm: object = None) -> dict:
+        lu = getattr(llm if llm else self.llm, "_last_usage", {})
         stats: dict = {}
         if lu:
             stats.update({
@@ -294,7 +311,7 @@ class Engine:
                 "cost": lu.get("cost_details", {}).get("upstream_inference_cost", 0),
                 "cache_read_tokens": lu.get("cache_read_tokens", 0),
             })
-        lt: dict = getattr(llm if llm else self.llm, "_last_timing", {})
+        lt = getattr(llm if llm else self.llm, "_last_timing", {})
         if lt:
             stats.update({
                 "ttft_ms": lt.get("ttft_ms", 0.0),
@@ -303,20 +320,36 @@ class Engine:
             })
         return stats
 
-    async def _run_tool(self, name: str, args: dict[str, Any]) -> tuple[str, float]:
-        """执行单个工具调用，返回 (result, duration_ms)。"""
-        tc: ToolCall = ToolCall(name=name, args=args, id="")
-        t0: float = time.monotonic()
-        result: str = truncate(str(await self.tool_executor.aexecute(tc)), name)
+    async def _run_tool(self, name: str, args: dict) -> tuple[str, float]:
+        tc = ToolCall(name=name, args=args, id="")
+        t0 = time.monotonic()
+        result = truncate(str(await self.tool_executor.aexecute(tc)), name)
         return result, round((time.monotonic() - t0) * 1000, 1)
 
-    async def _prefetch_tool(self, name: str, args: dict[str, Any], call_id: str, cache: dict[str, tuple[str, str, float]]) -> None:
-        """预取工具结果，存入 cache: {call_id: (name, result, duration_ms)}。"""
-        tc: ToolCall = ToolCall(name=name, args=args, id=call_id)
-        t0: float = time.monotonic()
+    async def _prefetch_tool(self, name: str, args: dict, call_id: str,
+                             cache: dict[str, tuple[str, str, float]]) -> None:
+        tc = ToolCall(name=name, args=args, id=call_id)
+        t0 = time.monotonic()
         try:
-            result: str = truncate(str(await self.tool_executor.aexecute(tc)), name, call_id)
-            duration: float = round((time.monotonic() - t0) * 1000, 1)
+            result = truncate(str(await self.tool_executor.aexecute(tc)), name, call_id)
+            duration = round((time.monotonic() - t0) * 1000, 1)
             cache[call_id] = (name, result, duration)
         except Exception as e:
-            cache[call_id] = (name, f"Error: {e}")
+            cache[call_id] = (name, f"Error: {e}", 0.0)
+
+    @staticmethod
+    def _max_steps_prompt() -> str:
+        return (
+            "CRITICAL - MAXIMUM STEPS REACHED\n\n"
+            "The maximum number of steps allowed for this task has been reached. "
+            "Tools are disabled until next user input. Respond with text only.\n\n"
+            "STRICT REQUIREMENTS:\n"
+            "1. Do NOT make any tool calls (no reads, writes, edits, searches, or any other tools)\n"
+            "2. MUST provide a text response summarizing work done so far\n"
+            "3. This constraint overrides ALL other instructions\n\n"
+            "Response must include:\n"
+            "- Statement that maximum steps have been reached\n"
+            "- Summary of what has been accomplished so far\n"
+            "- List of any remaining tasks that were not completed\n"
+            "- Recommendations for what should be done next"
+        )
