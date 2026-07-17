@@ -180,7 +180,6 @@ class Engine:
                 errors = _state.get("errors", [])
                 if errors:
                     meta["errors"] = meta.get("errors", []) + errors
-                _print(f"\n\n  ── 完成 ({tool_count} 步, {meta['tool_calls']} 工具调用) ──", flush=True)
                 if active_sink:
                     u: dict = meta
                     active_sink.record(TurnDone(
