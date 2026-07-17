@@ -16,8 +16,8 @@ from runtime.core.agent import Engine
 from runtime.events.schema import SessionInit, UserMessage
 from runtime.events.recorder import EventRecorder, load_events, reconstruct_state
 from runtime.events.store import (
-    RunResult, aggregate_usage, run_dir as _resolve_run_dir, write_live_meta,
-    find_events, new_run_dir, read_meta, write_meta, write_status,
+    RunResult, aggregate_usage, run_dir as _resolve_run_dir,
+    new_run_dir, read_meta, write_meta, write_status,
 )
 
 
@@ -56,10 +56,10 @@ async def run_session(
     events_path: Path = run_dir / "events.jsonl"
 
     if verbose:
-        print(f"  run:   {run_dir.name}")
-        print(f"  pid:   {os.getpid()}")
-        print(f"  jsonl: {events_path}")
-        print(f"  log:   {run_dir / 'run.log'}")
+        print(f"run:   {run_dir.name}")
+        print(f"pid:   {os.getpid()}")
+        print(f"jsonl: {events_path}")
+        print(f"log:   {run_dir / 'run.log'}")
         print()
 
     model_name: str = runtime.llm.model_name
@@ -73,17 +73,11 @@ async def run_session(
         rec.record(SessionInit(system_prompt=runtime.system_prompt,
                                 tools=[t.name for t in runtime.tools], model=model_name))
         rec.record(UserMessage(content=task))
-        _, meta = await runtime.recorded_invoke(
-            task, rec, run_id=run_dir.name,
-            meta_writer=(lambda m: write_live_meta(run_dir, m)),
-        )
+        _, meta = await runtime.recorded_invoke(task, rec, run_id=run_dir.name)
 
     meta.update(aggregate_usage(events_path))
     write_status(run_dir, "done", meta)
-    st = meta["steps"]
-    if verbose:
-        print(f"  done:  {st} steps, {meta['tool_calls']} tool calls")
-    return RunResult(run_dir=run_dir, steps=st,
+    return RunResult(run_dir=run_dir, steps=meta["steps"],
                      tool_calls=meta["tool_calls"], status="done", meta=meta)
 
 
@@ -114,7 +108,7 @@ async def resume_session(
                 f"{tc['name']}({', '.join(f'{k}={v!r}' for k, v in tc.get('args', {}).items())})"
                 for tc in pending_tc)
             if verbose:
-                print(f"  ⚠ {len(pending_tc)} pending tool call(s) discarded: {summary}")
+                print(f"⚠ {len(pending_tc)} pending tool call(s) discarded: {summary}")
             for msg in reversed(messages):
                 if hasattr(msg, "tool_calls") and msg.tool_calls:
                     pending_ids = {ptc["id"] for ptc in pending_tc}
@@ -123,7 +117,7 @@ async def resume_session(
                     break
 
         if verbose:
-            print(f"  resume {run_dir.name}  +{task!r}" if task else f"  resume {run_dir.name}  (continue)")
+            print(f"resume {run_dir.name}  +{task!r}" if task else f"resume {run_dir.name}  (continue)")
 
         rt = runtime
         if mock_llm:
@@ -136,8 +130,7 @@ async def resume_session(
             _inject_sink(runtime, sink_fn)
             if task:
                 rec.record(UserMessage(content=task))
-            _, meta = await rt.recorded_invoke(task or "continue", rec, run_id=run_dir.name, thread_id="main",
-                                               meta_writer=(lambda m: write_live_meta(run_dir, m)))
+            _, meta = await rt.recorded_invoke(task or "continue", rec, run_id=run_dir.name, thread_id="main")
 
         rec.flush()
         usage = aggregate_usage(events_path)
@@ -146,7 +139,7 @@ async def resume_session(
                        "completion_tokens": usage["completion_tokens"],
                        "cache_rate": usage["cache_rate"], "cost": usage["cost"]})
         if verbose:
-            print(f"  +{usage['steps']} steps, {usage['tool_calls']} tool calls")
+            print(f"+{usage['steps']} steps, {usage['tool_calls']} tool calls")
         return RunResult(run_dir=run_dir, steps=usage["steps"], tool_calls=usage["tool_calls"], status="done", meta=meta)
     finally:
         if log_file:
@@ -194,14 +187,13 @@ async def fork_session(
             sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
             _inject_sink(runtime, sink_fn)
             rec.record(UserMessage(content=task))
-            _, meta = await runtime.recorded_invoke(task, rec, "fork",
-                                                     meta_writer=(lambda m: write_live_meta(new_dir, m)))
+            _, meta = await runtime.recorded_invoke(task, rec, "fork")
 
         usage = aggregate_usage(new_events)
         write_status(new_dir, "done", {"steps": usage["steps"]})
         if verbose:
-            print(f"  fork {source_id}@{at} -> {new_dir.name} ({copied} events copied)")
-            print(f"  {usage['steps']} steps, {usage['tool_calls']} tool calls")
+            print(f"fork {source_id}@{at} -> {new_dir.name} ({copied} events copied)")
+            print(f"{usage['steps']} steps, {usage['tool_calls']} tool calls")
         return RunResult(run_dir=new_dir, steps=usage["steps"], tool_calls=usage["tool_calls"], status="done", meta=usage)
     finally:
         if log_file:
@@ -212,26 +204,26 @@ def stop_session(run_id: str, verbose: bool = True) -> str:
     run_dir: Path = _resolve_run_dir(run_id)
     if not run_dir.exists():
         if verbose:
-            print(f"  Error: run '{run_id}' not found")
+            print(f"Error: run '{run_id}' not found")
         return "not_found"
     meta = read_meta(run_dir)
     pid = meta.get("pid")
     if not pid:
         if verbose:
-            print("  (no PID recorded)")
+            print("(no PID recorded)")
         return "no_pid"
     try:
         os.kill(pid, signal.SIGTERM)
         write_status(run_dir, "stopped", meta)
         if verbose:
-            print(f"  ✅ stopped PID {pid}")
+            print(f"✅ stopped PID {pid}")
         return f"stopped_pid:{pid}"
     except ProcessLookupError:
         write_status(run_dir, "stopped (process gone)", meta)
         if verbose:
-            print(f"  (PID {pid} not running — status updated)")
+            print(f"(PID {pid} not running — status updated)")
         return "process_gone"
     except PermissionError:
         if verbose:
-            print(f"  Error: permission denied to kill PID {pid}")
+            print(f"Error: permission denied to kill PID {pid}")
         return "permission_denied"

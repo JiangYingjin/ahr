@@ -37,6 +37,11 @@ class EventRecorder:
         self._buf: list[str] = []
         self._lock = threading.Lock()
         self._f: IO[str] | None = None
+        self._live_meta: dict[str, Any] = {
+            "steps": 0, "turns": 0, "tool_calls": 0,
+            "prompt_tokens": 0, "completion_tokens": 0,
+            "cache_read_tokens": 0, "input_tokens": 0, "cost": 0,
+        }
 
     def record(self, event: Event, thread_id: str = "main") -> None:
         """记录一个类型化事件，自动添加线程 ID 和序号。"""
@@ -44,6 +49,7 @@ class EventRecorder:
             self._seq[thread_id] += 1
             event.seq = self._seq[thread_id]
             event.thread_id = thread_id
+            self._update_meta(event.to_dict())
             self._buf.append(event.to_jsonl())
             self._count += 1
             if self._count % self._flush_interval == 0:
@@ -60,10 +66,36 @@ class EventRecorder:
                 "seq": self._seq[thread_id], "ts": datetime.now().astimezone().isoformat(),
                 **{k: v for k, v in data.items() if k not in ("type", "seq")},
             }
+            self._update_meta(record)
             self._buf.append(json.dumps(record, ensure_ascii=False, default=str))
             self._count += 1
             if self._count % self._flush_interval == 0:
                 self.flush()
+
+    def _update_meta(self, data: dict[str, Any]) -> None:
+        """从事件字典增量更新运行 meta 计数。"""
+        t = data.get("type", "")
+        if t == "llm_response":
+            self._live_meta["steps"] += 1
+            usage = data.get("usage", {}) or {}
+            self._live_meta["prompt_tokens"] += usage.get("prompt_tokens", 0) or 0
+            self._live_meta["completion_tokens"] += usage.get("completion_tokens", 0) or 0
+            self._live_meta["input_tokens"] += usage.get("input_tokens", 0) or 0
+            self._live_meta["cache_read_tokens"] += usage.get("cache_read_tokens", 0) or 0
+            cd = usage.get("cost_details", {}) or {}
+            self._live_meta["cost"] += cd.get("upstream_inference_cost", 0) or 0
+        elif t == "tool_result":
+            self._live_meta["tool_calls"] += 1
+        elif t == "turn_done":
+            self._live_meta["turns"] += 1
+
+    def _flush_meta(self) -> None:
+        """将运行 meta 写入磁盘。"""
+        meta_path = Path(self.path).parent / "meta.json"
+        current = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        current["status"] = "running"
+        current.update(self._live_meta)
+        meta_path.write_text(json.dumps(current, ensure_ascii=False))
 
     def flush(self) -> None:
         """将缓冲区事件写入磁盘并同步。"""
@@ -72,6 +104,7 @@ class EventRecorder:
             self._f.flush()
             os.fsync(self._f.fileno())
             self._buf.clear()
+        self._flush_meta()
 
     @property
     def count(self) -> int:
@@ -82,6 +115,7 @@ class EventRecorder:
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.path, "a", encoding="utf-8")
         self._seq = self._scan_existing()
+        self._flush_meta()
         return self
 
     def _scan_existing(self) -> dict[str, int]:
