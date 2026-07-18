@@ -118,8 +118,12 @@ class Runtime:
 
         meta.update(aggregate_usage(events_path))
         last_output = meta.get("last_output", "")
+        tool_log = meta.get("tool_log", [])
+        llm_calls = meta.get("_llm_calls", 0)
         write_status(run_dir, "done", meta)
         meta["last_output"] = last_output
+        meta["tool_log"] = tool_log
+        meta["_llm_calls"] = llm_calls
         return AgentResult.from_meta(meta)
 
     def stream(
