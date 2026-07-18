@@ -63,6 +63,7 @@ class Agent:
         journal: bool = False,
         sandbox: bool = False,
         settings: object = None,
+        max_steps: int = 25,
     ) -> None:
         self._tools: list | None = tools
         self._mode: str = mode
@@ -73,6 +74,7 @@ class Agent:
         self._journal: bool = journal
         self._sandbox: bool = sandbox
         self._settings: object = settings
+        self._max_steps: int = max_steps
         self._rt: Any = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._callbacks: dict[str, list[Callable]] = {}
@@ -125,23 +127,25 @@ class Agent:
         self._rt = Runtime(
             llm=llm, tools=self._tools, mode=self._mode,
             system_prompt=self._system_prompt, journal=self._journal,
-            settings=rt_settings,
+            settings=rt_settings, max_steps=self._max_steps,
         )
         self._loop.run_until_complete(self._rt.__aenter__())
 
     def run(
         self, task: str, thread_id: str = "default",
-        run_id: str | None = None,
+        run_id: str | None = None, max_steps: int | None = None,
     ) -> AgentResult:
         """同步执行任务。
 
         同一实例的连续调用共享会话历史。
         传入 ``run_id`` 可自定义持久化目录名（如 UUID、任务编号）。
+        ``max_steps`` 覆盖构造时的默认值。
         """
         self._ensure()
-        return self._loop.run_until_complete(self._rt.run(task, thread_id, run_id))
+        return self._loop.run_until_complete(self._rt.run(task, thread_id, run_id, max_steps=max_steps))
 
-    def stream(self, task: str, thread_id: str = "default") -> Generator[StreamEvent, None, None]:
+    def stream(self, task: str, thread_id: str = "default",
+               max_steps: int | None = None) -> Generator[StreamEvent, None, None]:
         """同步事件流生成器，逐事件产出 ``StreamEvent``。"""
         self._ensure()
         q: queue.Queue = queue.Queue(maxsize=64)
@@ -149,7 +153,8 @@ class Agent:
 
         async def _produce() -> None:
             try:
-                async for ev in self._rt.stream(task, thread_id):
+                async for ev in self._rt.stream(task, thread_id, max_steps=(
+                    max_steps if max_steps is not None else self._max_steps)):
                     q.put(ev)
                     cbs = self._callbacks.get(ev.type, [])
                     for cb in cbs:
@@ -173,23 +178,26 @@ class Agent:
                 break
             yield chunk
 
-    def batch(self, tasks: list[str], workers: int = 3, thread_id_prefix: str = "batch") -> list[AgentResult]:
+    def batch(self, tasks: list[str], workers: int = 3, thread_id_prefix: str = "batch",
+              max_steps: int | None = None) -> list[AgentResult]:
         """并行执行多项任务。
 
         Args:
             tasks: 任务描述列表。
             workers: 最大并发数。
             thread_id_prefix: 各任务的 thread_id 前缀（避免会话串扰）。
+            max_steps: 每任务最大步数，默认使用构造时设置的值。
 
         Returns:
             对应 tasks 顺序的结果列表。
         """
         self._ensure()
         semaphore = asyncio.Semaphore(workers)
+        steps = max_steps if max_steps is not None else self._max_steps
 
         async def _one(i: int, t: str) -> AgentResult:
             async with semaphore:
-                return await self._rt.run(t, f"{thread_id_prefix}_{i}")
+                return await self._rt.run(t, f"{thread_id_prefix}_{i}", max_steps=steps)
 
         async def _all() -> list[AgentResult]:
             return await asyncio.gather(*[_one(i, t) for i, t in enumerate(tasks)])

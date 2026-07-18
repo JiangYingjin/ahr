@@ -41,6 +41,7 @@ class Runtime:
         system_prompt: str | None = None,
         settings: Settings | None = None,
         journal: bool = False,
+        max_steps: int = 25,
     ) -> None:
         self._llm: LLMProtocol | None = llm
         self._tools: list | None = tools
@@ -49,6 +50,7 @@ class Runtime:
         self._settings: Settings | None = settings
         self._agent: Engine | None = None
         self._journal: bool = journal
+        self._max_steps: int = max_steps
 
     async def __aenter__(self) -> Runtime:
         from runtime.factory import build_runtime
@@ -80,19 +82,20 @@ class Runtime:
 
     async def run(
         self, task: str, thread_id: str = "default",
-        run_id: str | None = None,
+        run_id: str | None = None, max_steps: int | None = None,
     ) -> AgentResult:
         agent: Engine = self._agent
         if not agent:
             raise RuntimeError("Runtime not started. Use 'async with Runtime(...) as rt:'")
+        steps = max_steps if max_steps is not None else self._max_steps
         if self._journal or run_id is not None:
-            return await self._run_journal(task, thread_id, run_id)
-        _, meta = await agent.recorded_invoke(task, thread_id=thread_id)
+            return await self._run_journal(task, thread_id, run_id, max_steps=steps)
+        _, meta = await agent.recorded_invoke(task, thread_id=thread_id, max_steps=steps)
         return AgentResult.from_meta(meta)
 
     async def _run_journal(
         self, task: str, thread_id: str,
-        run_id: str | None = None,
+        run_id: str | None = None, max_steps: int = 25,
     ) -> AgentResult:
         from runtime.events.store import new_run_dir, write_meta, write_status, aggregate_usage
         from runtime.events.recorder import EventRecorder
@@ -114,7 +117,7 @@ class Runtime:
                 model=model_name,
             ))
             rec.record(UserMessage(content=task))
-            _, meta = await agent.recorded_invoke(task, rec, thread_id=thread_id)
+            _, meta = await agent.recorded_invoke(task, rec, thread_id=thread_id, max_steps=max_steps)
 
         meta.update(aggregate_usage(events_path))
         last_output = meta.get("last_output", "")

@@ -137,21 +137,21 @@ class Engine:
     async def recorded_invoke(
         self, task: str, sink: EventSink | None = None, run_id: str | None = None,
         thread_id: str = "default", stop_token: StopToken | None = None,
-        quiet: bool = False,
+        quiet: bool = False, max_steps: int = 25,
     ) -> tuple[int, dict]:
         from runtime.core.consumer import EventConsumer, ConsolePrinter, NullPrinter
         active_sink: EventSink = sink if sink is not None else (self._sink or NullEventSink())
         printer = NullPrinter() if quiet else ConsolePrinter()
         consumer = EventConsumer(printer=printer, sink=active_sink)
         return await consumer.consume(
-            self.astream_events(task, thread_id),
+            self.astream_events(task, thread_id, max_steps=max_steps),
             thread_id=thread_id, stop_token=stop_token,
         )
 
     # ── 流式事件生成器 ──────────────────────────────────
 
     async def astream_events(
-        self, task: str, thread_id: str = "default", max_steps: int = 15,
+        self, task: str, thread_id: str = "default", max_steps: int = 25,
     ) -> AsyncGenerator[StreamEvent, None]:
         messages: list
         state: SessionState

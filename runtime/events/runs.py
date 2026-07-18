@@ -51,6 +51,7 @@ async def run_session(
     run_id: str | None = None,
     verbose: bool = True,
     log_file: bool = True,
+    max_steps: int = 25,
 ) -> RunResult:
     run_dir: Path = new_run_dir(run_id)
     events_path: Path = run_dir / "events.jsonl"
@@ -73,7 +74,7 @@ async def run_session(
         rec.record(SessionInit(system_prompt=runtime.system_prompt,
                                 tools=[t.name for t in runtime.tools], model=model_name))
         rec.record(UserMessage(content=task))
-        _, meta = await runtime.recorded_invoke(task, rec, run_id=run_dir.name)
+        _, meta = await runtime.recorded_invoke(task, rec, run_id=run_dir.name, max_steps=max_steps)
 
     meta.update(aggregate_usage(events_path))
     write_status(run_dir, "done", meta)
@@ -88,6 +89,7 @@ async def resume_session(
     mock_llm: object = None,
     verbose: bool = True,
     log_file: bool = True,
+    max_steps: int = 25,
 ) -> RunResult:
     run_dir: Path = _resolve_run_dir(run_id)
     events_path: Path = run_dir / "events.jsonl"
@@ -130,7 +132,7 @@ async def resume_session(
             _inject_sink(runtime, sink_fn)
             if task:
                 rec.record(UserMessage(content=task))
-            _, meta = await rt.recorded_invoke(task or "continue", rec, run_id=run_dir.name, thread_id="main")
+            _, meta = await rt.recorded_invoke(task or "continue", rec, run_id=run_dir.name, thread_id="main", max_steps=max_steps)
 
         rec.flush()
         usage = aggregate_usage(events_path)
@@ -153,6 +155,7 @@ async def fork_session(
     task: str,
     verbose: bool = True,
     log_file: bool = True,
+    max_steps: int = 25,
 ) -> RunResult:
     source_dir: Path = _resolve_run_dir(source_id)
     events_path: Path = source_dir / "events.jsonl"
@@ -187,7 +190,7 @@ async def fork_session(
             sink_fn = lambda _t, d: rec.record_raw(d.get("type", "?"), d, thread_id=d.get("thread_id", "main"))
             _inject_sink(runtime, sink_fn)
             rec.record(UserMessage(content=task))
-            _, meta = await runtime.recorded_invoke(task, rec, "fork")
+            _, meta = await runtime.recorded_invoke(task, rec, "fork", max_steps=max_steps)
 
         usage = aggregate_usage(new_events)
         write_status(new_dir, "done", {"steps": usage["steps"]})
