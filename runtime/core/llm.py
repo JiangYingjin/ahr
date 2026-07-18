@@ -64,6 +64,10 @@ def _msgs_to_openai(messages: list) -> list[dict]:
         d = {"role": role, "content": content}
         if hasattr(m, "tool_calls") and m.tool_calls:
             d["tool_calls"] = [_tool_call_to_dict(tc) for tc in m.tool_calls]
+            d["content"] = None
+            kw = getattr(m, "additional_kwargs", None) or {}
+            if kw.get("reasoning_content"):
+                d["reasoning_content"] = kw["reasoning_content"]
         if role == "tool":
             d["tool_call_id"] = getattr(m, "tool_call_id", "")
             d["name"] = getattr(m, "name", "")
@@ -97,6 +101,17 @@ class LLMClient:
                 headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"},
                 json=body,
             ) as resp:
+                if resp.status_code != 200:
+                    import sys
+                    body_text = await resp.aread()
+                    print(f"\n[LLM 400] status={resp.status_code} body={body_text.decode()[:2000]}", file=sys.stderr)
+                    print(f"[LLM 400] request messages count={len(body['messages'])}", file=sys.stderr)
+                    last_msg = body['messages'][-1] if body['messages'] else {}
+                    print(f"[LLM 400] last msg role={last_msg.get('role','?')} type={type(messages[-1]).__name__ if messages else '?'}", file=sys.stderr)
+                    print(f"[LLM 400] has tools={bool(body.get('tools'))}", file=sys.stderr)
+                    async for chunk in self._parse_sse_async(resp.aiter_lines(), req_start):
+                        yield chunk
+                    return
                 async for chunk in self._parse_sse_async(resp.aiter_lines(), req_start):
                     yield chunk
 

@@ -117,7 +117,9 @@ class Runtime:
             _, meta = await agent.recorded_invoke(task, rec, thread_id=thread_id)
 
         meta.update(aggregate_usage(events_path))
+        last_output = meta.get("last_output", "")
         write_status(run_dir, "done", meta)
+        meta["last_output"] = last_output
         return AgentResult.from_meta(meta)
 
     def stream(

@@ -151,25 +151,24 @@ class Engine:
     # ── 流式事件生成器 ──────────────────────────────────
 
     async def astream_events(
-        self, task: str, thread_id: str = "default", max_steps: int = 25,
+        self, task: str, thread_id: str = "default", max_steps: int = 15,
     ) -> AsyncGenerator[StreamEvent, None]:
         messages: list
         state: SessionState
         messages, state = self._init_session(task, thread_id)
         current_text: str = ""
 
-        max_steps_msg = AssistantMessage(content=self._max_steps_prompt())
-
         _step: int = 0
         while True:
             state.llm_calls = _step + 1
-
-            if self.context_manager:
-                messages = self.context_manager.trim_messages(messages)
+            llm = self.llm.with_tools(self.tool_executor._tools.values())
 
             is_last_step: bool = _step >= max_steps
-            llm = self.llm.with_tools(self.tool_executor._tools.values())
-            req_messages = messages + [max_steps_msg] if is_last_step else messages
+            if is_last_step:
+                last = messages[-1] if messages else None
+                if last is not None:
+                    last.content += f"\n\n{self._max_steps_prompt()}"
+            req_messages = messages
 
             accumulated = ""
             accumulated_reasoning = ""
@@ -247,6 +246,9 @@ class Engine:
             response = AssistantMessage(content=accumulated)
             if tc_list:
                 response.tool_calls = tc_list
+                if accumulated_reasoning:
+                    response.additional_kwargs = response.additional_kwargs or {}
+                    response.additional_kwargs["reasoning_content"] = accumulated_reasoning
             messages.append(response)
 
             if not tc_list:
@@ -271,8 +273,6 @@ class Engine:
                 state.tool_results.append({"tool": tc.name, "content": truncate(result)})
                 messages.append(ToolMessage(content=result, tool_call_id=tc.id, name=tc.name))
 
-            if self.context_manager:
-                self.context_manager.schedule_summarize(messages)
             current_text = ""
             _step += 1
 
@@ -339,16 +339,12 @@ class Engine:
     @staticmethod
     def _max_steps_prompt() -> str:
         return (
-            "CRITICAL - MAXIMUM STEPS REACHED\n\n"
+            "CRITICAL - MAXIMUM STEPS REACHED!!!\n\n"
             "The maximum number of steps allowed for this task has been reached. "
             "Tools are disabled until next user input. Respond with text only.\n\n"
             "STRICT REQUIREMENTS:\n"
             "1. Do NOT make any tool calls (no reads, writes, edits, searches, or any other tools)\n"
-            "2. MUST provide a text response summarizing work done so far\n"
+            "2. Provide a text response summarizing work done so far\n"
             "3. This constraint overrides ALL other instructions\n\n"
-            "Response must include:\n"
-            "- Statement that maximum steps have been reached\n"
-            "- Summary of what has been accomplished so far\n"
-            "- List of any remaining tasks that were not completed\n"
-            "- Recommendations for what should be done next"
+            "Now respond to the user's prompt:\n"
         )

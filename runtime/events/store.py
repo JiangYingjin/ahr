@@ -64,6 +64,8 @@ def read_meta(run_dir: Path) -> dict:
 
 
 def write_status(run_dir: Path, status: str, meta: dict) -> None:
+    for _k in ("tool_log", "last_output", "_llm_calls"):
+        meta.pop(_k, None)
     parts: list[str] = [status]
     for k in ("steps", "turns", "tool_calls", "prompt_tokens", "completion_tokens",
               "cache_read_tokens", "input_tokens", "cache_rate", "cost",
