@@ -51,8 +51,10 @@ async def run_session(
     run_id: str | None = None,
     verbose: bool = True,
     log_file: bool = True,
-    max_steps: int = 25,
+    max_steps: int | None = None,
 ) -> RunResult:
+    # 显式参数优先；否则用已采用 harness 改动的预算；最后回落默认 25。
+    max_steps = max_steps or getattr(runtime, "max_steps_hint", None) or 25
     run_dir: Path = new_run_dir(run_id)
     events_path: Path = run_dir / "events.jsonl"
 
@@ -78,8 +80,21 @@ async def run_session(
 
     meta.update(aggregate_usage(events_path))
     write_status(run_dir, "done", meta)
+    _maybe_extract_memory(events_path, run_dir.name)
     return RunResult(run_dir=run_dir, steps=meta["steps"],
                      tool_calls=meta["tool_calls"], status="done", meta=meta)
+
+
+def _maybe_extract_memory(events_path: Path, run_id: str) -> None:
+    """按配置在 run 结束时提取显式偏好（默认关闭，失败不影响主流程）。"""
+    from runtime.settings import settings
+    if getattr(settings, "memory_extract", "off") != "on":
+        return
+    try:
+        from runtime.memory.extract import extract_from_run
+        extract_from_run(str(events_path), domain=settings.memory_domain)
+    except Exception as exc:  # 提取失败不能影响 run 结果
+        print(f"⚠ memory extract failed: {exc}")
 
 
 async def resume_session(
