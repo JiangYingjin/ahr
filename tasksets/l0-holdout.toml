@@ -1,0 +1,88 @@
+# L0 holdout：只在最终验证时跑，不参与 probe 筛选。
+# 与 dev 集同难度、不同题型，避免「针对 dev 任务改 prompt」。
+
+name = "l0-holdout"
+description = "JSON 修改、日志抽取、跨文件汇总"
+split = "holdout"
+
+[[tasks]]
+name = "json-update"
+prompt = "修改工作区的 config.json：把键 a 的值改成 2，并新增键 b，值为 3；保持 name 不变。改完后确认文件是合法 JSON。"
+max_steps = 10
+
+[[tasks.setup]]
+path = "config.json"
+content = "{\"a\": 1, \"name\": \"ahr\"}\n"
+
+[[tasks.assertions]]
+type = "exit_code"
+command = '''
+python3 - <<'PY'
+import json
+d = json.load(open("config.json"))
+assert d["a"] == 2, d
+assert d["b"] == 3, d
+assert d["name"] == "ahr", d
+PY
+'''
+
+[[tasks.oracle]]
+command = '''
+python3 - <<'PY'
+import json
+d = json.load(open("config.json"))
+d["a"] = 2
+d["b"] = 3
+json.dump(d, open("config.json", "w"))
+PY
+'''
+
+[[tasks]]
+name = "extract-ips"
+prompt = "读取工作区的 access.log，提取每行第一个字段（IP 地址），去重并按字典序排序，写入 ips.txt，每行一个。"
+max_steps = 12
+
+[[tasks.setup]]
+path = "access.log"
+content = "1.1.1.1 - GET /a\n2.2.2.2 - GET /b\n1.1.1.1 - GET /c\n3.3.3.3 - GET /d\n2.2.2.2 - GET /e\n"
+
+[[tasks.assertions]]
+type = "exit_code"
+command = '''
+python3 - <<'PY'
+lines = open("ips.txt").read().split()
+assert lines == ["1.1.1.1", "2.2.2.2", "3.3.3.3"], lines
+PY
+'''
+
+[[tasks.oracle]]
+command = "awk '{print $1}' access.log | sort -u > ips.txt"
+
+[[tasks]]
+name = "report-md"
+prompt = "读取工作区的 one.txt、two.txt、three.txt，把每个文件写到 report.md 里，格式为「文件名: 字符数」，每个文件一行，按文件名升序排列。"
+max_steps = 12
+
+[[tasks.setup]]
+path = "one.txt"
+content = "abc"
+
+[[tasks.setup]]
+path = "two.txt"
+content = "hello"
+
+[[tasks.setup]]
+path = "three.txt"
+content = "abcdefg"
+
+[[tasks.assertions]]
+type = "exit_code"
+command = '''
+python3 - <<'PY'
+lines = [line.strip() for line in open("report.md") if line.strip()]
+assert lines == ["one.txt: 3", "three.txt: 7", "two.txt: 5"], lines
+PY
+'''
+
+[[tasks.oracle]]
+command = "for f in one.txt three.txt two.txt; do printf '%s: %s\\n' \"$f\" \"$(tr -d '\\n' < \"$f\" | wc -c | tr -d ' ')\"; done > report.md"

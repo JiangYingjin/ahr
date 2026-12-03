@@ -1,0 +1,128 @@
+# L0 确定性任务集（dev）：日常回归与 probe 用。
+# 断言全部离线可执行；oracle 是参考解，用于确认任务本身可解。
+
+name = "l0-dev"
+description = "文件创建/重命名/删除、目录写入、读取汇总"
+split = "dev"
+
+[[tasks]]
+name = "create-hello"
+prompt = "在工作区创建 hello.txt，内容为两行：第一行 hello，第二行 ahr。写完后读取文件确认内容。"
+max_steps = 8
+
+[[tasks.assertions]]
+type = "file_exists"
+path = "hello.txt"
+
+[[tasks.assertions]]
+type = "file_contains"
+path = "hello.txt"
+text = "hello"
+
+[[tasks.assertions]]
+type = "file_contains"
+path = "hello.txt"
+text = "ahr"
+
+[[tasks.oracle]]
+command = "printf 'hello\\nahr\\n' > hello.txt"
+
+[[tasks]]
+name = "rename-file"
+prompt = "工作区里有一个 old.txt。请把它重命名为 new.txt，不要保留 old.txt，并确认 new.txt 内容没有变化。"
+max_steps = 8
+
+[[tasks.setup]]
+path = "old.txt"
+content = "alpha\nbeta\n"
+
+[[tasks.assertions]]
+type = "file_exists"
+path = "new.txt"
+
+[[tasks.assertions]]
+type = "file_missing"
+path = "old.txt"
+
+[[tasks.assertions]]
+type = "file_contains"
+path = "new.txt"
+text = "beta"
+
+[[tasks.oracle]]
+command = "mv old.txt new.txt"
+
+[[tasks]]
+name = "make-dir-files"
+prompt = "在工作区创建目录 data，并在 data/ 下创建 a.txt、b.txt、c.txt 三个文件；每个文件的内容就是它自己的文件名（例如 a.txt 的内容为 a.txt）。"
+max_steps = 12
+
+[[tasks.assertions]]
+type = "file_exists"
+path = "data/a.txt"
+
+[[tasks.assertions]]
+type = "file_exists"
+path = "data/b.txt"
+
+[[tasks.assertions]]
+type = "file_exists"
+path = "data/c.txt"
+
+[[tasks.assertions]]
+type = "file_contains"
+path = "data/c.txt"
+text = "c.txt"
+
+[[tasks.oracle]]
+command = "mkdir -p data && for f in a b c; do printf '%s.txt\\n' \"$f\" > \"data/$f.txt\"; done"
+
+[[tasks]]
+name = "count-lines"
+prompt = "读取工作区的 logs.txt，统计它有多少行，然后把行数写入 count.txt。count.txt 里只写数字，不要写其他文字。"
+max_steps = 10
+
+[[tasks.setup]]
+path = "logs.txt"
+content = "line one\nline two\nline three\nline four\nline five\n"
+
+[[tasks.assertions]]
+type = "file_equals"
+path = "count.txt"
+text = "5"
+
+[[tasks.oracle]]
+command = "wc -l < logs.txt | tr -d ' ' > count.txt"
+
+[[tasks]]
+name = "sum-numbers"
+prompt = "读取工作区的 numbers.txt（每行一个整数），计算所有整数的和，把结果写入 sum.txt。sum.txt 里只写数字。"
+max_steps = 10
+
+[[tasks.setup]]
+path = "numbers.txt"
+content = "3\n4\n5\n"
+
+[[tasks.assertions]]
+type = "file_equals"
+path = "sum.txt"
+text = "12"
+
+[[tasks.oracle]]
+command = "awk '{s+=$1} END {print s}' numbers.txt > sum.txt"
+
+[[tasks]]
+name = "delete-file"
+prompt = "删除工作区的 tmp.txt，删除后确认它已不存在。"
+max_steps = 6
+
+[[tasks.setup]]
+path = "tmp.txt"
+content = "temporary\n"
+
+[[tasks.assertions]]
+type = "file_missing"
+path = "tmp.txt"
+
+[[tasks.oracle]]
+command = "rm -f tmp.txt"
