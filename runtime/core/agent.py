@@ -97,6 +97,7 @@ class Engine:
         hooks: HookPipeline | None = None,
         context: ContextManager | None = None,
         sink: EventSink | None = None,
+        policy: Any | None = None,
     ) -> None:
         self.tools: list = tools
         self.llm: LLMProtocol = llm
@@ -106,6 +107,11 @@ class Engine:
         self._sink: EventSink | None = sink
         self._task_sink_fn: Any = None
         self._sessions: SessionManager = SessionManager()
+        # 探索策略（duck typing）：实现 decide(state: dict) -> str 即可。
+        # 默认 None 时行为与之前完全一致。
+        self.policy: Any | None = policy
+        # 已采用 harness 改动给出的步数预算；None 表示不覆盖调用方参数。
+        self.max_steps_hint: int | None = None
 
     def set_task_sink(self, sink_fn: Any) -> None:
         self._task_sink_fn = sink_fn
@@ -159,8 +165,15 @@ class Engine:
         current_text: str = ""
 
         _step: int = 0
+        _policy_stopped: bool = False
         while True:
             state.llm_calls = _step + 1
+            if self.policy is not None and not _policy_stopped and _step > 0:
+                action = self.policy.decide(
+                    self._policy_state(_step, max_steps, state))
+                if action == "stop" and state.tool_results:
+                    _policy_stopped = True
+                    messages.append(UserMessage(content=self._policy_stop_prompt()))
             llm = self.llm.with_tools(self.tool_executor._tools.values())
 
             is_last_step: bool = _step >= max_steps
@@ -335,6 +348,38 @@ class Engine:
             cache[call_id] = (name, result, duration)
         except Exception as e:
             cache[call_id] = (name, f"Error: {e}", 0.0)
+
+    @staticmethod
+    def _policy_stop_prompt() -> str:
+        return (
+            "EXPLORATION BUDGET POLICY: stop exploring now. "
+            "Summarize what you have already found, state anything still missing, "
+            "and give your best final answer with the information available."
+        )
+
+    @staticmethod
+    def _policy_state(step: int, max_steps: int, state: SessionState) -> dict[str, Any]:
+        """给探索策略的状态摘要（失败判定用工具输出前缀启发式）。"""
+        failed_flags = [
+            str(item.get("content", "")).lstrip().startswith("Error")
+            for item in state.tool_results
+        ]
+        consecutive = 0
+        for failed in reversed(failed_flags):
+            if failed:
+                consecutive += 1
+            else:
+                break
+        return {
+            "step": step,
+            "max_steps": max_steps,
+            "remaining_steps": max(0, max_steps - step),
+            "consecutive_failures": consecutive,
+            "total_failures": sum(failed_flags),
+            "tool_calls": len(state.tool_results),
+            "pending_parallel": 0,
+            "suggested": "continue",
+        }
 
     @staticmethod
     def _max_steps_prompt() -> str:

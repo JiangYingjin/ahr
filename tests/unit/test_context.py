@@ -2,8 +2,34 @@
 
 from unittest.mock import MagicMock
 from runtime.core.types import AssistantMessage, UserMessage, SystemMessage
-from runtime.context import ContextManager
+from runtime.context import ContextManager, build_system_prompt
 from runtime.context import SlidingWindow, SummarizeWindow, DropToolOutputWindow
+
+
+class TestBuildSystemPrompt:
+    def test_experience_section_injected(self, tmp_path):
+        prompt = build_system_prompt(
+            tmp_path / "AGENTS.md", tmp_path / "skills",
+            experience="- 失败两次后换策略",
+        )
+        assert "<experience>" in prompt
+        assert "失败两次后换策略" in prompt
+
+    def test_empty_experience_not_injected(self, tmp_path):
+        prompt = build_system_prompt(tmp_path / "AGENTS.md", tmp_path / "skills")
+        assert "<experience>" not in prompt
+
+    def test_memory_section_injected(self, tmp_path):
+        prompt = build_system_prompt(
+            tmp_path / "AGENTS.md", tmp_path / "skills",
+            memory="# Memory: ahr\n- [pref-1](entries/pref-1.md): 以后用中文",
+        )
+        assert "<memory>" in prompt
+        assert "以后用中文" in prompt
+
+    def test_empty_memory_not_injected(self, tmp_path):
+        prompt = build_system_prompt(tmp_path / "AGENTS.md", tmp_path / "skills")
+        assert "<memory>" not in prompt
 
 
 class TestContextManager:

@@ -127,6 +127,9 @@ def build_system_prompt(
     agents_md: Path,
     skills_dir: Path,
     default: str = "You are a helpful AI agent with access to tools.",
+    experience: str = "",
+    memory: str = "",
+    evolved: str = "",
 ) -> str:
     from runtime.skills import discover_skills, format_available_skills
 
@@ -145,6 +148,22 @@ def build_system_prompt(
             "Use the load_skill tool to load a skill when a task matches its description."
         )
         parts.append(format_available_skills(skills))
+    if memory.strip():
+        parts.append(
+            "Durable memory from earlier sessions (L0/L1; full entries by name):\n"
+            f"<memory>\n{memory.strip()}\n</memory>"
+        )
+    if experience.strip():
+        parts.append(
+            "Lessons adopted from previous runs in this domain:\n"
+            f"<experience>\n{experience.strip()}\n</experience>"
+        )
+    if evolved.strip():
+        parts.append(
+            "Active harness changes adopted from earlier probes "
+            "(these override your default behavior):\n"
+            f"<evolved_harness>\n{evolved.strip()}\n</evolved_harness>"
+        )
     if not parts:
         parts.append(default)
     return "\n\n".join(parts)

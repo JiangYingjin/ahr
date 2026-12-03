@@ -95,6 +95,20 @@ class Settings:
 
         self.default_mode: str = overrides.get("default_mode", "yolo")
         self.sandbox_enabled: bool = overrides.get("sandbox_enabled", False)
+        self.experience_inject: str = overrides.get(
+            "experience_inject", os.environ.get("AHR_EXPERIENCE_INJECT", "off"))
+        self.experience_domain: str = overrides.get(
+            "experience_domain", os.environ.get("AHR_EXPERIENCE_DOMAIN", "general"))
+        self.memory_inject: str = overrides.get(
+            "memory_inject", os.environ.get("AHR_MEMORY_INJECT", "off"))
+        self.memory_domain: str = overrides.get(
+            "memory_domain", os.environ.get("AHR_MEMORY_DOMAIN", "general"))
+        self.memory_extract: str = overrides.get(
+            "memory_extract", os.environ.get("AHR_MEMORY_EXTRACT", "off"))
+        self.evolve_apply: str = overrides.get(
+            "evolve_apply", os.environ.get("AHR_EVOLVE_APPLY", "on"))
+        self.evolve_domain: str = overrides.get(
+            "evolve_domain", os.environ.get("AHR_EVOLVE_DOMAIN", "all"))
 
     def evolve(self, **overrides: Any) -> Settings:
         d: dict[str, Any] = dict(self.__dict__)
