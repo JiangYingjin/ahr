@@ -19,8 +19,8 @@ def cmd_run(args: Namespace) -> None:
     try:
         mode = getattr(args, "mode", "yolo")
         run_id: str | None = getattr(args, "run_id", None)
-        max_steps = getattr(args, "max_steps", None) or getattr(runtime, "max_steps_hint", None) or 25
         runtime = build_runtime(mode=mode)
+        max_steps = getattr(args, "max_steps", None) or getattr(runtime, "max_steps_hint", None) or 25
 
         if args.resume:
             run_dir = resolve_run_dir(args.resume)

@@ -276,7 +276,7 @@ def make_session_events(
                        "content": tr.get("content", ""), "success": tr.get("success", True),
                        "ts": ts, "event_version": 1})
         tool_call_count[0] += 1
-    if turn_done:
+    if step_done:
         events.append({"type": "turn_done", "thread_id": "main", "seq": ns(),
                        "steps": len(llm_responses or []), "tool_calls": tool_call_count[0], "total_tokens": 100,
                        "ts": ts, "event_version": 1})

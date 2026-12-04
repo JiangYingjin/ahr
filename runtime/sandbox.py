@@ -42,12 +42,14 @@ _BWRAP_ARGS: list[str] = [
     "--cap-drop", "ALL",
 ]
 
-# ── Python 用户 site-packages（tmpfs 内） ────────────────
-# pip --user 写入此路径；PYTHONPATH 确保 Python 能找到
+# ── Python 用户 site-packages（沙箱 tmpfs 内） ───────────
+# 沙箱内 /tmp 是独立 tmpfs，不依赖宿主 $HOME 或 ~；pip --user 写入此路径，
+# PYTHONPATH 确保 Python 能找到。
 _PY_VER = f"{sys.version_info.major}.{sys.version_info.minor}"
+_PY_SITE = f"/tmp/ahr-pysite/lib/python{_PY_VER}/site-packages"
 _PY_SETUP = (
-    f"mkdir -p ~/.local/lib/python{_PY_VER}/site-packages; "
-    f"export PYTHONPATH=~/.local/lib/python{_PY_VER}/site-packages:$PYTHONPATH; "
+    f"mkdir -p {_PY_SITE}; "
+    f"export PYTHONPATH={_PY_SITE}:$PYTHONPATH; "
 )
 
 _BWRAP_CHECKED: bool | None = None
