@@ -46,7 +46,7 @@ class ToolHook:
 class DenyListHook(ToolHook):
     DENY_PATTERNS: list[tuple[str, str]] = [
         (r"rm\s+-rf?\s+/", "rm -rf /"),
-        (r"rm\s+-rf?\s+~", "rm -rf ~"),
+        (r"rm\s+-rf?\s+/root", "rm -rf /root"),
         (r"rm\s+-rf?\s+/etc", "rm -rf /etc"),
         (r"sudo\s", "sudo"),
         (r"shutdown", "shutdown"),

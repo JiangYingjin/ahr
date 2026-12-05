@@ -32,7 +32,7 @@ _BWRAP_ARGS: list[str] = [
     "--tmpfs", "/tmp",
     "--tmpfs", "/var",
     "--tmpfs", "/run",
-    "--tmpfs", "~",
+    "--tmpfs", "/root",
     "--tmpfs", "/home",
     "--dev", "/dev",
     "--proc", "/proc",
@@ -43,7 +43,7 @@ _BWRAP_ARGS: list[str] = [
 ]
 
 # ── Python 用户 site-packages（沙箱 tmpfs 内） ───────────
-# 沙箱内 /tmp 是独立 tmpfs，不依赖宿主 $HOME 或 ~；pip --user 写入此路径，
+# 沙箱内 /tmp 是独立 tmpfs，不依赖宿主 $HOME 或 /root；pip --user 写入此路径，
 # PYTHONPATH 确保 Python 能找到。
 _PY_VER = f"{sys.version_info.major}.{sys.version_info.minor}"
 _PY_SITE = f"/tmp/ahr-pysite/lib/python{_PY_VER}/site-packages"
