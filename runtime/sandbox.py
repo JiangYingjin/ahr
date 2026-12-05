@@ -32,6 +32,9 @@ _BWRAP_ARGS: list[str] = [
     "--tmpfs", "/tmp",
     "--tmpfs", "/var",
     "--tmpfs", "/run",
+    # GitHub Actions 的 /etc/resolv.conf 常指向 /run/systemd/resolve/stub-resolv.conf；
+    # /run 被 tmpfs 覆盖后该链接悬空，DNS 解析失败。存在时把真实目录只读挂回。
+    "--ro-bind-try", "/run/systemd/resolve", "/run/systemd/resolve",
     "--tmpfs", "/root",
     "--tmpfs", "/home",
     "--dev", "/dev",
